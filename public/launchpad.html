@@ -52,6 +52,7 @@ form.launch{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,360px)
 .f input,.f textarea{font:inherit;font-size:14px;padding:9px 10px;background:var(--well);color:var(--ink);border:1px solid var(--line)}.f textarea{min-height:76px;resize:vertical}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .pairs{display:grid;gap:10px}.pairs label{display:block;border:2px solid var(--line);padding:10px 12px;cursor:pointer;background:var(--well)}.pairs input{position:absolute;opacity:0}.pairs label:has(input:checked){border-color:var(--cyan)}.pairs b{display:block}.pairs span{font:13px/1.5 var(--sans);color:var(--mute)}
+.pm{display:block;text-align:center;font-size:13px;padding:8px 10px;border:1px solid var(--line);background:var(--panel);color:var(--mute);cursor:pointer}label:has(input:checked)>.pm{color:var(--ink);border-color:var(--ink);font-weight:700}label:has(input:focus-visible)>.pm{outline:2px solid var(--miner)}
 .prev{display:grid;grid-template-columns:1fr 1fr;gap:10px}.prev figure{margin:0}.prev figcaption{font-size:12px;color:var(--mute);margin-top:4px}.prev img,.prev canvas{width:100%;aspect-ratio:1;object-fit:cover;background:#0c0705;border:1px solid var(--line);display:block;image-rendering:pixelated}
 .msg{font:14px/1.55 var(--sans);color:var(--mute);min-height:1.5em;margin-top:10px}.msg .ok{color:var(--tree)}.msg .bad{color:var(--ghost)}
 .coin{display:grid;grid-template-columns:minmax(260px,440px) minmax(0,1fr);gap:28px;padding-block:28px}
@@ -103,7 +104,7 @@ footer{border-top:1px solid var(--line);margin-top:56px;font-size:12px;color:var
   <p class="lead">One signature from your own Solana wallet creates the coin on pump.fun. It joins the line, and its logo is painted into its own SHRINCSnet block. SHRINCSBOOK never sees your keys and takes no fee.</p>
   <form class="launch" id="lf" autocomplete="off">
     <div>
-      <div class="f"><label for="lLogo">logo (png, jpg, webp or gif)</label><input type="file" id="lLogo" accept="image/png,image/jpeg,image/webp,image/gif" required><span class="hint">It is shrunk to 21 by 21 and painted in the explorer's fee colours. Square logos with strong shapes read best.</span></div>
+      <div class="f"><label for="lLogo">logo (png, jpg, webp or gif)</label><input type="file" id="lLogo" accept="image/png,image/jpeg,image/webp,image/gif" required><span class="hint">Your logo is what gets painted: shrunk to 21 by 21 and matched to the explorer's fee colours. Square logos with strong shapes read best.</span></div>
       <div class="row2"><div class="f"><label for="lName">name</label><input id="lName" maxlength="32" required></div><div class="f"><label for="lSym">ticker</label><input id="lSym" maxlength="10" required pattern="[A-Za-z0-9$]{1,11}"></div></div>
       <div class="f"><label for="lDesc">description (optional)</label><textarea id="lDesc" maxlength="500"></textarea></div>
       <div class="row3"><div class="f"><label for="lX">x link</label><input id="lX" placeholder="https://x.com/…"></div><div class="f"><label for="lTg">telegram</label><input id="lTg" placeholder="https://t.me/…"></div><div class="f"><label for="lWeb">website</label><input id="lWeb" placeholder="https://…"></div></div>
@@ -117,7 +118,8 @@ footer{border-top:1px solid var(--line);margin-top:56px;font-size:12px;color:var
       <div class="msg" id="lMsg" role="status" aria-live="polite"></div>
     </div>
     <div><div class="prev"><figure><img id="pLogo" alt="your logo"><figcaption>your logo</figcaption></figure><figure><canvas id="pArt" width="210" height="210" aria-label="your logo as it will be painted"></canvas><figcaption>as it will be painted</figcaption></figure></div>
-      <p class="lead" style="font-size:13px;margin-top:12px" id="pCost"></p></div>
+      <div class="seg" role="radiogroup" aria-label="how the logo is painted" style="margin-top:12px;display:flex;gap:0"><label style="flex:1"><input type="radio" name="pmode" value="color" checked style="position:absolute;opacity:0"><span class="pm">logo colours</span></label><label style="flex:1"><input type="radio" name="pmode" value="light" style="position:absolute;opacity:0"><span class="pm">by brightness</span></label></div>
+      <p class="lead" style="font-size:13px;margin-top:10px" id="pCost">the logo's own colours, matched to the closest fee colours the explorer draws.</p></div>
   </form>
 </section>
 
@@ -273,14 +275,29 @@ async function fuel(mint){
 
 // ---------- launch ----------
 let logoPng=null,art=null;
-function artFrom(img){
-  // the logo at 21x21, then each pixel to one of the 17 fee colours by brightness, stretched to the logo's own range
+// the logo at 21x21; each pixel becomes one of the explorer's fee colours (up to 95 sat/vB, as on shrincspad)
+const MAXLV=18;
+const lab=(r,g,b)=>{const f=v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4};r=f(r);g=f(g);b=f(b);
+  let x=(r*.4124+g*.3576+b*.1805)/.95047,y=r*.2126+g*.7152+b*.0722,z=(r*.0193+g*.1192+b*.9505)/1.08883;
+  const h=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;x=h(x);y=h(y);z=h(z);return[116*y-16,500*(x-y),200*(y-z)]};
+const hexRgb=h=>[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)];
+function artFrom(img,mode='color'){
   const cv=document.createElement('canvas');cv.width=cv.height=21;const g=cv.getContext('2d');g.imageSmoothingQuality='high';
   const s=Math.min(img.naturalWidth,img.naturalHeight),sx=(img.naturalWidth-s)/2,sy=(img.naturalHeight-s)/2;
-  g.drawImage(img,sx,sy,s,s,0,0,21,21);const d=g.getImageData(0,0,21,21).data;const L=[];let lo=1,hi=0;
+  g.drawImage(img,sx,sy,s,s,0,0,21,21);const d=g.getImageData(0,0,21,21).data;
+  if(mode==='color'){
+    const pal=INFO.palette.slice(0,MAXLV+1).map(h=>lab(...hexRgb(h)));
+    let out='';
+    for(let i=0;i<441;i++){if(d[i*4+3]<64){out+='0';continue}
+      const p=lab(d[i*4],d[i*4+1],d[i*4+2]);let best=0,bd=1e9;
+      pal.forEach((q,j)=>{const e=(p[0]-q[0])**2+(p[1]-q[1])**2+(p[2]-q[2])**2;if(e<bd){bd=e;best=j}});out+=INFO.digits[best]}
+    return out;
+  }
+  // by brightness, stretched to the logo's own range
+  const L=[];let lo=1,hi=0;
   for(let i=0;i<441;i++){const a=d[i*4+3]/255,l=a<.25?-1:(0.2126*d[i*4]+0.7152*d[i*4+1]+0.0722*d[i*4+2])/255;L.push(l);if(l>=0){lo=Math.min(lo,l);hi=Math.max(hi,l)}}
   const span=Math.max(.05,hi-lo);
-  return L.map(l=>l<0?'0':INFO.digits[Math.round(((l-lo)/span)*16)]).join('');
+  return L.map(l=>l<0?'0':INFO.digits[Math.round(((l-lo)/span)*MAXLV)]).join('');
 }
 function pngOf(img){
   const n=Math.min(512,Math.max(img.naturalWidth,img.naturalHeight)),cv=document.createElement('canvas');cv.width=cv.height=n;const g=cv.getContext('2d');
@@ -288,9 +305,17 @@ function pngOf(img){
   let url=cv.toDataURL('image/png');if(url.length>380000){cv.width=cv.height=256;cv.getContext('2d').drawImage(img,sx,sy,s,s,0,0,256,256);url=cv.toDataURL('image/png')}
   return url;
 }
+let logoImg=null;
+function repaint(){if(!logoImg)return;const mode=document.querySelector('input[name=pmode]:checked').value;art=artFrom(logoImg,mode);drawArt($('pArt'),art);
+  const lv=[...art].map(d=>INFO.rates[INFO.digits.indexOf(d)]);$('pCost').textContent=`441 pixels from ${Math.min(...lv)} to ${Math.max(...lv)} sat/vB. painting it costs about ${(Math.round(estimate(art)/1e6)/100)} sBTC of free test coins, paid by the line or by whoever fuels it.`}
+// rough cost: pixel fees plus each row lifted above the rows after it (the server works it out exactly)
+function estimate(a){const R=INFO.rates,D=INFO.digits;let total=0,above=7.95;const rows=[];
+  for(let k=0;k<21;k++){const f=[];for(let c=0;c<21;c++)f.push(R[D.indexOf(a[(20-k)*21+c])]*1587);let top=0,acc=0;f.forEach((x,i)=>{acc+=x;top=Math.max(top,acc/((i+1)*1587))});rows.push({sum:f.reduce((x,y)=>x+y,0),top})}
+  for(let k=20;k>=0;k--){const r=rows[k],rate=above+.05;total+=Math.max(r.sum,rate*(21*1587+255))+600;above=Math.max(rate,r.top)}
+  return total}
+document.querySelectorAll('input[name=pmode]').forEach(r=>r.onchange=repaint);
 $('lLogo').onchange=()=>{const f=$('lLogo').files[0];if(!f)return;const u=URL.createObjectURL(f),img=new Image();
-  img.onload=()=>{logoPng=pngOf(img);art=artFrom(img);$('pLogo').src=logoPng;drawArt($('pArt'),art);
-    const lv=[...art].map(d=>INFO.rates[INFO.digits.indexOf(d)]);$('pCost').textContent=`441 pixels from ${Math.min(...lv)} to ${Math.max(...lv)} sat/vB. painting it costs about 0.35 sBTC of free test coins, paid by the line or by whoever fuels it.`};
+  img.onload=()=>{logoImg=img;logoPng=pngOf(img);$('pLogo').src=logoPng;repaint()};
   img.onerror=()=>{$('lMsg').innerHTML='<span class="bad">that image could not be read. try a png or jpg.</span>'};img.src=u};
 const phantom=()=>{const p=window.phantom&&window.phantom.solana;return p&&p.isPhantom?p:(window.solana&&window.solana.isPhantom?window.solana:null)};
 let web3P=null;const web3=()=>web3P||(web3P=new Promise((ok,no)=>{if(window.solanaWeb3)return ok(window.solanaWeb3);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js';s.onload=()=>window.solanaWeb3?ok(window.solanaWeb3):no(new Error('web3'));s.onerror=()=>{web3P=null;no(new Error('web3'))};document.head.appendChild(s)}));

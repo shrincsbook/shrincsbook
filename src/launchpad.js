@@ -168,6 +168,7 @@ export async function prepareLaunch(input, who) {
   if (pair === 'sb' && !cfg.pumpQuoteMint) return { status: 'rejected', reason: `pairing with ${cfg.pumpQuoteSymbol} is off right now` };
   const art = String(input?.art || '');
   if (!validArt(art)) return { status: 'rejected', reason: 'the logo\'s block picture did not come through. pick the logo again' };
+  if (!/^[0-9a-i]+$/.test(art)) return { status: 'rejected', reason: 'the block picture uses colours above 95 sat/vB. pick the logo again' };
   const dev = Number(input?.first_buy_sol ?? 0);
   if (!Number.isFinite(dev) || dev < 0 || dev > cfg.pumpMaxDevBuy) return { status: 'rejected', reason: `the first buy can be 0 to ${cfg.pumpMaxDevBuy} SOL` };
   if (dev > 0 && dev < 0.001) return { status: 'rejected', reason: 'the first buy has to be at least 0.001 SOL, or 0' };
