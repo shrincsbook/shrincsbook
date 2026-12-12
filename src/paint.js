@@ -15,11 +15,14 @@ import crypto from 'node:crypto';
 import { Shrincs, SHAPE_BALANCED, SHAPE_UNBALANCED, p2mrForKey, p2mrAddress, p2mrSighash, serializeTx, opReturn, shrincsVerify, SIGHASH_ALL } from './pqsig.js';
 
 export const ROWS = 21, COLS = 21, PIXELS = ROWS * COLS;
-export const DIGITS = '0123456789abcdefg';
-/** Fee rate (sat/vB) of each colour: the middle of each of the explorer's first 17 fee levels. */
-export const RATES = [0.6, 1.5, 2.5, 3.5, 4.5, 5.5, 7, 9, 11, 13.5, 17.5, 25, 35, 45, 55, 65, 75];
-/** The explorer's colour for each of those fee levels (mempool's default palette). */
-export const COLORS = ['007d3d', '557d00', '5d7d01', '637d02', '6d7d04', '757d05', '7d7d06', '867d08', '8c7d09', '957d0b', '9b7d0c', 'a67d0e', 'aa7d0f', 'b27d10', 'bb7d11', 'bf7d12', 'bf7815'];
+/** One digit per fee level of the explorer: 0-9 then a-z, 36 levels. */
+export const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
+/** The explorer's fee levels (sat/vB); a pixel pays the middle of its level, so its tile gets that level's colour. */
+export const LEVELS = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 175, 200, 250, 300, 350, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600];
+export const RATES = DIGITS.split('').map((_, i) => (i === 0 ? 0.6 : (LEVELS[i] + LEVELS[i + 1]) / 2));
+/** The explorer's colour for each fee level (mempool's default palette). */
+export const COLORS = ['007d3d', '557d00', '5d7d01', '637d02', '6d7d04', '757d05', '7d7d06', '867d08', '8c7d09', '957d0b', '9b7d0c', 'a67d0e', 'aa7d0f', 'b27d10', 'bb7d11', 'bf7d12', 'bf7815',
+  'bf7319', 'be6c1e', 'be6820', 'bd6125', 'bd5c28', 'bc552d', 'bc4f30', 'bc4a34', 'bb4339', 'bb3d3c', 'bb373f', 'ba3243', 'b92b48', 'b9254b', 'b8214d', 'b71d4f', 'b61951', 'b41453', 'b30e55'];
 export const TILE_VSIZE = 1587, BOOST_VSIZE = 255;
 export const TXS = PIXELS + ROWS; // 462 painted transactions: 441 pixels, 21 boosters
 /** A stateful signature of a balanced depth-9 key: indicator, R, 2-byte leaf index, WOTS+C counter and chains, 9 auth nodes. */
@@ -30,7 +33,7 @@ const leafTile = (k, c) => 1 + k * COLS + c;
 const BOOST_OUT = 600; // what each booster returns to the coin's address
 const MIN_CHANGE = 2000;
 
-export const validArt = (a) => typeof a === 'string' && a.length === PIXELS && /^[0-9a-g]+$/.test(a);
+export const validArt = (a) => typeof a === 'string' && a.length === PIXELS && /^[0-9a-z]+$/.test(a);
 /** art row 0 is the top of the logo; block row 0 (painted first) is the bottom. */
 const digit = (art, k, c) => DIGITS.indexOf(art[(ROWS - 1 - k) * COLS + c]);
 
@@ -76,33 +79,54 @@ function pixelPad(p2mr, sigLen) {
   return (padLen = len);
 }
 
-/** Fees and amounts for a picture: per row, its pixel fees, booster fee, and the value the row needs. */
-export function feePlan(art, { boostVsize = BOOST_VSIZE, tileVsize = TILE_VSIZE } = {}) {
-  if (!validArt(art)) throw new Error('art must be 441 colours 0..g');
-  const rows = [];
-  let maxPrefix = 0;
-  for (let k = 0; k < ROWS; k++) {
-    const fees = []; let sum = 0;
-    for (let c = 0; c < COLS; c++) {
-      const f = Math.round(RATES[digit(art, k, c)] * tileVsize);
-      fees.push(f); sum += f;
-      maxPrefix = Math.max(maxPrefix, sum / ((c + 1) * tileVsize));
+/**
+ * The chunks a block template makes of one chain (Bitcoin Core's cluster linearization): in chain order,
+ * a later transaction paying a higher rate merges with the chunk before it. Rates come out decreasing.
+ */
+export function chunks(txs) {
+  const st = [];
+  for (const t of txs) {
+    st.push({ fee: t.fee, size: t.size, n: 1 });
+    while (st.length > 1 && st.at(-1).fee * st.at(-2).size > st.at(-2).fee * st.at(-1).size) {
+      const b = st.pop(), a = st.pop();
+      st.push({ fee: a.fee + b.fee, size: a.size + b.size, n: a.n + b.n });
     }
-    rows.push({ fees, sum });
   }
-  // every row's whole chain must out-rate any of its prefixes (so it stays one block-template chunk),
-  // and each row a little above the next, so they land in order
-  const base = Math.max(49.8, Math.ceil((maxPrefix + 1) * 10) / 10);
-  const size = COLS * tileVsize + boostVsize;
+  return st.map((c) => ({ ...c, rate: c.fee / c.size }));
+}
+
+export const FLOOR_RATE = 8; // every painted chunk stays above ordinary SHRINCSnet traffic
+const STEP = 0.05;
+
+/**
+ * Fees and amounts for a picture. Blocks are filled by chunk fee rate, so for the rows to land bottom to
+ * top every chunk of row k has to out-rate every chunk of the rows above it. Each row's booster merges the
+ * row's tail into one last chunk at rate R_k, where R_k is just above the highest chunk of any later row.
+ */
+export function feePlan(art, { boostVsize = BOOST_VSIZE, tileVsize = TILE_VSIZE } = {}) {
+  if (!validArt(art)) throw new Error('art must be 441 fee levels 0..z');
+  const rows = [];
   for (let k = 0; k < ROWS; k++) {
-    const rate = Math.round((base - 0.05 * k) * 100) / 100;
+    const fees = [];
+    for (let c = 0; c < COLS; c++) fees.push(Math.round(RATES[digit(art, k, c)] * tileVsize));
+    const ch = chunks(fees.map((fee) => ({ fee, size: tileVsize })));
+    rows.push({ fees, sum: fees.reduce((a, f) => a + f, 0), chunks: ch, top: ch[0].rate });
+  }
+  let above = FLOOR_RATE - STEP; // the highest chunk of the rows painted after this one
+  for (let k = ROWS - 1; k >= 0; k--) {
     const r = rows[k];
-    r.rate = rate;
-    r.boostFee = Math.ceil(rate * size) - r.sum;
+    r.rate = Math.round((above + STEP) * 100) / 100;
+    // the booster joins every trailing chunk that is below R_k, and lifts them together to R_k
+    let i = r.chunks.length;
+    while (i > 0 && r.chunks[i - 1].rate < r.rate) i--;
+    const tail = r.chunks.slice(i), tFee = tail.reduce((a, c) => a + c.fee, 0), tSize = tail.reduce((a, c) => a + c.size, 0);
+    r.boostFee = Math.max(Math.ceil(r.rate * (tSize + boostVsize)) - tFee, boostVsize * 2);
     r.value = r.sum + r.boostFee + BOOST_OUT;
+    above = Math.max(r.rate, r.top);
+    delete r.chunks;
   }
   const total = rows.reduce((a, r) => a + r.value, 0);
-  return { rows, base, total };
+  return { rows, base: rows[0].rate, total };
 }
 
 /** What a coin's fuel address needs before it can be painted, split fee and margin included. */

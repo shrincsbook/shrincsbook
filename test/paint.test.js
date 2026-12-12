@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { Shrincs, shrincsVerify, p2mrForKey, p2mrSighash, serializeTx, opReturn, p2mrAddress, decodeAddress, SHAPE_BALANCED, SHAPE_UNBALANCED } from '../src/pqsig.js';
-import { buildPaint, feePlan, fuelNeed, coinKey, RATES, TILE_VSIZE, BOOST_VSIZE, ROWS, COLS } from '../src/paint.js';
+import { buildPaint, feePlan, fuelNeed, coinKey, chunks, RATES, TILE_VSIZE, BOOST_VSIZE, ROWS, COLS } from '../src/paint.js';
 import { holderRewardsOf } from '../src/pumptx.js';
 
 const V = {"bal4": {"seed": "7eed9648188c99808a96012bf9cbaeb0d303946a079eb78344044975af8c0775a50698dc7a41aa79fd71b1cc93d11463", "pk": "a50698dc7a41aa79fd71b1cc93d11463c537c63c87d6580c36fdb16485a701a5085e6cff56d76864711f3e458a87e005", "msg": "998ccf443a03a835010560a747a8bd271565ae477204c35e7c7495383ac50be5", "sig3_sha": "610ea21692c6ef3a69ea606d6e422e24c1c1e4ef41f7ce8e41aa751ff44510a5", "stateless_sha": "67889e5538c8491cad84c25628b285763cc3af749532fe7be0cca2db5583a03f"}, "unb3": {"seed": "3c43ed92087115c0aae4fed5e973039972f8322440263006657e0b70733e9a0b05ae1a16d5d4c9835fc1495a67f84bfd", "pk": "05ae1a16d5d4c9835fc1495a67f84bfda2cffe0d077f058ccd65838630a242bc39948e1dde3705d8c1603d97635eb8cd", "msg": "8e33056e3f2e119bd515740cac7281863cd4dbaae0092d7b46ae3445ab1fe6b6", "sig2_sha": "3baec4f07d4ba7b722093646ed83494a973229257cb62e58facb75c57217b1e6"}, "p2mr": {"script": "3101a50698dc7a41aa79fd71b1cc93d11463c537c63c87d6580c36fdb16485a701a5085e6cff56d76864711f3e458a87e005ac", "spk": "52205e8b1c02af05ff4978b40a1435d8177197076dc9549acbd0aea317f6b3e617f5", "control": "c36d43757d47f968645d559cffccdeeb715443e8595acff3e4da3af991201a7d34", "sighash": "b5718a8b87b81b4f813e800e40315cb476deecd6e2ba9b0873eef6642aed0c2d", "txbase": "020000000111111111111111111111111111111111111111111111111111111111111111110300000000fdffffff020000000000000000126a10534852494e4353424f4f4b3a5445535440e20100000000002252205e8b1c02af05ff4978b40a1435d8177197076dc9549acbd0aea317f6b3e617f500000000"}};
@@ -62,6 +62,16 @@ test('the fee plan colours pixels by fee rate and stacks rows in order', () => {
   assert.ok(plan.rows.every((r) => r.boostFee > BOOST_VSIZE));
   assert.ok(fuelNeed(ART) > plan.total);
   assert.throws(() => feePlan('0'.repeat(440)));
+});
+
+test('every chunk of a row out-rates every chunk of the rows above it, so rows land bottom to top', () => {
+  for (const art of [ART, 'i'.repeat(441), ('0'.repeat(20) + 'z').repeat(21), ('z' + '0'.repeat(20)).repeat(21)]) {
+    const p = feePlan(art), all = [];
+    p.rows.forEach((r, k) => chunks([...r.fees.map((fee) => ({ fee, size: TILE_VSIZE })), { fee: r.boostFee, size: BOOST_VSIZE }]).forEach((c) => all.push({ k, rate: c.rate })));
+    const order = [...all].sort((a, b) => b.rate - a.rate).map((c) => c.k);
+    assert.ok(order.every((k, i) => i === 0 || k >= order[i - 1]), 'rows out of order');
+    assert.ok(Math.min(...all.map((c) => c.rate)) >= 8, 'a chunk fell below the floor');
+  }
 });
 
 test('a paint is 21 rows of 21 chained 1,587 vB pixels and a 255 vB booster, every input SHRINCS-signed', () => {
