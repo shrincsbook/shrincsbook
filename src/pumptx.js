@@ -22,6 +22,9 @@ export const SYSTEM = '11111111111111111111111111111111';
 export const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
 export const WSOL = 'So11111111111111111111111111111111111111112';
 export const QUOTE_CONTROL = '6z6GDdfb2AjR9ZhJmAUQ5cipJCVxQvLJhB2H8mCwTFBP';
+export const WBTC = '3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh';
+/** The account pump.fun pays a holder-rewards coin's creator fee into. */
+export const holderRewardsOf = (mint) => pda(['holder-rewards', key(mint)], PUMP);
 const CREATE_V2 = Buffer.from([214, 144, 76, 236, 95, 139, 49, 180]);
 const CURVE_DISC = Buffer.from([23, 183, 248, 55, 96, 216, 172, 96]);
 
@@ -83,7 +86,7 @@ export function createV2Data({ name, symbol, uri, creator, creatorFeeBps = 0, ho
  * The create_v2 instruction for `mint`, paid by `user`, paired with the pump coin `quote`.
  * quote = { mint, tokenProgram, migrated, pool?: { pool, base, quote } }
  */
-export function createV2Ix({ mint, user, name, symbol, uri, creatorFeeBps, quote }) {
+export function createV2Ix({ mint, user, name, symbol, uri, creatorFeeBps, quote, holderReward = false }) {
   const curve = curveOf(mint);
   const mayhemVault = pda(['sol-vault'], MAYHEM);
   const k = (pubkey, writable = false, signer = false) => ({ pubkey, writable, signer });
@@ -105,12 +108,16 @@ export function createV2Ix({ mint, user, name, symbol, uri, creatorFeeBps, quote
     k(pda(['__event_authority'], PUMP)),
     k(PUMP),
   ];
-  if (quote) {
+  if (quote && quote.kind === 'control') {
+    // a quote pump.fun allows through its quote-control list (WBTC): mint, the curve's vault, token program, the list
+    keys.push(k(quote.mint), k(ata(curve, quote.mint, quote.tokenProgram), true), k(quote.tokenProgram), k(QUOTE_CONTROL));
+  } else if (quote) {
     // remaining accounts for a pump-coin quote, in the documented order; extra writability is harmless, missing writability fails
     keys.push(k(quote.mint), k(ata(curve, quote.mint, quote.tokenProgram), true), k(quote.tokenProgram), k(QUOTE_CONTROL, true), k(curveOf(quote.mint), true));
     if (quote.migrated) keys.push(k(quote.pool.pool, true), k(quote.pool.base, true), k(quote.pool.quote, true));
   }
-  return { program: PUMP, keys, data: createV2Data({ name, symbol, uri, creator: user, creatorFeeBps }) };
+  // with holder rewards on, pump.fun makes PDA(["holder-rewards", mint]) the creator and pays the creator fee to holders
+  return { program: PUMP, keys, data: createV2Data({ name, symbol, uri, creator: user, creatorFeeBps, holderReward }) };
 }
 
 export const computeIxs = (units, microLamports) => [

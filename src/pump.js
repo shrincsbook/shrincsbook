@@ -66,7 +66,7 @@ async function pin(name, type, data) {
   if (!cid) throw new Error('pinata gave no cid');
   return `https://ipfs.io/ipfs/${cid}`;
 }
-async function metadataUri(mint, meta, png) {
+export async function metadataUri(mint, meta, png) {
   if (cfg.pinataJwt) {
     const image = await pin(`${mint}.png`, 'image/png', png);
     return pin(`${mint}.json`, 'application/json', JSON.stringify({ ...meta, image }));
@@ -142,7 +142,7 @@ export async function prepareLaunch(handle, input, who) {
   return { status: 'sign', mint: mint.address, transaction: signed.toString('base64'), name: meta.name, symbol: meta.symbol, dev_buy_sol: dev };
 }
 
-const fail = (msg, pub) => Object.assign(new Error(msg), { public: pub });
+export const fail = (msg, pub) => Object.assign(new Error(msg), { public: pub });
 const account = async (addr) => (await rpc('getAccountInfo', [addr, { encoding: 'base64', commitment: 'confirmed' }]))?.value || null;
 
 /** Everything create_v2 needs to know about the quote coin, checked against pump.fun's rules for pump-coin quotes. */
@@ -172,9 +172,9 @@ export async function quoteInfo(qmint) {
 const require58 = (a) => { const k = b58decode(a); if (!k || k.length !== 32) throw new Error(`bad address ${a}`); return k; };
 
 /** Ask Jupiter for a SOL -> quote-coin swap the owner signs; returns the transaction and the least it will deliver. */
-async function jupiterSwap(wallet, lamports) {
+export async function jupiterSwap(wallet, lamports, outMint = cfg.pumpQuoteMint, outSymbol = cfg.pumpQuoteSymbol) {
   const headers = { accept: 'application/json', ...(cfg.jupiterKey ? { 'x-api-key': cfg.jupiterKey } : {}) };
-  const qs = new URLSearchParams({ inputMint: WSOL, outputMint: cfg.pumpQuoteMint, amount: String(lamports), slippageBps: String(cfg.pumpSwapSlippageBps) });
+  const qs = new URLSearchParams({ inputMint: WSOL, outputMint: outMint, amount: String(lamports), slippageBps: String(cfg.pumpSwapSlippageBps) });
   let quote, swap;
   try {
     const qr = await fetch(`${cfg.jupiterApi}/quote?${qs}`, { headers, signal: AbortSignal.timeout(15_000) });
@@ -185,11 +185,11 @@ async function jupiterSwap(wallet, lamports) {
         prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 1_000_000, priorityLevel: 'high' } } }) });
     swap = await sr.json();
     if (!sr.ok || !swap?.swapTransaction) throw new Error(`jupiter swap ${sr.status}: ${JSON.stringify(swap).slice(0, 200)}`);
-  } catch (e) { throw fail(e.message, `couldn't find a route from SOL to ${cfg.pumpQuoteSymbol} right now. try again shortly, or launch with no first buy`); }
+  } catch (e) { throw fail(e.message, `couldn't find a route from SOL to ${outSymbol} right now. try again shortly, or launch with no first buy`); }
   const tx = Buffer.from(swap.swapTransaction, 'base64');
   const t = splitTx(tx);
   // only hand over a swap the owner alone signs and pays for
-  if (t.required !== 1 || t.keys[0] !== wallet) throw fail('jupiter swap has unexpected signers', `the SOL to ${cfg.pumpQuoteSymbol} swap did not look right, so it was not used`);
+  if (t.required !== 1 || t.keys[0] !== wallet) throw fail('jupiter swap has unexpected signers', `the SOL to ${outSymbol} swap did not look right, so it was not used`);
   const quoteIn = BigInt(quote.otherAmountThreshold);
   if (quoteIn <= 0n) throw fail('jupiter min out is 0', 'that first buy is too small to swap. try a bit more SOL');
   return { tx, quoteIn };
@@ -218,7 +218,7 @@ export async function buildPaired({ wallet, mint, name, symbol, uri, devLamports
 }
 
 let tipCache = null;
-async function tipAccounts() {
+export async function tipAccounts() {
   if (tipCache) return tipCache;
   try {
     const r = await fetch(`${cfg.jitoUrl}/api/v1/getTipAccounts`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(5_000), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTipAccounts', params: [] }) });
@@ -262,7 +262,7 @@ export async function sendLaunch(handle, input) {
   return { status: 'rejected', reason: 'the launch did not land in time, so nothing was created and none of your SOL was spent. try again' };
 }
 
-async function rpc(method, params) {
+export async function rpc(method, params) {
   const r = await fetch(cfg.solanaRpc, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
   const j = await r.json();
   if (j.error) throw new Error(j.error.message || 'rpc error');

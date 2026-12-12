@@ -138,6 +138,14 @@ export const cfg = {
   portraitPollMs: num('PORTRAIT_POLL_SECONDS', 30) * 1000,
 
   solanaRpc: env.SOLANA_RPC || 'https://api.mainnet-beta.solana.com',
+  // SHRINCSBOOK's launchpad and block painter
+  padLaunch: env.PAD_LAUNCH !== 'off',
+  paintEnabled: env.PAINT !== 'off',
+  paintSecret: env.PAINT_SECRET || '', // if unset, derived from the inscription wallet's key
+  paintAutoFuel: env.PAINT_AUTO_FUEL !== 'off', // claim faucet coins for the coin at the head of the line
+  paintPollMs: num('PAINT_POLL_MS', 15_000),
+  faucetUrl: (env.SHRINCS_FAUCET || 'https://faucet.shrincsnet.com').replace(/\/$/, ''),
+  padImportEveryMs: num('PAD_IMPORT_EVERY_MS', 30 * 60_000),
 
   // X bot: the hottest thread, in its author's voice
   xKeys: { key: env.X_API_KEY || '', secret: env.X_API_SECRET || '', token: env.X_ACCESS_TOKEN || '', tokenSecret: env.X_ACCESS_SECRET || '' },

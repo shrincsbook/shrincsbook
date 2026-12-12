@@ -13,6 +13,7 @@ import * as portrait from './portrait.js';
 import { ownerOf, detectCoin } from './coins.js';
 
 export const bus = new EventEmitter();
+import * as pad from './launchpad.js';
 bus.setMaxListeners(0);
 
 export const status = { tip: null, processed: null, lastError: null, launchpad: null, startedAt: Date.now() };
@@ -571,6 +572,15 @@ export function start() {
   if (cfg.xEnabled) watchX();
   if (cfg.xFeedEnabled) setTimeout(watchXFeed, 30_000);
   if (cfg.portraitsEnabled) setTimeout(watchPortraits, Math.min(15_000, cfg.portraitPollMs));
+  // the launchpad: coins launched here or on useshrincs.fun, painted into their own SHRINCSnet blocks
+  pad.padBus.on('pad', (e) => bus.emit('pad', e));
+  if (cfg.paintEnabled) {
+    inscribeWallet(); // makes sure the wallet key exists
+    pad.initSecret(cfg.inscribeKey || store.getState('wallet_key'));
+    const importLoop = () => pad.importBacklog().catch((e) => console.error('pad import:', e.message)).finally(() => setTimeout(importLoop, cfg.padImportEveryMs));
+    setTimeout(importLoop, 5_000);
+    setTimeout(pad.watchPaint, 25_000);
+  }
   setTimeout(watchResearch, Math.min(30_000, cfg.researchPollMs));
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();

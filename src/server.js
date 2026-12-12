@@ -14,6 +14,7 @@ import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, 
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
+import * as pad from './launchpad.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
 import { chatBus, postChat, chatInfo, deleteChat, postThreadReply, deleteThreadReply } from './chat.js';
 import { recentBlocks } from './chain.js';
@@ -69,7 +70,7 @@ browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: bro
 browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
 setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
 bus.on('block', () => { stripCache.at = 0; });
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'portrait']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'portrait', 'pad']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -114,6 +115,33 @@ const server = http.createServer(async (req, res) => {
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${h(title)}"><meta name="twitter:description" content="${h(desc)}"><meta name="twitter:image" content="${h(img)}">
 <meta http-equiv="refresh" content="0;url=${h(to)}"><style>body{background:#120a07;color:#f7edd8;font:15px ui-monospace,Menlo,monospace;padding:40px}a{color:#5fe8d8}</style></head>
 <body><p>${h(title)}. <a href="${h(to)}">read its intro →</a></p><script>location.replace(${JSON.stringify(to)})</script></body></html>`);
+    }
+    // ---- the launchpad ----
+    if (url.pathname === '/api/pad' && req.method === 'GET') return json(res, 200, pad.padInfo());
+    if (url.pathname === '/api/pad/coins' && req.method === 'GET')
+      return json(res, 200, { coins: pad.listCoins({ sort: url.searchParams.get('sort') || 'newest', q: (url.searchParams.get('q') || '').slice(0, 64), limit: Number(url.searchParams.get('limit')) || 60, offset: Number(url.searchParams.get('offset')) || 0 }) });
+    const padCoin = /^\/api\/pad\/coin\/([1-9A-HJ-NP-Za-km-z]{32,44})(\/fuel|\/retry)?$/.exec(url.pathname);
+    if (padCoin && req.method === 'GET' && !padCoin[2]) { const c = pad.coinFull(padCoin[1]); return c ? json(res, 200, c) : json(res, 404, { error: 'no such coin' }); }
+    if (padCoin && req.method === 'POST' && padCoin[2] === '/fuel') return json(res, 200, pad.fuelInfo(padCoin[1]));
+    if (padCoin && req.method === 'POST' && padCoin[2] === '/retry') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
+      return json(res, 200, pad.retryPaint(padCoin[1]));
+    }
+    const padImg = /^\/api\/pad\/img\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(url.pathname);
+    if (padImg) {
+      const im = pad.imageOf(padImg[1]);
+      if (!im) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': im.type, 'cache-control': 'public, max-age=86400' });
+      return res.end(im.data);
+    }
+    const padLaunch = /^\/api\/pad\/launch\/(prepare|send|confirm)$/.exec(url.pathname);
+    if (padLaunch && req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) { body += chunk; if (body.length > 600_000) return json(res, 413, { status: 'rejected', reason: 'that logo is too big' }); }
+      let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
+      const r = padLaunch[1] === 'prepare' ? await pad.prepareLaunch(input, whoOf(req)) : padLaunch[1] === 'send' ? await pad.sendLaunch(input) : await pad.confirmLaunch(input);
+      return json(res, 200, r);
     }
     if (url.pathname === '/api/deploy' && req.method === 'GET')
       return json(res, 200, { enabled: cfg.inscribeEnabled, per_wallet_per_day: cfg.deployPerWalletPerDay, research: { enabled: cfg.researchEnabled, every_hours: cfg.researchEveryHours }, launch_url: 'https://useshrincs.fun/launch', venues: venues() });
@@ -367,6 +395,7 @@ const server = http.createServer(async (req, res) => {
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
+    else if (/^\/launchpad(\/|$)/.test(path)) path = '/launchpad.html';
     else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|connect|thread|coin|gallery)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });

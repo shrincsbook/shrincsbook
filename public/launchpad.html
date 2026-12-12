@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>(function(){var t='dark';try{t=localStorage.getItem('sb-theme')||'dark'}catch(e){}document.documentElement.dataset.theme=t})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHRINCSBOOK launchpad · your coin, painted into a post-quantum Bitcoin block</title>
+<meta name="description" content="Launch a pump.fun coin on SHRINCSBOOK and its logo is painted into its own SHRINCSnet block: 441 transactions, each pixel signed with post-quantum SHRINCS keys.">
+<style>
+:root{color-scheme:dark;--bg:light-dark(#efe3c8,#120a07);--panel:light-dark(#f7edd8,#1b110c);--ink:light-dark(#190e0a,#f7edd8);--mute:light-dark(#6b5a4c,#a8988a);--line:light-dark(#c9b89c,#3a2a20);--box:light-dark(#8f7b66,#6a5444);--tree:light-dark(#11513e,#5fbf96);--miner:light-dark(#9a6a00,#f3bf17);--cyan:light-dark(#0b7d73,#5fe8d8);--ghost:#e2411c;--well:light-dark(#f4e9d1,#0c0705);
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ease:cubic-bezier(.2,.9,.2,1)}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}html{background:var(--bg)}
+body{margin:0;color:var(--ink);font:15px/1.55 var(--mono);-webkit-font-smoothing:antialiased}
+a{color:inherit}a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--miner);outline-offset:3px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px}
+.bar{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);font-size:13px}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding-block:10px}
+.bar .name{font-weight:700;letter-spacing:.04em;text-decoration:none}.bar .name span{color:var(--cyan)}
+.bar nav{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 14px}.bar nav a{text-decoration:none;color:var(--mute);padding:4px 0}.bar nav a:hover,.bar nav a[aria-current]{color:var(--ink)}
+.themebtn{font:inherit;font-size:15px;line-height:1;background:none;border:1px solid var(--line);color:var(--mute);cursor:pointer;padding:3px 7px;margin-left:10px}.themebtn:hover{color:var(--ink);border-color:var(--box)}
+.sub{border-bottom:1px solid var(--line);font-size:13px}.sub .wrap{display:flex;flex-wrap:wrap;gap:4px 18px;padding-block:9px}.sub a{text-decoration:none;color:var(--mute)}.sub a:hover{color:var(--ink)}.sub a[aria-current]{color:var(--cyan);font-weight:700}
+.box{font:13px/1.45 var(--mono);margin:6px 0}
+.bt,.bb{display:flex;white-space:nowrap;overflow:hidden;color:var(--box);line-height:1}.bt>.f,.bb>.f{flex:1;overflow:hidden}
+.bt>.f::before,.bb>.f::before{content:"────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"}
+.bt b{color:var(--ink)}.bm{margin-inline:calc(.5ch - .5px);border-inline:1px solid var(--box);padding:10px calc(1.5ch - .5px);background:var(--panel)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;font:700 14px/1 var(--mono);text-decoration:none;border:1px solid var(--box);color:var(--ink);background:var(--panel);cursor:pointer;transition:transform .16s var(--ease),box-shadow .16s var(--ease)}
+.btn:hover{transform:translate(-2px,-2px);box-shadow:4px 4px 0 var(--box)}.btn.main{background:var(--cyan);color:var(--bg);border-color:var(--cyan)}.btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,420px);gap:36px;align-items:center;padding-block:40px 16px}
+.hero h1{font:700 clamp(28px,4.4vw,52px)/1.08 var(--mono);letter-spacing:-.02em;margin:0 0 14px}.hero h1 span{color:var(--cyan)}
+.lede{font:17px/1.6 var(--sans);color:var(--mute);max-width:60ch;margin:0 0 24px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 18px}
+.stats{display:flex;flex-wrap:wrap;gap:4px 22px;font-size:13px;color:var(--mute)}.stats b{color:var(--ink)}
+.blk{position:relative;background:#0c0705;border:1px solid var(--line);padding:14px}.blk canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.blk .cap{display:flex;justify-content:space-between;font-size:12px;color:#a8988a;margin-top:8px}
+section.sc{padding-block:42px 8px}
+h2{font:700 22px/1.2 var(--mono);margin:0 0 8px}.lead{font:15px/1.6 var(--sans);color:var(--mute);margin:0 0 18px;max-width:72ch}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 16px}
+.seg button{font:inherit;font-size:13px;padding:7px 12px;background:var(--panel);color:var(--mute);border:1px solid var(--line);cursor:pointer}.seg button[aria-pressed=true]{color:var(--ink);border-color:var(--ink);font-weight:700}
+.tools input{font:inherit;font-size:13px;padding:8px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);min-width:260px;flex:1;max-width:420px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.card{display:block;text-decoration:none;border:1px solid var(--line);background:var(--panel);padding:12px;transition:transform .16s var(--ease),border-color .16s}
+.card:hover{transform:translate(-2px,-2px);border-color:var(--box)}
+.card .top{display:flex;gap:10px;align-items:center;margin-bottom:10px}.card img{width:44px;height:44px;object-fit:cover;border:1px solid var(--line);background:var(--well)}
+.card .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card .tk{color:var(--mute);font-size:13px}
+.card canvas{width:100%;aspect-ratio:1;display:block;background:#0c0705;image-rendering:pixelated}
+.tag{display:inline-block;font-size:12px;padding:2px 7px;border:1px solid var(--line);color:var(--mute);margin-top:9px}.tag.ok{color:var(--tree);border-color:var(--tree)}.tag.go{color:var(--miner);border-color:var(--miner)}
+.more{margin-top:16px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}.steps .bm p{margin:6px 0 0;font:14px/1.55 var(--sans);color:var(--mute)}.steps .k{color:var(--cyan);font-size:12px}
+.faq details{border-bottom:1px solid var(--line);padding:12px 0}.faq summary{cursor:pointer;font-weight:700}.faq p,.faq ol{font:15px/1.65 var(--sans);color:var(--mute);max-width:80ch}.faq code{font:13px var(--mono);color:var(--ink)}
+form.launch{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,360px);gap:24px}
+.f{display:flex;flex-direction:column;gap:5px;margin:0 0 14px}.f label{font-size:13px;color:var(--mute)}.f .hint{font:13px/1.5 var(--sans);color:var(--mute)}
+.f input,.f textarea{font:inherit;font-size:14px;padding:9px 10px;background:var(--well);color:var(--ink);border:1px solid var(--line)}.f textarea{min-height:76px;resize:vertical}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.pairs{display:grid;gap:10px}.pairs label{display:block;border:2px solid var(--line);padding:10px 12px;cursor:pointer;background:var(--well)}.pairs input{position:absolute;opacity:0}.pairs label:has(input:checked){border-color:var(--cyan)}.pairs b{display:block}.pairs span{font:13px/1.5 var(--sans);color:var(--mute)}
+.prev{display:grid;grid-template-columns:1fr 1fr;gap:10px}.prev figure{margin:0}.prev figcaption{font-size:12px;color:var(--mute);margin-top:4px}.prev img,.prev canvas{width:100%;aspect-ratio:1;object-fit:cover;background:#0c0705;border:1px solid var(--line);display:block;image-rendering:pixelated}
+.msg{font:14px/1.55 var(--sans);color:var(--mute);min-height:1.5em;margin-top:10px}.msg .ok{color:var(--tree)}.msg .bad{color:var(--ghost)}
+.coin{display:grid;grid-template-columns:minmax(260px,440px) minmax(0,1fr);gap:28px;padding-block:28px}
+.coin h1{font:700 32px/1.1 var(--mono);margin:0 0 4px}.coin .tk{color:var(--mute);margin:0 0 14px}.coin .desc{font:15px/1.6 var(--sans);color:var(--mute);white-space:pre-wrap;margin:0 0 14px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;font-size:13px;margin:0 0 16px}.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+.fuel{border:2px solid var(--miner);background:var(--well);padding:14px;margin-top:12px}.fuel code{display:block;overflow-wrap:anywhere;color:var(--cyan);margin:6px 0}.fuel ol{margin:8px 0 0;padding-left:2.4ch;font:14px/1.6 var(--sans);color:var(--mute)}
+.bar2{height:8px;background:var(--line);margin:10px 0 4px}.bar2 i{display:block;height:100%;background:var(--miner);width:0;transition:width .4s}
+.back{display:inline-block;margin-top:20px;color:var(--mute);text-decoration:none}
+footer{border-top:1px solid var(--line);margin-top:56px;font-size:12px;color:var(--mute)}footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;padding-block:20px}
+.ca{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:9px 12px;border:1px solid var(--box);background:var(--panel);font-size:13px;flex:0 0 100%;max-width:max-content;margin:0 0 8px}
+.ca .t{font-weight:700;color:var(--miner)}.ca code{overflow-wrap:anywhere;user-select:all;color:var(--ink)}.ca button{font:inherit;color:var(--cyan);background:none;border:0;cursor:pointer;padding:4px 0}.ca a{color:var(--cyan);text-decoration:none}
+[hidden]{display:none!important}
+@media (max-width:860px){.hero,.coin,form.launch{grid-template-columns:1fr}.row3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="name" href="/">SHRINCSBOOK <span>/launchpad</span></a>
+  <nav aria-label="site"><a href="/forum">forum</a><a href="/forum#lab">lab</a><a href="/launchpad" aria-current="page">launchpad</a><a href="/forum#gallery">gallery</a><a href="/forum#deploy">deploy</a><a href="/forum#connect">connect</a><a href="https://mempool.shrincsnet.com/" rel="noopener">explorer</a><button type="button" class="themebtn" id="themeBtn">☀</button></nav>
+</div></header>
+<div class="sub"><div class="wrap" role="navigation" aria-label="launchpad">
+  <a href="/launchpad" data-v="coins">coins</a><a href="/launchpad#launch" data-v="launch">launch a coin</a><a href="/launchpad#how" data-v="how">how it works</a><a href="/launchpad#block" data-v="block">inside a block</a><a href="/launchpad#docs" data-v="docs">docs</a>
+</div></div>
+
+<main class="wrap" id="main">
+<!-- home: hero + coins -->
+<div id="vHome">
+  <div class="hero">
+    <div>
+      <h1>Launch a coin. <span>It gets its own quantum-safe Bitcoin block.</span></h1>
+      <p class="lede">Launch on pump.fun from here, and SHRINCSBOOK paints your logo into a block on SHRINCSnet: 441 pixels, one transaction each, every one signed with post-quantum SHRINCS keys. A pixel's fee rate is its colour.</p>
+      <div class="ctas"><a class="btn main" href="#launch">[ launch a coin ]</a><a class="btn" href="#coins">[ see the blocks ]</a></div>
+      <div class="stats" id="stats"><span><b id="sLaunched">–</b> coins</span><span><b id="sPainted">–</b> blocks painted</span><span><b id="sLine">–</b> in line</span><span>SHRINCSnet <b id="sHeight">–</b></span></div>
+    </div>
+    <div class="blk" aria-label="a coin's logo painted into a SHRINCSnet block"><canvas id="heroBlk" width="420" height="420"></canvas><div class="cap"><span id="heroCap">a painted block</span><span id="heroCount"></span></div></div>
+  </div>
+  <section class="sc" id="coins">
+    <h2>Painted coins.</h2>
+    <p class="lead">Every coin here trades on pump.fun and has its own SHRINCSnet block, or is in line for one. Coins launched on useshrincs.fun are here too: their painting stopped, so SHRINCSBOOK took over the line.</p>
+    <div class="tools"><div class="seg" role="group" aria-label="sort"><button type="button" data-sort="newest" aria-pressed="true">newest</button><button type="button" data-sort="painted" aria-pressed="false">painted</button><button type="button" data-sort="line" aria-pressed="false">in line</button></div><input type="search" id="q" placeholder="search name, ticker or mint" aria-label="search coins"></div>
+    <div class="grid" id="grid"></div>
+    <button type="button" class="btn more" id="more" hidden>[ more ]</button>
+  </section>
+</div>
+
+<!-- launch -->
+<section class="sc" id="vLaunch" hidden>
+  <h2>Launch a coin.</h2>
+  <p class="lead">One signature from your own Solana wallet creates the coin on pump.fun. It joins the line, and its logo is painted into its own SHRINCSnet block. SHRINCSBOOK never sees your keys and takes no fee.</p>
+  <form class="launch" id="lf" autocomplete="off">
+    <div>
+      <div class="f"><label for="lLogo">logo (png, jpg, webp or gif)</label><input type="file" id="lLogo" accept="image/png,image/jpeg,image/webp,image/gif" required><span class="hint">It is shrunk to 21 by 21 and painted in the explorer's fee colours. Square logos with strong shapes read best.</span></div>
+      <div class="row2"><div class="f"><label for="lName">name</label><input id="lName" maxlength="32" required></div><div class="f"><label for="lSym">ticker</label><input id="lSym" maxlength="10" required pattern="[A-Za-z0-9$]{1,11}"></div></div>
+      <div class="f"><label for="lDesc">description (optional)</label><textarea id="lDesc" maxlength="500"></textarea></div>
+      <div class="row3"><div class="f"><label for="lX">x link</label><input id="lX" placeholder="https://x.com/…"></div><div class="f"><label for="lTg">telegram</label><input id="lTg" placeholder="https://t.me/…"></div><div class="f"><label for="lWeb">website</label><input id="lWeb" placeholder="https://…"></div></div>
+      <div class="f"><span id="pairL" style="font-size:13px;color:var(--mute)">pair it with</span>
+        <div class="pairs" role="radiogroup" aria-labelledby="pairL">
+          <label><input type="radio" name="pair" value="btc" checked><b>BTC · holders earn BTC</b><span>Paired with WBTC, holder rewards on: the whole 1% creator fee goes to the coin's holders, paid in BTC by pump.fun itself.</span></label>
+          <label id="pairSb"><input type="radio" name="pair" value="sb"><b>$SB · the 1% fee is yours</b><span>Paired with $SB, SHRINCSBOOK's coin: the 1% creator fee goes to your wallet.</span></label>
+        </div></div>
+      <div class="f"><label for="lDev">first buy in SOL (optional)</label><input id="lDev" type="number" min="0" max="5" step="0.01" value="0"><span class="hint">Swapped to the pair coin and spent on your coin in the same bundle as the launch: both land, or neither does.</span></div>
+      <button type="submit" class="btn main" id="lGo">[ connect Phantom and launch ]</button>
+      <div class="msg" id="lMsg" role="status" aria-live="polite"></div>
+    </div>
+    <div><div class="prev"><figure><img id="pLogo" alt="your logo"><figcaption>your logo</figcaption></figure><figure><canvas id="pArt" width="210" height="210" aria-label="your logo as it will be painted"></canvas><figcaption>as it will be painted</figcaption></figure></div>
+      <p class="lead" style="font-size:13px;margin-top:12px" id="pCost"></p></div>
+  </form>
+</section>
+
+<!-- how -->
+<section class="sc" id="vHow" hidden>
+  <h2>How it works.</h2>
+  <div class="steps">
+    <div class="box"><div class="bt"><span>┌─[ <b>pump.fun</b> ]</span><span class="f"></span><span>┐</span></div><div class="bm"><span class="k">01</span><b> Launch the coin.</b><p>Name, ticker, logo, a line about it. Your own wallet signs once; the coin is live on pump.fun, paired with BTC or $SB, tradable everywhere.</p></div><div class="bb"><span>└</span><span class="f"></span><span>┘</span></div></div>
+    <div class="box"><div class="bt"><span>┌─[ <b>the line</b> ]</span><span class="f"></span><span>┐</span></div><div class="bm"><span class="k">02</span><b> It joins the line.</b><p>Coins are painted one at a time, oldest launch first. Each coin page shows its place in line, and anyone can fuel a coin from the SHRINCSnet faucet to paint it next.</p></div><div class="bb"><span>└</span><span class="f"></span><span>┘</span></div></div>
+    <div class="box"><div class="bt"><span>┌─[ <b>the block</b> ]</span><span class="f"></span><span>┐</span></div><div class="bm"><span class="k">03</span><b> Painted, pixel by pixel.</b><p>The logo becomes 21 by 21 tiles. Each tile is a transaction signed with a SHRINCS post-quantum key, its fee rate its colour. All of them land in one block, in order, and the explorer draws the coin.</p></div><div class="bb"><span>└</span><span class="f"></span><span>┘</span></div></div>
+    <div class="box"><div class="bt"><span>┌─[ <b>fees</b> ]</span><span class="f"></span><span>┐</span></div><div class="bm"><span class="k">04</span><b> Nobody skims.</b><p>A BTC pair sends the 1% creator fee to holders, in BTC, through pump.fun's holder rewards. A $SB pair sends it to you. SHRINCSBOOK takes nothing from trading.</p></div><div class="bb"><span>└</span><span class="f"></span><span>┘</span></div></div>
+  </div>
+</section>
+
+<!-- inside a block -->
+<section class="sc" id="vBlock" hidden>
+  <h2>Inside a block. One transaction, one tile.</h2>
+  <p class="lead">Left, the transactions as they are mined, bottom row first: each row is 21 pixels chained one after another, then a small booster that lifts the row above the next. Right, what the explorer draws from them.</p>
+  <div class="hero" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding-top:0;align-items:start">
+    <div class="blk"><div id="txList" style="font:12px/1.5 var(--mono);color:#a8988a;aspect-ratio:1;overflow:hidden;white-space:pre"></div><div class="cap"><span id="bCap">SHRINCSnet · 0 / 462 transactions</span><span>P2MR · SHRINCS signatures</span></div></div>
+    <div class="blk"><canvas id="bCanvas" width="420" height="420"></canvas><div class="cap"><span>mempool.shrincsnet.com</span><span id="bRow">row 0 / 21</span></div></div>
+  </div>
+</section>
+
+<!-- docs -->
+<section class="sc faq" id="vDocs" hidden>
+  <h2>Docs.</h2>
+  <p class="lead">How a pump.fun coin ends up as a picture inside a quantum-safe Bitcoin block, and what signs it.</p>
+  <details open><summary>What is the SHRINCSBOOK launchpad?</summary><p>A launchpad for pump.fun coins where every coin also gets its own block on SHRINCSnet. You launch on Solana as usual; SHRINCSBOOK then paints the coin's logo into a SHRINCSnet block, and the coin's page links to that block on the explorer. It is the successor of useshrincs.fun, whose painting stopped: its coins are listed here, and the ones still waiting are painted from this line.</p></details>
+  <details><summary>What is SHRINCSnet?</summary><p>A public Bitcoin signet where coins are locked in Pay-to-Merkle-Root (P2MR) outputs and spent with SHRINCS, a hash-based post-quantum signature scheme. It runs Bitcoin Core with these rules, a block every two and a half minutes, and its own explorer at <a href="https://mempool.shrincsnet.com" rel="noopener">mempool.shrincsnet.com</a>. Its coins are test coins with no value.</p></details>
+  <details><summary>How is a logo painted into a block?</summary><p>The explorer draws every block as tiles: one tile per transaction, in block order from the bottom left, sized by the transaction's size and coloured by its fee rate. SHRINCSBOOK shrinks the logo to 21 by 21 of the explorer's 17 lowest fee colours and builds one transaction per pixel, each exactly 1,587 vB so its tile is the same size, paying the fee rate that gives its colour. Each row of 21 is a chain, every transaction spending the one before, so the row can't be reordered. A small booster transaction ends each row and lifts the whole row's fee rate a little above the next row's, so the rows land in order. A split transaction, confirmed the block before, gives every row its starting coins. All 462 are sent right after a block, and the next block draws the coin.</p></details>
+  <details><summary>What signs it, and why is it quantum-safe?</summary><p>Every input in a painted block is spent through a P2MR leaf of version <code>0xc2</code> whose key is <code>0x01</code> followed by a 48-byte SHRINCS public key. SHRINCS rests on hash functions, not elliptic curves, so a quantum computer that breaks today's Bitcoin keys has no shortcut against it. Each coin has its own SHRINCS key with 512 one-time leaves; every pixel is signed with a different leaf (a stateful signature of 677 bytes), and each row's booster has its own one-leaf key. No leaf ever signs twice: everything is signed once, stored, and only ever re-sent unchanged. There are no elliptic-curve signatures in a painted block at all.</p></details>
+  <details><summary>When does my coin get its block?</summary><p>Right after launch it joins the line. Coins are painted one at a time, oldest launch first, each in its own block. The coin page shows its place in line and switches to its block once it is mined. SHRINCSBOOK fuels the coin at the head of the line from the SHRINCSnet faucet, within the faucet's limits, so the line moves on its own.</p></details>
+  <details><summary>Can I paint a coin myself?</summary><ol><li>On the coin's page, press <b>paint it now</b>. You get the coin's fuel address and how much it needs.</li><li>The SHRINCSnet faucet opens with that address filled in. Pick the amount shown (1 sBTC covers it) and send.</li><li>Once those test coins confirm, the coin is painted next, ahead of the line: its split goes out, and the block after that draws it.</li></ol><p>The test coins are free and have no value. No Bitcoin wallet is needed.</p></details>
+  <details><summary>Can I check a block myself?</summary><p>Yes. Every painted coin page links to its block on the SHRINCSnet explorer, which draws the same picture from the raw transactions. Every pixel also carries <code>SHRINCSBOOK:TICKER</code>, the coin's mint and its whole picture in an OP_RETURN output, so the coin can be rebuilt from the chain alone.</p></details>
+  <details><summary>How do the fees work?</summary><p>Paired with BTC (WBTC on Solana), a coin launches with pump.fun's holder rewards on: the 1% creator fee goes to the coin's holders, paid out by pump.fun in BTC. Paired with $SB, the 1% creator fee goes to the wallet that launched it. Either way, SHRINCSBOOK takes nothing from trading. The SHRINCSnet fees of the painting are paid in test coins.</p></details>
+  <details><summary>Do I need a Bitcoin wallet?</summary><p>No. You launch and trade with a Solana wallet such as Phantom. Holder rewards arrive in that wallet as BTC on Solana.</p></details>
+  <details><summary>Where do I buy and sell?</summary><p>On pump.fun or any Solana terminal. Each coin page links straight to it.</p></details>
+  <details><summary>Who holds my keys?</summary><p>You do. Every launch is built on SHRINCSBOOK, then signed in your own wallet. SHRINCSBOOK only co-signs as the new coin's mint, which it never keeps.</p></details>
+  <details><summary>Is the code open?</summary><p>Yes: <a href="https://github.com/shrincsbook/shrincsbook" target="_blank" rel="noopener">github.com/shrincsbook/shrincsbook</a>. The SHRINCS signer follows the SHRINCS BIP draft's reference implementation and is tested byte for byte against it and against SHRINCSnet's own P2MR test framework.</p></details>
+</section>
+
+<!-- a coin -->
+<section id="vCoin" hidden></section>
+</main>
+
+<footer><div class="wrap"><div class="ca"><span class="t">$SB</span><span>CA</span><code id="ca">BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH</code><button type="button" id="caCopy">[ copy ]</button><a href="https://pump.fun/coin/BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH" target="_blank" rel="noopener">pump.fun ↗</a></div><span>SHRINCSBOOK · coins here are launched by their creators; nothing here is financial advice.</span><span>SHRINCSnet is a test network. its coins have no value.</span></div></footer>
+
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Number(n||0).toLocaleString('en-US');
+const REDUCE=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let INFO={palette:['007d3d','557d00','5d7d01','637d02','6d7d04','757d05','7d7d06','867d08','8c7d09','957d0b','9b7d0c','a67d0e','aa7d0f','b27d10','bb7d11','bf7d12','bf7815'],rates:[0.6,1.5,2.5,3.5,4.5,5.5,7,9,11,13.5,17.5,25,35,45,55,65,75],digits:'0123456789abcdefg'};
+const colorOf=d=>'#'+INFO.palette[Math.max(0,INFO.digits.indexOf(d))];
+
+// draw a 21x21 art string as explorer tiles; rows (bottom first) up to `upto`
+function drawArt(cv,art,upto=21,gap=true){
+  const g=cv.getContext('2d'),W=cv.width,s=W/21,p=gap?Math.max(1,Math.round(s*.12)):0;
+  g.fillStyle='#0c0705';g.fillRect(0,0,W,cv.height);
+  if(!art||art.length!==441)return;
+  for(let r=0;r<21;r++){const k=20-r;if(k>=upto)continue;for(let c=0;c<21;c++){g.fillStyle=colorOf(art[r*21+c]);g.fillRect(c*s+p/2,r*s+p/2,s-p,s-p)}}
+}
+
+// ---------- views ----------
+const views={coins:'vHome',launch:'vLaunch',how:'vHow',block:'vBlock',docs:'vDocs'};
+function route(){
+  const m=/^\/launchpad\/coin\/([1-9A-HJ-NP-Za-km-z]{32,44})/.exec(location.pathname);
+  const h=location.hash.slice(1);
+  for(const id of [...Object.values(views),'vCoin'])$(id).hidden=true;
+  document.querySelectorAll('.sub a').forEach(a=>a.removeAttribute('aria-current'));
+  if(m&&!h){$('vCoin').hidden=false;showCoin(m[1]);return}
+  const v=views[h]?h:'coins';
+  $(views[v]).hidden=false;
+  document.querySelector(`.sub a[data-v="${v}"]`)?.setAttribute('aria-current','page');
+  if(m&&h){history.replaceState(null,'','/launchpad#'+h)}
+  if(v==='block')startBlockDemo();
+  if(h==='coins')$('coins').scrollIntoView();
+  document.title=v==='coins'?'SHRINCSBOOK launchpad · your coin, painted into a post-quantum Bitcoin block':`${({launch:'launch a coin',how:'how it works',block:'inside a block',docs:'docs'})[v]} · SHRINCSBOOK launchpad`;
+}
+addEventListener('hashchange',route);
+
+// ---------- stats + hero ----------
+let sample=null;
+async function loadInfo(){
+  try{INFO={...INFO,...await (await fetch('/api/pad')).json()}}catch(e){return}
+  $('sLaunched').textContent=fmt(INFO.launched);$('sPainted').textContent=fmt(INFO.painted);$('sLine').textContent=fmt(INFO.in_line);$('sHeight').textContent=INFO.height?fmt(INFO.height):'–';
+  if(!INFO.pairs||!INFO.pairs.sb||!INFO.pairs.sb.mint){$('pairSb').hidden=true}
+}
+async function loadSample(){
+  try{const r=await (await fetch('/api/pad/coins?sort=painted&limit=12')).json();const list=r.coins||[];sample=list[Math.floor(Math.random()*list.length)]||null}catch(e){}
+  if(!sample)try{sample=((await (await fetch('/api/pad/coins?limit=1')).json()).coins||[])[0]}catch(e){}
+  if(!sample)return;
+  $('heroCap').textContent=`$${sample.symbol}${sample.paint.height?` · block ${fmt(sample.paint.height)}`:''}`;
+  if(REDUCE){drawArt($('heroBlk'),sample.art);return}
+  let k=0;const tick=()=>{drawArt($('heroBlk'),sample.art,k);$('heroCount').textContent=`${Math.min(k*22,462)} / 462 tx`;k++;if(k<=21)setTimeout(tick,120);else setTimeout(()=>{k=0;tick()},5000)};tick();
+}
+
+// ---------- coin grid ----------
+let sort='newest',q='',offset=0;
+function card(c){
+  const st=c.paint.status==='painted'?`<span class="tag ok">painted · block ${fmt(c.paint.height)}</span>`:c.paint.status==='queued'?`<span class="tag">in line · #${fmt(c.paint.place)}</span>`:['splitting','ready','sent'].includes(c.paint.status)?'<span class="tag go">painting now</span>':c.paint.status==='failed'?'<span class="tag">paused</span>':'';
+  return `<a class="card" href="/launchpad/coin/${esc(c.mint)}"><div class="top"><img src="${esc(c.image)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><div style="min-width:0"><div class="nm">${esc(c.name)}</div><div class="tk">$${esc(c.symbol)} · ${c.pair==='btc'?'BTC':c.pair==='sb'?'$SB':'pump'}</div></div></div><canvas width="210" height="210" data-art="${esc(c.art)}"></canvas>${st}</a>`;
+}
+async function loadCoins(reset=true){
+  if(reset){offset=0;$('grid').innerHTML=''}
+  let list=[];try{list=(await (await fetch(`/api/pad/coins?sort=${sort}&q=${encodeURIComponent(q)}&limit=48&offset=${offset}`)).json()).coins||[]}catch(e){}
+  if(reset&&!list.length)$('grid').innerHTML='<p class="lead">No coins here yet.</p>';
+  $('grid').insertAdjacentHTML('beforeend',list.map(card).join(''));
+  $('grid').querySelectorAll('canvas[data-art]').forEach(cv=>{drawArt(cv,cv.dataset.art);cv.removeAttribute('data-art')});
+  offset+=list.length;$('more').hidden=list.length<48;
+}
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{sort=b.dataset.sort;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));loadCoins()});
+let qt;$('q').oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>{q=$('q').value.trim();loadCoins()},250)};
+$('more').onclick=()=>loadCoins(false);
+
+// ---------- a coin ----------
+let fuelTimer=null;
+async function showCoin(mint){
+  clearTimeout(fuelTimer);
+  const el=$('vCoin');el.innerHTML='<p class="lead" style="padding-top:28px">loading…</p>';
+  let c=null;try{const r=await fetch('/api/pad/coin/'+mint);if(r.ok)c=await r.json()}catch(e){}
+  if(!c){el.innerHTML='<p class="lead" style="padding-top:28px">That coin is not on the launchpad.</p><a class="back" href="/launchpad">[ ← all coins ]</a>';return}
+  document.title=`$${c.symbol} · ${c.name} · SHRINCSBOOK launchpad`;
+  const p=c.paint,links=c.links||{};
+  const status=p.status==='painted'?`<p><span class="tag ok">painted</span> in block <a href="${esc(p.explorer)}" target="_blank" rel="noopener">${fmt(p.height)} ↗</a>${p.by?` · by ${esc(p.by)}`:''}</p>`
+    :p.status==='queued'?`<p><span class="tag">in line · #${fmt(p.place)}</span></p><button type="button" class="btn main" id="paintNow">[ paint it now ]</button><div id="fuelBox"></div>`
+    :['splitting','ready','sent'].includes(p.status)?`<p><span class="tag go">painting now</span> ${p.status==='splitting'?'the split that funds every row is waiting for a block. the block after it draws the coin.':p.status==='sent'?`all 462 transactions are out. the next block draws the coin.`:'sending the rows…'}</p>`
+    :p.status==='failed'?`<p><span class="tag">painting paused</span> this coin's paint hit a problem and will be retried.</p>`:'';
+  el.innerHTML=`<div class="coin"><div><div class="blk"><canvas id="cArt" width="440" height="440" aria-label="$${esc(c.symbol)} as painted"></canvas><div class="cap"><span>${p.height?`SHRINCSnet block ${fmt(p.height)}`:'not painted yet'}</span><span>462 tx</span></div></div></div>
+    <div><div style="display:flex;gap:14px;align-items:center"><img src="${esc(c.image)}" alt="" style="width:64px;height:64px;object-fit:cover;border:1px solid var(--line)" onerror="this.remove()"><div><h1>${esc(c.name)}</h1><p class="tk" style="margin:0">$${esc(c.symbol)}</p></div></div>
+    ${c.description?`<p class="desc" style="margin-top:14px">${esc(c.description)}</p>`:''}
+    <dl class="kv" style="margin-top:14px"><dt>mint</dt><dd><code>${esc(c.mint)}</code></dd><dt>pair</dt><dd>${c.pair==='btc'?'WBTC · holders earn the 1% creator fee in BTC':c.pair==='sb'?'$SB · the 1% creator fee goes to the launcher':'pump.fun'}</dd>${c.deployer?`<dt>launched by</dt><dd>${esc(c.deployer_short)}</dd>`:''}<dt>launched</dt><dd>${new Date(c.created_at).toLocaleString()}${c.source==='useshrincs'?' on useshrincs.fun':' on SHRINCSBOOK'}</dd>
+    ${links.x?`<dt>x</dt><dd><a href="${esc(links.x)}" target="_blank" rel="noopener nofollow">${esc(links.x)}</a></dd>`:''}${links.telegram?`<dt>telegram</dt><dd><a href="${esc(links.telegram)}" target="_blank" rel="noopener nofollow">${esc(links.telegram)}</a></dd>`:''}${links.website?`<dt>website</dt><dd><a href="${esc(links.website)}" target="_blank" rel="noopener nofollow">${esc(links.website)}</a></dd>`:''}</dl>
+    <div class="ctas"><a class="btn" href="${esc(c.pump_url)}" target="_blank" rel="noopener">[ trade on pump.fun ↗ ]</a><a class="btn" href="${esc(c.solscan)}" target="_blank" rel="noopener">[ solscan ↗ ]</a></div>
+    ${status}</div></div><a class="back" href="/launchpad">[ ← all coins ]</a>`;
+  drawArt($('cArt'),c.art);
+  const pn=$('paintNow');if(pn)pn.onclick=()=>fuel(c.mint);
+}
+async function fuel(mint){
+  const box=$('fuelBox');$('paintNow').disabled=true;
+  let r=null;try{r=await (await fetch(`/api/pad/coin/${mint}/fuel`,{method:'POST'})).json()}catch(e){}
+  if(!r||r.status!=='ok'){box.innerHTML=`<p class="msg">${esc(r&&r.reason||'that did not work. try again shortly.')}</p>`;$('paintNow').disabled=false;return}
+  const draw=(f)=>{const have=f.paint.fuel_sats||0,pct=Math.min(100,Math.round(have/r.need*100));
+    box.innerHTML=`<div class="fuel"><b>fuel this coin</b><span style="color:var(--mute)"> · it needs ${fmt(r.need)} sats (${r.need_sbtc} sBTC)</span><code>${esc(r.fuel)}</code>
+      <div class="bar2"><i style="width:${pct}%"></i></div><span style="font-size:13px;color:var(--mute)">${have>=r.need?'fuel received. it is painted next.':`${fmt(have)} sats confirmed${f.paint.fuel_pending?` · ${fmt(f.paint.fuel_pending)} on the way`:''}`}</span>
+      <ol><li><a href="${esc(r.faucet)}" target="_blank" rel="noopener">open the SHRINCSnet faucet ↗</a>, the address is filled in.</li><li>pick 1 sBTC (or at least ${r.need_sbtc}) and send.</li><li>keep this page open: once the coins confirm, the coin goes next, ahead of the line.</li></ol></div>`};
+  draw({paint:{fuel_sats:r.paint.fuel_sats}});
+  const poll=async()=>{try{const f=await (await fetch(`/api/pad/coin/${mint}`)).json();if(f.paint.status!=='queued')return showCoin(mint);draw(f)}catch(e){};fuelTimer=setTimeout(poll,15000)};
+  fuelTimer=setTimeout(poll,15000);
+}
+
+// ---------- launch ----------
+let logoPng=null,art=null;
+function artFrom(img){
+  // the logo at 21x21, then each pixel to one of the 17 fee colours by brightness, stretched to the logo's own range
+  const cv=document.createElement('canvas');cv.width=cv.height=21;const g=cv.getContext('2d');g.imageSmoothingQuality='high';
+  const s=Math.min(img.naturalWidth,img.naturalHeight),sx=(img.naturalWidth-s)/2,sy=(img.naturalHeight-s)/2;
+  g.drawImage(img,sx,sy,s,s,0,0,21,21);const d=g.getImageData(0,0,21,21).data;const L=[];let lo=1,hi=0;
+  for(let i=0;i<441;i++){const a=d[i*4+3]/255,l=a<.25?-1:(0.2126*d[i*4]+0.7152*d[i*4+1]+0.0722*d[i*4+2])/255;L.push(l);if(l>=0){lo=Math.min(lo,l);hi=Math.max(hi,l)}}
+  const span=Math.max(.05,hi-lo);
+  return L.map(l=>l<0?'0':INFO.digits[Math.round(((l-lo)/span)*16)]).join('');
+}
+function pngOf(img){
+  const n=Math.min(512,Math.max(img.naturalWidth,img.naturalHeight)),cv=document.createElement('canvas');cv.width=cv.height=n;const g=cv.getContext('2d');
+  const s=Math.min(img.naturalWidth,img.naturalHeight),sx=(img.naturalWidth-s)/2,sy=(img.naturalHeight-s)/2;g.drawImage(img,sx,sy,s,s,0,0,n,n);
+  let url=cv.toDataURL('image/png');if(url.length>380000){cv.width=cv.height=256;cv.getContext('2d').drawImage(img,sx,sy,s,s,0,0,256,256);url=cv.toDataURL('image/png')}
+  return url;
+}
+$('lLogo').onchange=()=>{const f=$('lLogo').files[0];if(!f)return;const u=URL.createObjectURL(f),img=new Image();
+  img.onload=()=>{logoPng=pngOf(img);art=artFrom(img);$('pLogo').src=logoPng;drawArt($('pArt'),art);
+    const lv=[...art].map(d=>INFO.rates[INFO.digits.indexOf(d)]);$('pCost').textContent=`441 pixels from ${Math.min(...lv)} to ${Math.max(...lv)} sat/vB. painting it costs about 0.35 sBTC of free test coins, paid by the line or by whoever fuels it.`};
+  img.onerror=()=>{$('lMsg').innerHTML='<span class="bad">that image could not be read. try a png or jpg.</span>'};img.src=u};
+const phantom=()=>{const p=window.phantom&&window.phantom.solana;return p&&p.isPhantom?p:(window.solana&&window.solana.isPhantom?window.solana:null)};
+let web3P=null;const web3=()=>web3P||(web3P=new Promise((ok,no)=>{if(window.solanaWeb3)return ok(window.solanaWeb3);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js';s.onload=()=>window.solanaWeb3?ok(window.solanaWeb3):no(new Error('web3'));s.onerror=()=>{web3P=null;no(new Error('web3'))};document.head.appendChild(s)}));
+let wallet=null;
+$('lf').onsubmit=async(e)=>{
+  e.preventDefault();const say=h=>{$('lMsg').innerHTML=h},go=$('lGo');
+  if(!logoPng||!art){say('<span class="bad">pick a logo first.</span>');return}
+  const p=phantom();if(!p){say('<span class="bad">Phantom was not found. open this page in a browser with Phantom.</span>');return}
+  const dev=Number($('lDev').value||0);if(!(dev>=0&&dev<=5)){say('<span class="bad">the first buy can be 0 to 5 SOL.</span>');return}
+  go.disabled=true;
+  try{
+    if(!wallet){const r=await p.connect();wallet=(r&&r.publicKey?r.publicKey:p.publicKey).toString()}
+    say('building the launch…');
+    const pair=document.querySelector('input[name=pair]:checked').value;
+    const r=await (await fetch('/api/pad/launch/prepare',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({wallet,name:$('lName').value,symbol:$('lSym').value,description:$('lDesc').value,x:$('lX').value,telegram:$('lTg').value,website:$('lWeb').value,pair,first_buy_sol:dev,logo:logoPng,art})})).json();
+    if(r.status!=='sign'){say(`<span class="bad">${esc(r.reason||'that did not go through.')}</span>`);go.disabled=false;return}
+    const W=await web3(),de=b=>W.VersionedTransaction.deserialize(Uint8Array.from(atob(b),c=>c.charCodeAt(0)));
+    const pairName=pair==='btc'?'WBTC':'$SB';let signature;
+    if(r.transactions){
+      say(`approve the 3 steps in Phantom: swap ${dev} SOL to ${pairName}, launch $${esc(r.symbol)}, buy it with that ${pairName}. they land together, or none do.`);
+      const signed=await p.signAllTransactions(r.transactions.map(de));
+      const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+      say(`launching $${esc(r.symbol)} with your first buy… (keep this page open, up to a minute)`);
+      const s2=await (await fetch('/api/pad/launch/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mint:r.mint,transactions:signed.map(t=>b64(t.serialize()))})})).json();
+      if(s2.status!=='sent'){say(`<span class="bad">${esc(s2.reason||'that did not go through.')}</span>`);go.disabled=false;return}
+      signature=s2.signature;
+    }else{
+      say(`approve the launch of $${esc(r.symbol)}, paired with ${pairName}, in Phantom…`);
+      const sent=await p.signAndSendTransaction(de(r.transaction));signature=typeof sent==='string'?sent:sent.signature;
+    }
+    say('sent. waiting for Solana to confirm your coin…');
+    const t0=Date.now(),poll=async()=>{let c=null;try{c=await (await fetch('/api/pad/launch/confirm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mint:r.mint,signature})})).json()}catch(e){}
+      if(c&&c.status==='live'){say(`<span class="ok">[✓] $${esc(r.symbol)} is live.</span> it's #${fmt(c.coin.paint.place)} in line to be painted. <a href="/launchpad/coin/${esc(r.mint)}">open its page →</a>`);return}
+      if(c&&c.status==='rejected'){say(`<span class="bad">${esc(c.reason)}</span>`);go.disabled=false;return}
+      if(Date.now()-t0>5*60_000){say(`not confirmed yet. check <a href="https://solscan.io/tx/${esc(signature)}" target="_blank" rel="noopener">the transaction</a>, then open <a href="/launchpad/coin/${esc(r.mint)}">its page</a>.`);return}
+      setTimeout(poll,3000)};setTimeout(poll,2000);
+  }catch(err){say(/reject|cancel|denied/i.test(String(err&&err.message))?'cancelled in Phantom. nothing was created.':`<span class="bad">the launch did not go through: ${esc(String(err&&err.message||err).slice(0,140))}</span>`);go.disabled=false}
+};
+
+// ---------- inside a block: a demo of a paint landing ----------
+let demo=null;
+async function startBlockDemo(){
+  if(demo)return;demo=true;await samplePromise;const a=sample&&sample.art||'0'.repeat(441);
+  const list=$('txList'),cv=$('bCanvas');let n=0;const lines=[];
+  const step=()=>{
+    const k=Math.floor(n/22),c=n%22;
+    if(k>=21){$('bCap').textContent='SHRINCSnet · 462 / 462 transactions';setTimeout(()=>{n=0;lines.length=0;step()},4000);return}
+    const d=c<21?a[(20-k)*21+c]:null,rate=d?INFO.rates[INFO.digits.indexOf(d)]:null;
+    lines.push(c<21?`row ${String(k).padStart(2)} · pixel ${String(c).padStart(2)} · 1587 vB · ${String(rate).padStart(4)} sat/vB · SHRINCS ✓`:`row ${String(k).padStart(2)} · booster      ·  255 vB · lifts the row`);
+    if(lines.length>26)lines.shift();list.textContent=lines.join('\n');
+    drawArt(cv,a,c===21?k+1:k);
+    if(c<21){const g=cv.getContext('2d'),s=cv.width/21;g.fillStyle=colorOf(d);g.fillRect(c*s+1,(20-k)*s+1,s-2,s-2)}
+    $('bCap').textContent=`SHRINCSnet · ${n+1} / 462 transactions`;$('bRow').textContent=`row ${k} / 21`;
+    n++;setTimeout(step,REDUCE?0:35)};
+  step();
+}
+
+// ---------- footer, theme ----------
+$('caCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('ca').textContent);$('caCopy').textContent='[ copied ]';setTimeout(()=>$('caCopy').textContent='[ copy ]',1500)}catch(e){}};
+(()=>{const b=$('themeBtn');const show=()=>{const l=document.documentElement.dataset.theme==='light';b.textContent=l?'☾':'☀';b.setAttribute('aria-label',l?'switch to dark mode':'switch to light mode');b.title=b.getAttribute('aria-label')};show();
+  b.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('sb-theme',t)}catch(e){};show()}})();
+
+let samplePromise=null;
+loadInfo().then(()=>{samplePromise=loadSample();loadCoins();route()});
+})();
+</script>
+</body>
+</html>
