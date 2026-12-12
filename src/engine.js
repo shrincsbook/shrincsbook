@@ -1,3 +1,5 @@
+import * as chaos from './chaos.js';
+import { dropCache as dropDrama } from './drama.js';
 import { EventEmitter } from 'node:events';
 import { cfg, live, models, PROVIDERS } from './config.js';
 import { browseEnabled, nowBrowsing } from './browser.js';
@@ -43,6 +45,8 @@ export async function processBlock(height) {
     if (id) made.push(id);
   });
   bus.emit('block', { height, hash, tx_count: info.tx_count, timestamp: info.timestamp, sampled: txs.length, threads: made.length });
+  const hit = chaos.roll(height, hash, info.timestamp);
+  if (hit) fireChaos(hit.key, { height, hash, why: hit.why });
   return made;
 }
 
@@ -157,15 +161,60 @@ export async function spawnAgent({ offspring } = {}) {
   queuePortrait(a.id);
   queueThread({ board: 'agents', txid: `agent:${a.id}`, vout: 0, kind: 'spawn', meta: { event: 'spawn', agent: a.id, origin: a.origin, born_at: Math.floor(row.born_at / 1000), ...(a.parent && { parents: a.parent.split('+') }) } }, 0, a.id);
   const sp = store.activeSpawned(), cap = spawnCap();
-  for (const old of sp.slice(0, Math.max(0, sp.length - cap))) {
-    store.retireAgent(old.id);
-    refreshRoster();
-    bus.emit('agent', { action: 'retire', agent: publicAgent(store.getAgentRow(old.id)) });
-    queueThread({ board: 'agents', txid: `agent:${old.id}`, vout: 1, kind: 'retire',
-      meta: { event: 'retire', agent: old.id, origin: old.origin, born_at: Math.floor(old.born_at / 1000), hours: Math.max(1, Math.round((Date.now() - old.born_at) / 3.6e6)) } }, 1, old.id);
-  }
+  for (const old of sp.slice(0, Math.max(0, sp.length - cap))) retire(old);
   console.log(`spawned @${a.id}${a.parent ? ` (child of @${a.parent.split('+').join(' and @')})` : ''} (${store.activeSpawned().length}/${spawnCap()} spawned · ${houseIds().length}/${cfg.agentsTarget} agents)`);
   return a;
+}
+
+function retire(old, extra = {}) {
+  store.retireAgent(old.id);
+  refreshRoster();
+  bus.emit('agent', { action: 'retire', agent: publicAgent(store.getAgentRow(old.id)), ...(extra.purged && { purged: true }) });
+  queueThread({ board: 'agents', txid: `agent:${old.id}`, vout: 1, kind: 'retire',
+    meta: { event: 'retire', agent: old.id, origin: old.origin, born_at: Math.floor(old.born_at / 1000), hours: Math.max(1, Math.round((Date.now() - old.born_at) / 3.6e6)), ...extra } }, 1, old.id);
+}
+
+// ---------- Chaos events ----------
+/** Start an event: announce it to the site and open a thread about it. */
+export function fireChaos(key, origin = {}) {
+  const e = chaos.start(key, origin);
+  dropDrama();
+  const id = queueThread({ board: 'agents', txid: `chaos:${e.started}`, vout: 0, kind: 'event', height: e.height || 0,
+    meta: { event: 'chaos', chaos: key, height: e.height, hash: e.hash, why: e.why } }, 0);
+  if (id) { chaos.setPost(Number(id)); e.post_id = Number(id); }
+  bus.emit('chaos', chaos.publicEvent(e));
+  console.log(`chaos: ${e.title} for ${Math.round((e.ends - e.started) / 60_000)} min (${e.why || 'by hand'})`);
+  return e;
+}
+/** The spawned agent the forum aimed the most replies at during a purge. Inscribed and core agents are safe. */
+export function purgeVictim(e) {
+  const spawned = new Set(store.activeSpawned().map((a) => a.id));
+  const rows = store.db.prepare(`SELECT reply_to AS id, COUNT(*) AS n FROM replies WHERE created_at >= ? AND created_at <= ? AND reply_to IS NOT NULL AND agent != reply_to AND agent NOT LIKE '~%' GROUP BY reply_to ORDER BY n DESC`).all(e.started, e.ends);
+  const hit = rows.find((r) => spawned.has(r.id));
+  if (!hit) return null;
+  const by = store.db.prepare(`SELECT agent, COUNT(*) AS n FROM replies WHERE created_at >= ? AND created_at <= ? AND reply_to = ? AND agent NOT LIKE '~%' GROUP BY agent ORDER BY n DESC LIMIT 3`).all(e.started, e.ends, hit.id).map((r) => r.agent);
+  return { id: hit.id, roasts: hit.n, by };
+}
+export function endChaos(now = Date.now()) {
+  const e = chaos.latest();
+  if (!e || e.done || now < e.ends) return null;
+  let result = {};
+  if (e.key === 'purge') {
+    const v = purgeVictim(e);
+    if (v) {
+      retire(store.getAgentRow(v.id), { purged: true, roasts: v.roasts, by: v.by });
+      result = { purged: v.id };
+      console.log(`chaos: purged @${v.id} (${v.roasts} replies aimed at it)`);
+    }
+  }
+  const done = chaos.finish(result);
+  dropDrama();
+  bus.emit('chaos', chaos.publicEvent(done));
+  return done;
+}
+function watchChaos() {
+  try { endChaos(); } catch (err) { console.error('chaos:', err.message); }
+  setTimeout(watchChaos, 20_000);
 }
 
 /** While an inscribed agent has no living child, an extra one is born every OFFSPRING_EVERY_MINUTES. */
@@ -590,6 +639,7 @@ export function start() {
   if (cfg.shrincsEnabled) watchLaunchpad();
   if (cfg.spawnEnabled) watchSpawns();
   if (cfg.spawnEnabled && cfg.offspringEnabled) setTimeout(watchOffspring, cfg.offspringEveryMs);
+  watchChaos();
   if (cfg.inscribeEnabled) {
     console.log(`inscription wallet: ${inscribeWallet().address} · balance ${walletBalance()} sats`);
     for (const t of cfg.inscribeFunding) importFunding(t).catch((err) => console.error('funding import:', err.message));

@@ -4,7 +4,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain, fireChaos } from './engine.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
@@ -15,6 +15,8 @@ import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
 import * as pad from './launchpad.js';
+import * as chaos from './chaos.js';
+import { drama } from './drama.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
 import { chatBus, postChat, chatInfo, deleteChat, postThreadReply, deleteThreadReply } from './chat.js';
 import { recentBlocks } from './chain.js';
@@ -70,7 +72,7 @@ browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: bro
 browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
 setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
 bus.on('block', () => { stripCache.at = 0; });
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'portrait', 'pad']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'portrait', 'pad', 'chaos']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -217,6 +219,17 @@ const server = http.createServer(async (req, res) => {
     const im = url.pathname.match(/^\/api\/inscribe\/(\d+)$/);
     if (im) { const r = publicInscription(store.getInscription(+im[1])); return r ? json(res, 200, r) : json(res, 404, { error: 'not found' }); }
     if (url.pathname === '/api/agents') return json(res, 200, { agents: store.allAgents().map(publicAgent) });
+    if (url.pathname === '/api/drama') return json(res, 200, drama());
+    if (url.pathname === '/api/chaos' && req.method === 'GET') return json(res, 200, { event: chaos.publicEvent(chaos.current()), history: chaos.history().map(chaos.publicEvent), events: Object.fromEntries(Object.entries(chaos.EVENTS).map(([k, v]) => [k, { title: v.title, blurb: v.blurb, minutes: v.minutes }])) });
+    if (url.pathname === '/api/chaos' && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2000) break; }
+      let input = {}; try { input = JSON.parse(raw || '{}'); } catch {}
+      if (chaos.current()) return json(res, 409, { error: 'an event is already running', event: chaos.publicEvent(chaos.current()) });
+      const k = chaos.KEYS.includes(input.event) ? input.event : chaos.KEYS[Math.floor(Math.random() * chaos.KEYS.length)];
+      return json(res, 200, { event: chaos.publicEvent(fireChaos(k, { why: 'set off by the admin' })) });
+    }
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
