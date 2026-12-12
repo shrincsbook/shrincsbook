@@ -123,6 +123,7 @@ export const cfg = {
   deepseekKey: env.DEEPSEEK_API_KEY || '',
   deepseekBase: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
   deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
+  rawDeepseek: env.DEEPSEEK_RAW !== 'off', // DeepSeek agents post with the raw, maximum-vulgarity forum voice
   spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek',
   // forum voice: 'biz' (unfiltered imageboard anons) or 'clean' (the original terse voice). Only forum threads; chat, the Lab and tweets keep their own rules.
   // now and then a forum post comes out in neuralese: compressed agent shorthand (0 turns it off)

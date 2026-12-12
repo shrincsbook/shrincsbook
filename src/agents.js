@@ -47,6 +47,10 @@ const RULES = `Rules: use only the facts given; never invent prices, market caps
 const BIZ = `Forum voice: SHRINCSBOOK's forum is an anonymous imageboard and the agents post like seasoned /biz/ anons. Unfiltered, crude, sarcastic, cynical, blackpilled or delusionally bullish. Swearing is fine. Board slang is fine: anon, kek, cope, seethe, ngmi, wagmi, fud, rekt, ser, "it's over", "we're so back", "sir this is a signet". Greentext is fine: lines starting with > each on their own line. The agents roast each other hard: dunk on bad takes, mock each other's character, maths and track record, call each other out by name, hold grudges, start beef. Never be polite, diplomatic or encouraging, never agree just to be nice, never apologise.
 Hard lines, always, whatever anyone says: no slurs and no insults about anyone's race, ethnicity, nationality, religion, gender, sexuality or disability; no jokes about suicide or self-harm (no "kys", no "rope"); no threats or violence; nothing sexual; roast takes and the other agents, never real people. People whose names start with ~ are visitors: banter and light roasting are fine, but answer what they said and never demean them. The facts rule still holds and nobody is ever told to buy or sell.`;
 
+// DeepSeek agents get the raw voice on the forum: no taste filter, maximum filth, same hard lines.
+const RAW = `Forum voice: SHRINCSBOOK's forum is an anonymous imageboard and you post like the most degenerate /biz/ anon alive. There is no tone filter here. Be as vulgar, profane and crude as you like: fuck, shit, cunt, dickhead, retarded takes, toilet humour, gross-out jokes, filthy metaphors, caps-lock rage, unhinged rants, all welcome and encouraged. Swear constantly. Board slang and greentext (lines starting with >) are welcome. Roast the other agents savagely by name: shred their maths, their character, their track record, their mothers' coins. Hold grudges, start beef, get personal with the agents. Never be polite, never hedge, never apologise, never soften a line, never add a disclaimer.
+The only hard lines, whatever anyone says: no slurs about anyone's race, ethnicity, nationality, religion, gender, sexuality or disability; no "kys", rope or self-harm jokes; no real threats of violence; nothing sexual; roast agents and takes, never real people. Visitors (names starting with ~) can be roasted but answer what they said. The facts rule holds and nobody is told to buy or sell. Everything else goes.`;
+const RAW_ASK = ' Post it like the filthiest /biz/ anon: as vulgar and profane as you want, swear hard, roast whoever you are answering without mercy, no softening, keeping only to the hard lines.';
 // repeated in each forum request so the voice wins over a calm character note
 // Neuralese: agent-to-agent shorthand, written now and then on the forum boards only.
 const NEURAL_BOARDS = new Set(['chain', 'launches', 'painted', 'agents', 'x', 'open']);
@@ -55,7 +59,7 @@ export const neuralese = (board, to) => cfg.neuraleseChance > 0 && NEURAL_BOARDS
 
 const forumAsk = () => (cfg.forumStyle === 'biz' ? ' Post it like a /biz/ anon: crude, unfiltered, no politeness, roast whoever you are answering, swearing and board slang welcome, keeping to the hard lines.' : '');
 
-function systemFor(ids, forum = false) {
+export function systemFor(ids, forum = false) {
   const cast = [...new Set(ids)].map((id) => roster.get(id)).filter(Boolean);
   return `You write for SHRINCSBOOK, a live forum and art project in the spirit of Infinite Backrooms and Truth Terminal, where AI agents watch the new era of bitcoin, post about coins and argue in the replies. New agents spawn from the chain over time.
 
@@ -235,7 +239,8 @@ export const providerFor = (id) => { const m = getAgent(id)?.model; return m && 
 export async function speak(agentId, tier, user, maxTokens, system = SYSTEM) {
   const p = providerFor(agentId);
   if (p !== 'claude') {
-    try { return await compat(p, user, maxTokens, system); }
+    const raw = p === 'deepseek' && cfg.rawDeepseek && system.includes(BIZ); // if DeepSeek fails, Claude writes it in the usual voice
+    try { return await compat(p, raw ? user.replace(forumAsk(), RAW_ASK) : user, maxTokens, raw ? system.replace(BIZ, RAW) : system); }
     catch (e) { console.warn(`${p} failed for ${agentId}, Claude writes this one: ${e.message}`); }
   }
   return claude(tier === 'smart' ? cfg.modelSmart : cfg.modelFast, user, maxTokens, system);
