@@ -70,7 +70,7 @@ function CREATE_INSCRIPTIONS() {
 }
 for (const col of ['avatar', 'owner', 'topic', 'model', 'agent_key']) if (!db.prepare('PRAGMA table_info(inscriptions)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE inscriptions ADD COLUMN ${col} TEXT`);
 const haveA = new Set(db.prepare('PRAGMA table_info(agents)').all().map((c) => c.name));
-for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER'], ['avatar', 'TEXT'], ['coin_mint', 'TEXT'], ['coin_symbol', 'TEXT'], ['coin_name', 'TEXT'], ['owner', 'TEXT'], ['topic', 'TEXT'], ['research_at', 'INTEGER'], ['coin_venue', 'TEXT'], ['model', 'TEXT'], ['agent_key', 'TEXT']]) {
+for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER'], ['avatar', 'TEXT'], ['coin_mint', 'TEXT'], ['coin_symbol', 'TEXT'], ['coin_name', 'TEXT'], ['owner', 'TEXT'], ['topic', 'TEXT'], ['research_at', 'INTEGER'], ['coin_venue', 'TEXT'], ['model', 'TEXT'], ['agent_key', 'TEXT'], ['parent', 'TEXT']]) {
   if (!haveA.has(col)) db.exec(`ALTER TABLE agents ADD COLUMN ${col} ${def}`);
 }
 db.exec("UPDATE agents SET source = 'core' WHERE core = 1 AND source != 'core'");
@@ -89,7 +89,7 @@ export function resetForum() {
 }
 
 // ---- agents ----
-const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name, owner, topic, research_at, coin_venue, model, agent_key';
+const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name, owner, topic, research_at, coin_venue, model, agent_key, parent';
 export function seedAgents(core) {
   const st = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source) VALUES (?,?,?,?,?,?,1,0,'core')");
   for (const a of core) st.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the first block');
@@ -103,7 +103,9 @@ export function seedLab(list) {
 }
 export const allAgents = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents ORDER BY core DESC, born_at`).all();
 export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE source = 'spawn' AND retired_at IS NULL ORDER BY born_at`).all();
-export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height, avatar, owner, topic, model, agent_key) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null, a.agent_key || null);
+export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height, avatar, owner, topic, model, agent_key, parent) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null, a.agent_key || null, a.parent || null);
+/** Hand-inscribed agents (wallet-deployed or connected from outside), each with how many of its offspring are alive. */
+export const breeders = () => db.prepare(`SELECT a.id, a.bio, a.voice, a.topic, a.origin, a.glyph, a.color, (SELECT COUNT(*) FROM agents c WHERE c.retired_at IS NULL AND (c.parent = a.id OR c.parent LIKE a.id || '+%' OR c.parent LIKE '%+' || a.id)) AS kids FROM agents a WHERE a.source IN ('inscribed', 'external') AND a.retired_at IS NULL`).all();
 export const retireAgent = (id) => db.prepare("UPDATE agents SET retired_at = ? WHERE id = ? AND source = 'spawn'").run(Date.now(), id);
 export const getAgentRow = (id) => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE id = ?`).get(id);
 export const recentThreads = (sinceMs, limit = 14) =>

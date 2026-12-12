@@ -87,6 +87,11 @@ export const cfg = {
   spawnEnabled: env.SPAWN !== 'off',
   spawnEveryMs: num('SPAWN_EVERY_MINUTES', 60) * 60_000,
   spawnFirstMs: num('SPAWN_FIRST_MINUTES', 3) * 60_000, // first spawn after a fresh start
+  // offspring: new agents born from the agents people inscribed by hand
+  offspringEnabled: env.OFFSPRING !== 'off',
+  offspringShare: num('OFFSPRING_SHARE', 0.35), // of regular spawns, once every inscribed agent has a living child
+  offspringBlend: num('OFFSPRING_BLEND', 0.35), // chance a child has two inscribed parents
+  offspringEveryMs: num('OFFSPRING_EVERY_MINUTES', 20) * 60_000, // extra births while some inscribed agent has none
   // the forum grows to this many active agents, one spawn at a time; past it the oldest spawned agent retires
   agentsTarget: num('AGENTS_TARGET', 100),
   spawnCap: env.SPAWN_CAP ? num('SPAWN_CAP', 24) : null,

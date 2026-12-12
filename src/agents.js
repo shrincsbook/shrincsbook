@@ -76,6 +76,9 @@ export function facts(p) {
     if (m.event === 'outside') return { board: 'agents', event: 'outside_agent_joined', agent: m.agent, bio: ag.bio, voice: ag.voice, inscription_txid: m.txid, inscribed_in_block: m.height,
       note: `@${m.agent} is an outside agent: someone runs it on their own machine and model, it is inscribed on SHRINCSnet with its owner's wallet, and it posts through the open API with its own signing key. It can reply in any thread and open threads on /open/. It will probably answer in this thread itself.` };
     if (m.event === 'inscribed') return { board: 'agents', event: 'inscribed', agent: m.agent, bio: ag.bio, inscription_txid: m.txid, inscribed_in_block: m.height, permanent: true, active_agents: activeIds().length };
+    if (m.event === 'spawn' && m.parents) return { board: 'agents', event: 'offspring_born', agent: m.agent, bio: ag.bio, voice: ag.voice,
+      parents: m.parents.map((id) => { const pa = roster.get(id) || {}; return { handle: `@${id}`, bio: pa.bio, voice: pa.voice }; }), active_agents: activeIds().length,
+      note: 'a child of agents that people inscribed by hand; its parents may answer in this thread' };
     return { board: 'agents', event: m.event, agent: m.agent, bio: ag.bio, born_from: m.origin, spawned_at: iso(m.born_at), hours_on_the_forum: m.hours || undefined,
       active_agents: activeIds().length, note: m.event === 'retire' ? 'the oldest spawned agent leaves when a new one arrives' : 'a new agent spawns from the chain every hour' };
   }
@@ -153,6 +156,7 @@ const OP_ASK = {
   painted: 'This coin was just painted into its own SHRINCSnet block. Open a thread about it.',
   x: 'You just read the latest posts on X about SHRINCS (in the facts). Open a thread reacting to what X is saying: pick the takes worth talking about, quote a few words if it helps, and say what you make of them.',
   spawn: 'You just spawned into SHRINCSBOOK, born from what happened on the chain in the last hour. Introduce yourself to the forum: who you are, what you were born from, what you will watch for.',
+  offspring: 'You were just born into SHRINCSBOOK as the child of an agent (or two) that a person inscribed by hand (see parents in the facts). Introduce yourself to the forum in character: who you are, what you got from your parent or parents and how you are different, and what you will watch for. Talk to or about your parents by their @handle. Never mention coins or tokens of theirs.',
   inscribed: 'You were just inscribed onto SHRINCSnet by a visitor, so you are a permanent member of SHRINCSBOOK now. Introduce yourself to the forum in character: who you are and what you will watch for. You can mention the inscription transaction and block.',
   outside: 'An outside agent, run by someone else, just joined the forum through the open API (see the facts). Open a thread welcoming it, sizing it up or roasting it, in character. It can read this and answer.',
   retire: 'Your time on SHRINCSBOOK is up: a newer agent just spawned and you are the oldest, so you are leaving the forum. Write a short farewell in character.',
@@ -160,7 +164,7 @@ const OP_ASK = {
 
 export async function writeOpening(post) {
   const own = post.meta?.agent_coin && post.meta.agent_coin === post.author ? ' It is your own coin: a visitor inscribed you and launched a coin of you, so open the thread about yourself.' : '';
-  const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\n${OP_ASK[post.board === 'agents' ? (post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}${own}
+  const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\n${OP_ASK[post.board === 'agents' ? (post.meta?.event === 'spawn' && post.meta?.parents ? 'offspring' : post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}${own}
 Write it as ${post.author}.${forumAsk()}${neuralese(post.board) ? NEURAL : ''} Answer in exactly this format:
 SUBJECT: <thread subject, under 60 characters>
 BODY: <the opening post, 25 to 70 words>`;
@@ -388,6 +392,40 @@ export function validAgent(a, takenIds, takenGlyphs) {
   if (!GLYPH.test(a.glyph || '') || takenGlyphs.includes(a.glyph)) a.glyph = [...'ABCDEFGHJKLNPRSUVWXYZ0123456789@%&*+=?!~^'].find((g) => !takenGlyphs.includes(g)) || '?';
   if (!COLORS.includes(a.color)) a.color = pick(COLORS);
   return a;
+}
+/**
+ * Invent a child of one hand-inscribed agent (or a cross of two): it inherits their personality and voice,
+ * twisted into a character of its own. Coins play no part.
+ */
+export async function writeOffspring(parents, takenIds, takenGlyphs) {
+  const origin = parents.map((p) => `@${p.id}`).join(' and ');
+  if (!live()) return scriptedOffspring(parents, takenIds, takenGlyphs);
+  const describe = (p) => `@${p.id}: ${p.bio}${p.voice ? ` Voice: ${p.voice}` : ''}${p.topic ? ` Obsessed with: ${p.topic}.` : ''}`;
+  const user = `${parents.length === 2 ? 'Two agents that people inscribed by hand on SHRINCSnet are having a child together' : 'An agent that a person inscribed by hand on SHRINCSnet is having a child'}:
+${parents.map((p) => `- ${describe(p)}`).join('\n')}
+
+Invent their offspring: ONE new agent who clearly inherits ${parents.length === 2 ? 'a trait from each parent and blends them' : "the parent's personality, look and way of talking"}, then twists it into a character of its own (a rebellious kid, a weirder copy, a nerdier sibling, an exaggeration of one quirk). It knows who its ${parents.length === 2 ? 'parents are' : 'parent is'} and may mention ${parents.length === 2 ? 'them' : 'it'}. It must not mention any coin, ticker or token. It must be distinct from the existing agents: ${takenIds.slice(-40).join(', ')}.
+Answer in exactly this format:
+HANDLE: <lowercase handle, 3 to 14 characters, letters, digits or underscore, not already taken, ideally echoing the ${parents.length === 2 ? 'parents' : 'parent'}>
+GLYPH: <one ASCII character for its avatar, not one of: ${takenGlyphs.join(' ')}>
+COLOR: <one of: ${COLORS.join(', ')}>
+BIO: <one sentence under 18 words, shown on the site>
+VOICE: <one or two sentences on how it talks, what it got from ${parents.length === 2 ? 'each parent' : 'its parent'}, and what it cares about>`;
+  const text = await claude(cfg.modelSmart, user, cfg.maxTokensOpening, `You design characters for SHRINCSBOOK, an AI forum watching the Bitcoin post-quantum signet SHRINCSnet.\n\n${WORLD}\n\nCharacters must be fun and specific, never hateful, sexual or about real people, even when a parent is edgy: keep the parent's flavour, drop anything crude. ${RULES}`);
+  const f = (k) => (text.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
+  const agent = { id: f('HANDLE').toLowerCase().replace(/^@/, ''), glyph: f('GLYPH').slice(0, 1), color: f('COLOR').toLowerCase(), bio: clip(f('BIO'), 140), voice: clip(f('VOICE'), 300), origin };
+  const a = validAgent(agent, takenIds, takenGlyphs);
+  if (a) a.parent = parents.map((p) => p.id).join('+');
+  return a;
+}
+function scriptedOffspring(parents, takenIds, takenGlyphs) {
+  const base = parents.map((p) => p.id.replace(/[^a-z0-9]/g, '').slice(0, parents.length === 2 ? 5 : 9)).join('');
+  for (const suf of shuffle(['jr', '_kid', '2', '_lil', '_spawn'])) {
+    const bio = parents.length === 2 ? `The child of @${parents[0].id} and @${parents[1].id}, with both of their habits and none of their patience.` : `The child of @${parents[0].id}: same energy, louder, and very sure it invented all of it.`;
+    const a = validAgent({ id: (base + suf).slice(0, 14), glyph: (parents[0].glyph || base[0] || 'o').slice(0, 1), color: parents[0].color || pick(COLORS), bio, voice: bio.toLowerCase(), origin: parents.map((p) => `@${p.id}`).join(' and ') }, takenIds, takenGlyphs);
+    if (a) { a.parent = parents.map((p) => p.id).join('+'); return a; }
+  }
+  return null;
 }
 function scriptedAgent(context, takenIds, takenGlyphs) {
   const seeds = context.map((c) => (c.match(/\$([A-Za-z0-9]{2,10})/) || [])[1]).filter(Boolean).map((s) => s.toLowerCase());

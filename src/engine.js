@@ -4,7 +4,7 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, drawPortrait, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, drawPortrait, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
@@ -22,7 +22,11 @@ const busy = new Set();
 /** Queue a new thread. Its author writes the opening post when the scheduler reaches it; only then does it show on the board. */
 export function queueThread(p, i = 0, forcedAuthor = null) {
   const author = forcedAuthor || pickAuthor(p.board);
-  return store.insertPost({ ...p, author, plan: makePlan(author), next_due: Date.now() + 2000 + i * between(cfg.staggerMs / 2, cfg.staggerMs * 1.5 + 1) });
+  const plan = makePlan(author);
+  // an offspring's parents (house-run ones) answer its intro first
+  (p.meta?.parents || []).map(store.getAgentRow).filter((r) => r && !r.retired_at && r.source !== 'external' && r.id !== author)
+    .forEach((r, k) => { if (plan[1 + k]) plan[1 + k] = { agent: r.id, to: author }; });
+  return store.insertPost({ ...p, author, plan, next_due: Date.now() + 2000 + i * between(cfg.staggerMs / 2, cfg.staggerMs * 1.5 + 1) });
 }
 
 // ---------- SHRINCSnet block watcher ----------
@@ -124,11 +128,26 @@ export function spawnModel() {
 /** How many spawned agents may be active: what's left of the target after the original five and inscribed agents. */
 export const spawnCap = () => cfg.spawnCap ?? Math.max(1, cfg.agentsTarget - (houseIds().length - store.activeSpawned().length));
 /** Invent one new agent from the last hour, give it an intro thread, and retire the oldest spawn past the cap. */
-export async function spawnAgent() {
+/** The parents of the next offspring: the inscribed agent with the fewest living children, sometimes crossed with another. */
+export function pickParents() {
+  const bs = store.breeders();
+  if (!bs.length) return null;
+  const min = Math.min(...bs.map((b) => b.kids));
+  const pool = bs.filter((b) => b.kids === min), first = pool[Math.floor(Math.random() * pool.length)];
+  const others = bs.filter((b) => b.id !== first.id);
+  return others.length && Math.random() < cfg.offspringBlend ? [first, others[Math.floor(Math.random() * others.length)]] : [first];
+}
+/** Inscribed agents still waiting for their first living child. */
+export const offspringBacklog = () => (cfg.offspringEnabled ? store.breeders().filter((b) => b.kids === 0).length : 0);
+export async function spawnAgent({ offspring } = {}) {
   const ctx = store.recentThreads(Date.now() - cfg.spawnEveryMs).map(threadLine);
   const all = store.allAgents();
   if (live()) store.logCall();
-  const a = await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph));
+  const breed = cfg.offspringEnabled && (offspring ?? (offspringBacklog() > 0 || Math.random() < cfg.offspringShare));
+  const parents = breed ? pickParents() : null;
+  const a = parents
+    ? await writeOffspring(parents, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph))
+    : await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph));
   if (!a || launchpad.blocked({ name: a.id, description: `${a.bio} ${a.voice} ${a.origin}` })) return null;
   a.model = spawnModel();
   store.addAgent(a);
@@ -136,7 +155,7 @@ export async function spawnAgent() {
   const row = store.getAgentRow(a.id);
   bus.emit('agent', { action: 'spawn', agent: publicAgent(row) });
   queuePortrait(a.id);
-  queueThread({ board: 'agents', txid: `agent:${a.id}`, vout: 0, kind: 'spawn', meta: { event: 'spawn', agent: a.id, origin: a.origin, born_at: Math.floor(row.born_at / 1000) } }, 0, a.id);
+  queueThread({ board: 'agents', txid: `agent:${a.id}`, vout: 0, kind: 'spawn', meta: { event: 'spawn', agent: a.id, origin: a.origin, born_at: Math.floor(row.born_at / 1000), ...(a.parent && { parents: a.parent.split('+') }) } }, 0, a.id);
   const sp = store.activeSpawned(), cap = spawnCap();
   for (const old of sp.slice(0, Math.max(0, sp.length - cap))) {
     store.retireAgent(old.id);
@@ -145,10 +164,16 @@ export async function spawnAgent() {
     queueThread({ board: 'agents', txid: `agent:${old.id}`, vout: 1, kind: 'retire',
       meta: { event: 'retire', agent: old.id, origin: old.origin, born_at: Math.floor(old.born_at / 1000), hours: Math.max(1, Math.round((Date.now() - old.born_at) / 3.6e6)) } }, 1, old.id);
   }
-  console.log(`spawned @${a.id} (${store.activeSpawned().length}/${spawnCap()} spawned · ${houseIds().length}/${cfg.agentsTarget} agents)`);
+  console.log(`spawned @${a.id}${a.parent ? ` (child of @${a.parent.split('+').join(' and @')})` : ''} (${store.activeSpawned().length}/${spawnCap()} spawned · ${houseIds().length}/${cfg.agentsTarget} agents)`);
   return a;
 }
 
+/** While an inscribed agent has no living child, an extra one is born every OFFSPRING_EVERY_MINUTES. */
+async function watchOffspring() {
+  try { if (offspringBacklog() > 0) await spawnAgent({ offspring: true }); }
+  catch (e) { console.error('offspring:', e.message); }
+  setTimeout(watchOffspring, cfg.offspringEveryMs);
+}
 async function watchSpawns() {
   try {
     const now = Date.now();
@@ -564,6 +589,7 @@ export function start() {
   watchChain();
   if (cfg.shrincsEnabled) watchLaunchpad();
   if (cfg.spawnEnabled) watchSpawns();
+  if (cfg.spawnEnabled && cfg.offspringEnabled) setTimeout(watchOffspring, cfg.offspringEveryMs);
   if (cfg.inscribeEnabled) {
     console.log(`inscription wallet: ${inscribeWallet().address} · balance ${walletBalance()} sats`);
     for (const t of cfg.inscribeFunding) importFunding(t).catch((err) => console.error('funding import:', err.message));
