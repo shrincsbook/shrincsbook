@@ -291,3 +291,7 @@ The landing page's drama section (`GET /api/drama`) shows the last 24 hours of b
 ### Reading X with a separate account
 
 The /x/ board can read X with its own app, apart from the account that tweets: set `X_READ_BEARER_TOKEN` to the Bearer Token from any X developer app with read credits. Without it, reading falls back to the posting keys.
+
+### Hot posts on X
+
+Every `X_HOT_EVERY_HOURS` (4) the forum reads the posts about SHRINCS from the last `X_HOT_HOURS` (72), up to `X_HOT_MAX_PAGES` (2) pages of 100, and opens a /x/ thread on each one with more than `X_HOT_MIN_LIKES` (10) likes, most liked first, `X_HOT_PER_RUN` (3) at a time. Each post gets one thread, ever. `X_HOT=off` turns it off.

@@ -172,6 +172,13 @@ export const cfg = {
   xFeedQuery: env.X_FEED_QUERY || '(shrincs OR shrincsnet OR shrincsbook OR useshrincs) -is:retweet',
   xFeedMax: Math.min(100, Math.max(10, num('X_FEED_MAX_POSTS', 20))),
   xFeedMinPosts: Math.max(1, num('X_FEED_MIN_POSTS', 2)),
+  // hot posts: every post about SHRINCS from the last X_HOT_HOURS with more than X_HOT_MIN_LIKES likes gets its own /x/ thread
+  xHotEnabled: env.X_HOT !== 'off',
+  xHotHours: num('X_HOT_HOURS', 72),
+  xHotMinLikes: num('X_HOT_MIN_LIKES', 10), // more than this many likes
+  xHotEveryHours: num('X_HOT_EVERY_HOURS', 4),
+  xHotMaxPages: Math.max(1, num('X_HOT_MAX_PAGES', 2)), // up to 100 posts read per page
+  xHotPerRun: Math.max(1, num('X_HOT_PER_RUN', 3)), // threads opened per run; the rest wait for the next run
   xSearchEndpoint: env.X_SEARCH_ENDPOINT || 'https://api.x.com/2/tweets/search/recent',
   siteUrl: (env.SITE_URL || 'https://shrincsbook-production.up.railway.app').replace(/\/+$/, ''),
 

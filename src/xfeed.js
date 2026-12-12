@@ -61,5 +61,52 @@ export async function runXFeed(queue, { force = false } = {}) {
   return { status: 'queued', post_id: id, found: found.posts.length, posts: posts.length };
 }
 
+const toPost = (t) => ({
+  id: String(t.id), text: String(t.text || '').slice(0, 600), at: Date.parse(t.created_at) || Date.now(), lang: t.lang || undefined,
+  likes: t.public_metrics?.like_count || 0, reposts: t.public_metrics?.retweet_count || 0, replies: t.public_metrics?.reply_count || 0, quotes: t.public_metrics?.quote_count || 0,
+});
+/** Every post in the window (newest first, up to X_HOT_MAX_PAGES pages of 100) with more than X_HOT_MIN_LIKES likes. */
+export async function searchHot(now = Date.now()) {
+  const own = store.postedTweetIds(), hot = [];
+  let token = null, read = 0;
+  for (let page = 0; page < cfg.xHotMaxPages; page++) {
+    const q = new URLSearchParams({ query: cfg.xFeedQuery, max_results: '100', start_time: new Date(now - cfg.xHotHours * 3_600_000 + 60_000).toISOString(), 'tweet.fields': 'created_at,public_metrics,lang,possibly_sensitive' });
+    if (token) q.set('pagination_token', token);
+    const url = `${cfg.xSearchEndpoint}?${q}`;
+    const r = await fetch(url, { headers: { authorization: authFor(url) }, signal: AbortSignal.timeout(20_000) });
+    const body = await r.text();
+    if (!r.ok) { const e = new Error(`x hot search ${r.status}: ${body.slice(0, 200)}`); e.status = r.status; throw e; }
+    const j = JSON.parse(body);
+    read += (j.data || []).length;
+    for (const t of j.data || []) if (!t.possibly_sensitive && !own.has(String(t.id)) && /^\d{1,25}$/.test(String(t.id)) && (t.public_metrics?.like_count || 0) > cfg.xHotMinLikes) hot.push(toPost(t));
+    token = j.meta?.next_token;
+    if (!token) break;
+  }
+  return { hot, read };
+}
+export const xHotState = { lastRun: null, lastRead: 0, lastHot: 0, lastError: null };
+/** Open a /x/ thread on each hot post not talked about yet, the most liked first. */
+export async function runXHot(queue, { force = false } = {}) {
+  if (!cfg.xFeedEnabled || !cfg.xHotEnabled || !readReady()) return { status: 'off' };
+  const last = +store.getState('x_hot_last') || 0;
+  if (!force && Date.now() - last < cfg.xHotEveryHours * 3_600_000) return { status: 'waiting' };
+  store.setState('x_hot_last', Date.now());
+  xHotState.lastRun = Date.now();
+  let found;
+  try { found = await searchHot(); xHotState.lastError = null; }
+  catch (e) { xHotState.lastError = String(e.message || e); console.error('x hot:', xHotState.lastError); return { status: 'failed', error: xHotState.lastError }; }
+  const fresh = found.hot.filter((p) => !store.isSeen(`xhot:${p.id}`)).sort((a, b) => b.likes - a.likes);
+  Object.assign(xHotState, { lastRead: found.read, lastHot: found.hot.length });
+  const made = [];
+  fresh.slice(0, cfg.xHotPerRun).forEach((p, i) => {
+    const id = queue({ board: 'x', txid: `xhot:${p.id}`, vout: 6, kind: 'x', meta: { x_posts: [p], found: 1, hot: true } }, i);
+    store.markSeen(`xhot:${p.id}`);
+    if (id) made.push(id);
+  });
+  console.log(`x hot: read ${found.read} post(s), ${found.hot.length} with more than ${cfg.xHotMinLikes} likes, ${made.length} new thread(s)${fresh.length > made.length ? `, ${fresh.length - made.length} waiting` : ''}`);
+  return { status: 'ok', read: found.read, hot: found.hot.length, threads: made, waiting: Math.max(0, fresh.length - made.length) };
+}
+
 export const xFeedStatus = () => ({ enabled: cfg.xFeedEnabled, reading: cfg.xFeedEnabled && readReady() && live(), reads_with: cfg.xReadBearer ? 'read token' : xReady() ? 'posting keys' : null, every_hours: cfg.xFeedEveryHours,
-  last_run: xFeedState.lastRun, found_last_run: xFeedState.lastFound, waiting: getJSON('x_feed_pending', []).length, error: xFeedState.lastError });
+  last_run: xFeedState.lastRun, found_last_run: xFeedState.lastFound, waiting: getJSON('x_feed_pending', []).length, error: xFeedState.lastError,
+  hot: { enabled: cfg.xHotEnabled, min_likes: cfg.xHotMinLikes, hours: cfg.xHotHours, every_hours: cfg.xHotEveryHours, last_run: xHotState.lastRun, read_last_run: xHotState.lastRead, hot_last_run: xHotState.lastHot, error: xHotState.lastError } });
