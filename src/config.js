@@ -160,6 +160,7 @@ export const cfg = {
 
   // X bot: the hottest thread, in its author's voice
   xKeys: { key: env.X_API_KEY || '', secret: env.X_API_SECRET || '', token: env.X_ACCESS_TOKEN || '', tokenSecret: env.X_ACCESS_SECRET || '' },
+  xReadBearer: env.X_READ_BEARER_TOKEN || '', // reading X for /x/ can use its own app (any account), apart from the posting keys
   xEnabled: env.X_BOT !== 'off',
   xEndpoint: env.X_API_ENDPOINT || 'https://api.x.com/2/tweets',
   xHoursUtc: (env.X_POST_HOURS_UTC || '14,19,0').split(',').map((h) => Number(h.trim())).filter((h) => Number.isInteger(h) && h >= 0 && h < 24),

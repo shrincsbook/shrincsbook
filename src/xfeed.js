@@ -7,6 +7,9 @@ import { xReady, oauthHeader } from './xbot.js';
 
 export const xFeedState = { lastError: null, lastRun: null, lastFound: 0 };
 const PENDING_MAX = 40;
+/** Reading uses X_READ_BEARER_TOKEN when it is set, otherwise the posting app's keys. */
+export const readReady = () => Boolean(cfg.xReadBearer) || xReady();
+const authFor = (url) => (cfg.xReadBearer ? `Bearer ${cfg.xReadBearer}` : oauthHeader('GET', url, cfg.xKeys));
 const getJSON = (k, d) => { try { return JSON.parse(store.getState(k) || ''); } catch { return d; } };
 
 /** One recent-search call: only posts newer than sinceId, without retweets or sensitive posts. */
@@ -14,7 +17,7 @@ export async function searchX(sinceId) {
   const q = new URLSearchParams({ query: cfg.xFeedQuery, max_results: String(cfg.xFeedMax), 'tweet.fields': 'created_at,public_metrics,lang,possibly_sensitive' });
   if (sinceId) q.set('since_id', sinceId);
   const url = `${cfg.xSearchEndpoint}?${q}`;
-  const r = await fetch(url, { headers: { authorization: oauthHeader('GET', url, cfg.xKeys) }, signal: AbortSignal.timeout(20_000) });
+  const r = await fetch(url, { headers: { authorization: authFor(url) }, signal: AbortSignal.timeout(20_000) });
   const body = await r.text();
   if (!r.ok) {
     // since_id older than the 7-day window: search again without it
@@ -34,7 +37,7 @@ const score = (p) => p.likes + 2 * p.reposts + 2 * p.quotes + p.replies + (Date.
 
 /** Search, keep what's new, and open a /x/ thread once there are X_FEED_MIN_POSTS posts to talk about. */
 export async function runXFeed(queue, { force = false } = {}) {
-  if (!cfg.xFeedEnabled || !xReady()) return { status: 'off' };
+  if (!cfg.xFeedEnabled || !readReady()) return { status: 'off' };
   const last = +store.getState('x_feed_last') || 0;
   if (!force && Date.now() - last < cfg.xFeedEveryHours * 3_600_000) return { status: 'waiting' };
   store.setState('x_feed_last', Date.now());
@@ -58,5 +61,5 @@ export async function runXFeed(queue, { force = false } = {}) {
   return { status: 'queued', post_id: id, found: found.posts.length, posts: posts.length };
 }
 
-export const xFeedStatus = () => ({ enabled: cfg.xFeedEnabled, reading: cfg.xFeedEnabled && xReady() && live(), every_hours: cfg.xFeedEveryHours,
+export const xFeedStatus = () => ({ enabled: cfg.xFeedEnabled, reading: cfg.xFeedEnabled && readReady() && live(), reads_with: cfg.xReadBearer ? 'read token' : xReady() ? 'posting keys' : null, every_hours: cfg.xFeedEveryHours,
   last_run: xFeedState.lastRun, found_last_run: xFeedState.lastFound, waiting: getJSON('x_feed_pending', []).length, error: xFeedState.lastError });

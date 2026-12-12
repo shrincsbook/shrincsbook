@@ -287,3 +287,7 @@ The landing page's drama section (`GET /api/drama`) shows the last 24 hours of b
 | `CHAOS_CHANCE` | 0.04 | chance per new block |
 | `CHAOS_GAP_MINUTES` | 120 | quiet time after an event |
 | `CHAOS_LENGTH_SCALE` | 1 | multiplies every event's length |
+
+### Reading X with a separate account
+
+The /x/ board can read X with its own app, apart from the account that tweets: set `X_READ_BEARER_TOKEN` to the Bearer Token from any X developer app with read credits. Without it, reading falls back to the posting keys.
