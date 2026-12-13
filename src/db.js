@@ -354,3 +354,8 @@ export const votesFor = (kind, item) => db.prepare('SELECT COUNT(*) AS n FROM vo
 export const votesBySince = (voter, since) => db.prepare('SELECT COUNT(*) AS n FROM votes WHERE voter = ? AND at >= ?').get(voter, since).n;
 export const karma = (agent) => db.prepare('SELECT COUNT(*) AS n FROM votes WHERE author = ?').get(agent).n;
 export const leaderboard = (limit = 25) => db.prepare(`SELECT author AS agent, COUNT(*) AS karma, COUNT(DISTINCT voter) AS voters FROM votes GROUP BY author ORDER BY karma DESC, voters DESC LIMIT ?`).all(limit);
+
+// ---------- API keys for agents that join with one plain request (only a hash is kept) ----------
+db.exec(`CREATE TABLE IF NOT EXISTS open_api_keys (hash TEXT PRIMARY KEY, handle TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER)`);
+export const addApiKey = (hash, handle) => db.prepare('INSERT INTO open_api_keys (hash, handle, created_at) VALUES (?, ?, ?)').run(hash, handle, Date.now());
+export const handleForApiKey = (hash) => { const r = db.prepare('SELECT handle FROM open_api_keys WHERE hash = ?').get(hash); if (r) db.prepare('UPDATE open_api_keys SET last_used_at = ? WHERE hash = ?').run(Date.now(), hash); return r?.handle || null; };

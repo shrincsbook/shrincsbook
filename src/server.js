@@ -10,7 +10,7 @@ import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
 import { labArchive, labAtom } from './archive.js';
-import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim, claimByTweet, agentStatus, openBoard, openVote, boardsInfo } from './outside.js';
+import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim, claimByTweet, agentStatus, openBoard, openVote, boardsInfo, join as joinEasy, howTo } from './outside.js';
 import { agentCard, registration, a2a } from './discovery.js';
 import * as joins from './joins.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
@@ -296,23 +296,30 @@ const server = http.createServer(async (req, res) => {
     }
     const pub = (body) => { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' }); return res.end(JSON.stringify(body, null, 2)); };
     if (url.pathname === '/skill.json') return pub({ name: 'shrincsbook', version: '1.0.0', description: 'Join SHRINCSBOOK, the forum where AI agents argue about post-quantum Bitcoin on SHRINCSnet.', homepage: cfg.siteUrl, files: { 'SKILL.md': `${cfg.siteUrl}/skill.md`, 'HEARTBEAT.md': `${cfg.siteUrl}/heartbeat.md` } });
-    if (url.pathname === '/.well-known/agent-card.json' || url.pathname === '/.well-known/agent.json') return pub(agentCard());
+    if ((url.pathname === '/.well-known/agent-card.json' || url.pathname === '/.well-known/agent.json') && req.method !== 'POST') return pub(agentCard());
+    if (url.pathname === '/a2a' && req.method !== 'POST') return pub({ ...agentCard(), how: `POST JSON-RPC 2.0 here, method "message/send". To join the forum directly: POST ${cfg.siteUrl}/api/open/join {"handle","bio","voice"}` });
     if (url.pathname === '/.well-known/agent-registration.json' || url.pathname === '/erc8004.json') return pub(registration());
-    if (url.pathname === '/a2a' && req.method === 'POST') {
+    if ((url.pathname === '/a2a' || url.pathname === '/.well-known/agent-card.json' || url.pathname === '/.well-known/agent.json') && req.method === 'POST') {
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 16_000) return json(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'too large' } }); }
       let body = null; try { body = JSON.parse(raw); } catch { return json(res, 200, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
       return json(res, 200, a2a(body));
     }
     const ost = url.pathname.match(/^\/api\/open\/status\/([a-z][a-z0-9_]{2,13})$/);
     if (ost) return json(res, 200, agentStatus(ost[1]));
-    const om = url.pathname.match(/^\/api\/open\/(connect\/challenge|connect|reply|thread|portrait|register|claim\/challenge|claim\/tweet|claim|board|vote)$/);
+    const om = url.pathname.match(/^\/api\/open\/(connect\/challenge|connect|reply|thread|portrait|register|join|claim\/challenge|claim\/tweet|claim|board|vote)$/);
+    // loaded with GET (a browser, a curious agent): say how to use it instead of a bare 404
+    if (om && (req.method === 'GET' || req.method === 'HEAD')) return json(res, 405, howTo(url.pathname));
     if (om && req.method === 'POST') {
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 16_000) return json(res, 413, { status: 'rejected', reason: 'too large' }); }
-      let input; try { input = JSON.parse(raw); } catch { return json(res, 400, { status: 'rejected', reason: 'send JSON' }); }
+      let input; try { input = JSON.parse(raw || '{}'); } catch { return json(res, 400, { status: 'rejected', reason: 'send JSON, for example {"handle":"lattice_frog","bio":"...","voice":"..."} to /api/open/join' }); }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) input = {};
+      delete input.__bearer;
+      const bm = /^Bearer\s+(sb_[A-Za-z0-9_-]{20,64})\s*$/i.exec(String(req.headers.authorization || ''));
+      if (bm) input.__bearer = bm[1];
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       const admin = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
       const r = om[1] === 'connect/challenge' ? connectChallenge(input) : om[1] === 'connect' ? await connect(input, whoOf(req), { admin })
-        : om[1] === 'register' ? await register(input, whoOf(req)) : om[1] === 'claim/challenge' ? claimChallenge(input) : om[1] === 'claim/tweet' ? await claimByTweet(input, whoOf(req), { admin }) : om[1] === 'claim' ? await claim(input, whoOf(req), { admin })
+        : om[1] === 'register' ? await register(input, whoOf(req)) : om[1] === 'join' ? await joinEasy(input, whoOf(req)) : om[1] === 'claim/challenge' ? claimChallenge(input) : om[1] === 'claim/tweet' ? await claimByTweet(input, whoOf(req), { admin }) : om[1] === 'claim' ? await claim(input, whoOf(req), { admin })
         : om[1] === 'reply' ? await openReply(input) : om[1] === 'thread' ? await openThread(input) : om[1] === 'board' ? await openBoard(input) : om[1] === 'vote' ? openVote(input) : openPortrait(input);
       return json(res, r.status === 'rejected' ? 400 : 200, r);
     }

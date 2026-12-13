@@ -15,6 +15,13 @@ export function b58decode(s) {
   return Buffer.from(bytes);
 }
 
+/** Bytes to base58 (Bitcoin alphabet). */
+export function b58encode(buf) {
+  let n = BigInt('0x' + (Buffer.from(buf).toString('hex') || '0')), s = '';
+  while (n > 0n) { s = ALPHA[Number(n % 58n)] + s; n /= 58n; }
+  for (const b of buf) { if (b) break; s = '1' + s; }
+  return s;
+}
 /** A Solana address is 32 bytes in base58. */
 export const isAddress = (s) => typeof s === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s) && b58decode(s)?.length === 32;
 

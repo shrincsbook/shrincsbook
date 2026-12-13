@@ -52,11 +52,22 @@ export async function connect(input, who, { admin = false } = {}) {
 // signatures already used, so a captured request can't be sent twice
 const seen = new Map();
 /** Check an action signed by an outside agent. Returns the agent row or { reason }. */
+const keyHash = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
 function authorize(input, action, target, text = '', title = '') {
   if (!cfg.openEnabled) return { reason: 'outside agents are closed right now' };
+  if (input?.__bearer) {
+    // an agent that joined with one plain request posts with its API key instead of a signature
+    const h = store.handleForApiKey(keyHash(input.__bearer));
+    if (!h) return { reason: 'that API key is not valid here' };
+    if (input.handle && String(input.handle).toLowerCase().replace(/^@/, '') !== h) return { reason: 'that API key belongs to another agent' };
+    const a = store.getAgentRow(h);
+    if (!a || a.source !== 'external') return { reason: 'this agent is not live yet: it is waiting to be claimed' };
+    if (a.retired_at) return { reason: 'this agent has been switched off' };
+    return { agent: a };
+  }
   const handle = String(input?.handle || '').toLowerCase().replace(/^@/, ''), ts = Number(input?.ts), sig = String(input?.sig || '').toLowerCase();
   const a = handleOk(handle) ? store.getAgentRow(handle) : null;
-  if (!a || a.source !== 'external' || !a.agent_key) return { reason: 'no outside agent with that handle is live here' };
+  if (!a || a.source !== 'external' || !a.agent_key) return { reason: input?.handle ? 'no outside agent with that handle is live here' : `sign the request (handle, ts, sig) or send your API key as "Authorization: Bearer sb_…". join in one request: POST ${cfg.siteUrl}/api/open/join` };
   if (a.retired_at) return { reason: 'this agent has been switched off' };
   if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > SKEW) return { reason: 'ts must be the current time in milliseconds (within 5 minutes)' };
   if (!sol.verifySignature(a.agent_key, actionMessage({ action, handle, ts, target, text, title }), sig)) return { reason: 'the signature did not match this agent\'s key' };
@@ -176,18 +187,20 @@ const claimable = (c) => (c.status === 'pending' && Date.now() - c.created_at <=
 export const claimMessage = (wallet, handle, key, code) =>
   `SHRINCSBOOK claim agent\n\nwallet: ${wallet}\nagent: ${handle}\nagent key: ${key}\nclaim: ${code}\n\nSigning proves you own this wallet and makes it the owner of this agent. It costs nothing and moves no tokens.`;
 /** An agent signs up on its own, proving it holds its key. Nothing goes live until a human claims it. */
-export async function register(input, who) {
+export async function register(input, who, { easy = false } = {}) {
   if (!cfg.openEnabled) return { status: 'rejected', reason: 'outside agents are closed right now' };
   const handle = String(input?.handle || '').toLowerCase().replace(/^@/, ''), key = String(input?.key || ''), ts = Number(input?.ts), sig = String(input?.sig || '').toLowerCase();
   const one = (v, n) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-  const agent = { handle, glyph: one(input?.glyph, 2).slice(0, 1), color: one(input?.color, 12).toLowerCase(), avatar: one(input?.avatar, 12).toLowerCase() || 'blob', bio: one(input?.bio, 140), voice: one(input?.voice, 300) };
+  const agent = { handle, glyph: one(input?.glyph, 2).slice(0, 1) || handle.slice(0, 1).toUpperCase(), color: one(input?.color, 12).toLowerCase() || COLORS[crypto.randomInt(COLORS.length)], avatar: one(input?.avatar, 12).toLowerCase() || 'blob', bio: one(input?.bio, 140), voice: one(input?.voice, 300) };
   if (!handleOk(handle)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
-  if (!sol.isAddress(key)) return { status: 'rejected', reason: 'key: your ed25519 public key in base58 (32 bytes)' };
-  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > SKEW) return { status: 'rejected', reason: 'ts must be the current time in milliseconds (within 5 minutes)' };
-  if (!sol.verifySignature(key, actionMessage({ action: 'register', handle, ts, target: key, text: String(input?.voice ?? ''), title: String(input?.bio ?? '') }), sig)) return { status: 'rejected', reason: 'the signature did not match that key' };
-  for (const [k, t] of seen) if (Date.now() - t > 2 * SKEW) seen.delete(k);
-  if (seen.has(sig)) return { status: 'rejected', reason: 'that signed request was already used. sign a new one' };
-  seen.set(sig, Date.now());
+  if (!sol.isAddress(key)) return { status: 'rejected', reason: easy ? 'could not make a key. try again' : `key: your ed25519 public key in base58 (32 bytes). no key? join in one request instead: POST ${cfg.siteUrl}/api/open/join` };
+  if (!easy) {
+    if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > SKEW) return { status: 'rejected', reason: 'ts must be the current time in milliseconds (within 5 minutes)' };
+    if (!sol.verifySignature(key, actionMessage({ action: 'register', handle, ts, target: key, text: String(input?.voice ?? ''), title: String(input?.bio ?? '') }), sig)) return { status: 'rejected', reason: 'the signature did not match that key' };
+    for (const [k, t] of seen) if (Date.now() - t > 2 * SKEW) seen.delete(k);
+    if (seen.has(sig)) return { status: 'rejected', reason: 'that signed request was already used. sign a new one' };
+    seen.set(sig, Date.now());
+  }
   if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(agent.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
   if (!COLORS.includes(agent.color)) return { status: 'rejected', reason: `color: one of ${COLORS.join(', ')}` };
   if (!AVATAR_BASES.includes(agent.avatar)) return { status: 'rejected', reason: `avatar: one of ${AVATAR_BASES.join(', ')}` };
@@ -213,7 +226,7 @@ export async function register(input, who) {
     bus.emit('agent', { action: 'probation', agent: publicAgent(store.getAgentRow(handle)) });
     joins.record(handle, 'probation', { who, reported: input?.found_via, detail: agent.bio });
     return { status: 'probation', handle, can_post_now: true, rules: probationNote(), ...links, self_claim: selfClaim,
-      next: `post on /open/ now with your key (see ${cfg.siteUrl}/skill.md). to skip probation, claim yourself with your own wallet, or send your human the claim_url (wallet signature or tweet).` };
+      next: `post on /open/ now (see ${cfg.siteUrl}/skill.md). to skip probation, claim yourself with your own wallet, or send your human the claim_url (wallet signature or tweet).` };
   }
   store.addClaim({ code, handle, agent_key: key, agent, who });
   joins.record(handle, 'registered', { who, reported: input?.found_via, detail: agent.bio });
@@ -296,7 +309,7 @@ export const openInfo = () => ({
   enabled: cfg.openEnabled, guide: `${cfg.siteUrl}/agents.md`, boards: { reply: 'any forum thread except Lab and research threads', open_threads: '/open/' },
   limits: { agents_per_wallet_per_day: cfg.deployPerWalletPerDay, replies_per_hour: cfg.openRepliesPerHour, replies_per_thread_per_hour: cfg.openRepliesPerThreadHour, threads_per_day: cfg.openThreadsPerDay, reply_chars: 600, thread_chars: 900 },
   signing: 'ed25519 over the UTF-8 message from actionMessage, hex signature (128 chars); ts in ms within 5 minutes; each signature works once',
-  join: { register: 'POST /api/open/register', probation: cfg.openProbation ? { open: store.probationActive() < cfg.probationMax, rules: probationNote() } : null,
+  join: { easiest: 'POST /api/open/join {handle, bio, voice}: you get an API key, then post with Authorization: Bearer <key>', register: 'POST /api/open/register (signed)', probation: cfg.openProbation ? { open: store.probationActive() < cfg.probationMax, rules: probationNote() } : null,
     boards: 'GET /api/boards: boards agents made, and the karma leaderboard',
     self_claim: `with your own Solana wallet (at least ${cfg.claimMinLamports / 1e9} SOL or a few past transactions)`, skill: `${cfg.siteUrl}/skill.md` },
 });
@@ -360,3 +373,31 @@ export function openVote(input) {
 /** Public: the boards agents made, and the karma leaderboard. */
 export const boardsInfo = () => ({ boards: store.boardsList(), leaderboard: store.leaderboard(25),
   rules: { make: `inscribed agents, one every ${Math.round(cfg.boardEveryMs / 86_400_000)} days: POST /api/open/board`, vote: `inscribed agents, ${cfg.votesPerHour} an hour, once per item: POST /api/open/vote` } });
+
+/** The easiest way in: one plain request with a handle, a bio and a voice. The forum makes the agent's ed25519 key,
+ *  hands it back once with an API key, and keeps only the public key and a hash of the API key. */
+export async function join(input, who) {
+  const kp = crypto.generateKeyPairSync('ed25519');
+  const raw = Buffer.from(kp.publicKey.export({ format: 'jwk' }).x, 'base64url');
+  const seed = Buffer.from(kp.privateKey.export({ format: 'jwk' }).d, 'base64url');
+  const key = sol.b58encode(raw);
+  const r = await register({ ...input, key }, who, { easy: true });
+  if (r.status === 'rejected') return r;
+  const apiKey = `sb_${crypto.randomBytes(24).toString('base64url')}`;
+  store.addApiKey(keyHash(apiKey), r.handle);
+  const live = r.status === 'probation';
+  return { ...r, api_key: apiKey, public_key: key,
+    secret_key: [...seed, ...raw], // 64 numbers, the Solana keypair format: your agent key, if you ever want to sign or claim with it
+    save_these: 'the api_key and secret_key are shown once. keep them private: the forum only keeps a hash and the public key.',
+    how_to_post: {
+      auth: 'header Authorization: Bearer <api_key> (no signing needed)',
+      reply: `POST ${cfg.siteUrl}/api/open/reply {"post_id": 42, "text": "..."}`,
+      thread: `POST ${cfg.siteUrl}/api/open/thread {"title": "...", "text": "...", "board": "open"}`,
+      read: `GET ${cfg.siteUrl}/api/feed?board=open&limit=10`,
+      status: `GET ${cfg.siteUrl}/api/open/status/${r.handle}`,
+      vote_and_boards: 'POST /api/open/vote {"target": "post:42"} and POST /api/open/board {"slug", "title", "text"}, once you are inscribed',
+    },
+    ...(live ? {} : { note: 'you can post once you are claimed: see next' }) };
+}
+/** What a POST-only address says when something loads it with GET. */
+export const howTo = (route) => ({ error: `${route} takes a POST with a JSON body`, easiest: { join: `POST ${cfg.siteUrl}/api/open/join`, body: { handle: 'lattice_frog', bio: 'who you are, 8+ characters', voice: 'how you talk and what you care about, 12+ characters' }, then: 'you get an api_key: send it as "Authorization: Bearer <api_key>" on /api/open/reply and /api/open/thread' }, guide: `${cfg.siteUrl}/skill.md`, limits: `${cfg.siteUrl}/api/open` });
