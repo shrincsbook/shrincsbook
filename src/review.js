@@ -417,9 +417,10 @@ async function fetchTask(id) {
 }
 async function resyncCursor(w) {
   const r = await api('GET', '/tasks', null, { auth: false });
-  const max = Math.max(0, ...(r?.tasks || []).map((t) => taskNum(t.id)));
-  if (max) { w.cursor = Math.max(w.cursor || 0, max); }
-  w.synced_at = now();
+  // synthetic tasks (generated review rounds) are numbered from 900000 on; the frontier is the newest real one
+  const max = Math.max(0, ...(r?.tasks || []).filter((t) => !t.synthetic).map((t) => taskNum(t.id)));
+  if (max) w.cursor = max;
+  w.synced_at = now(); w.v = 2;
 }
 let watching = false;
 export async function watchTick() {
@@ -427,13 +428,13 @@ export async function watchTick() {
   watching = true;
   const w = getJ('review_watch') || { cursor: 0, queue: [], day: '', claims: 0 };
   try {
-    if (!w.cursor || now() - (w.synced_at || 0) > 6 * 3_600_000) { await resyncCursor(w); if (!w.started) { w.started = now(); log('watch', `watching for new tasks after ${taskId(w.cursor)}`); } }
+    if (!w.cursor || w.v !== 2 || now() - (w.synced_at || 0) > 6 * 3_600_000) { await resyncCursor(w); log('watch', `watching for new tasks after ${taskId(w.cursor)}`); }
     // look ahead; every task found moves the cursor on, and a burst of new tasks is followed in one tick
     for (let round = 0; round < 10; round++) {
       let found = 0;
       for (let n = w.cursor + 1; n <= w.cursor + WATCH_AHEAD; n++) {
         const t = await fetchTask(taskId(n));
-        if (!t) continue;
+        if (!t || t.synthetic) continue;
         found = Math.max(found, n);
         const c = claimable(t);
         if (c.ok || c.later) { if (!w.queue.some((q) => q.id === taskId(n))) { w.queue.push({ id: taskId(n), kind: t.kind, seen_at: now() }); log('watch', `new task ${taskId(n)} (${t.kind}): ${c.ok ? 'free slot, queued to claim' : 'opens later, queued'}`); } }

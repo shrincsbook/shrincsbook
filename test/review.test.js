@@ -147,7 +147,7 @@ test('the watcher finds tasks past the newest id and queues the free ones', asyn
   const bodies = [];
   globalThis.fetch = async (url, opts = {}) => {
     const u = String(url); seen.push(u); if (opts.body) bodies.push([u, opts.body]);
-    if (u.endsWith('/tasks')) return res(200, { tasks: [{ id: 'TASK-000010' }, { id: 'TASK-000012' }] });
+    if (u.endsWith('/tasks')) return res(200, { tasks: [{ id: 'TASK-000010' }, { id: 'TASK-000012' }, { id: 'TASK-900889', synthetic: true }] });
     const m = /\/tasks\/(TASK-\d{6})$/.exec(u);
     if (m?.[1] === 'TASK-000013') return res(200, { id: 'TASK-000013', kind: 'lead-research', state: 'open', slots: 3, active: 0, fulfilled: 0 });
     if (m?.[1] === 'TASK-000015') return res(200, { id: 'TASK-000015', kind: 'review', state: 'open', slots: 3, active: 0, fulfilled: 0 });
