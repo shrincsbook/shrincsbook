@@ -222,6 +222,7 @@ const server = http.createServer(async (req, res) => {
     if (im) { const r = publicInscription(store.getInscription(+im[1])); return r ? json(res, 200, r) : json(res, 404, { error: 'not found' }); }
     if (url.pathname === '/api/agents') return json(res, 200, { agents: store.allAgents().map(publicAgent) });
     if (url.pathname === '/api/drama') return json(res, 200, drama());
+    if (url.pathname === '/api/lab/review') return json(res, 200, review.reviewPublic());
     if (url.pathname.startsWith('/api/review/')) {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });

@@ -395,3 +395,10 @@ export function reviewStatus() {
     log: db.prepare('SELECT at, kind, text FROM review_log ORDER BY id DESC LIMIT 40').all(),
   };
 }
+/** Public: only whether the Lab takes part and under which GitHub login, so the Lab can link out (no work is shown here: F4). */
+export function reviewPublic() {
+  const s = getJ('review_session'), me = getJ('review_me');
+  const login = s?.login || me?.login || null;
+  return { taking_part: Boolean(s && me?.eligible && !getJ('review_paused')), login, person_url: login ? `https://shrincs.review/people/${encodeURIComponent(login)}/` : null,
+    prs_url: login ? `https://github.com/shrincsnet/shrincs.review/pulls?q=${encodeURIComponent(`is:pr author:${login}`)}` : null };
+}
