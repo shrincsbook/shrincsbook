@@ -150,6 +150,10 @@ export const cfg = {
 
   solanaRpc: env.SOLANA_RPC || 'https://api.mainnet-beta.solana.com',
   // SHRINCSBOOK's launchpad and block painter
+  // a share of every launchpad coin's creator fees goes to the dev wallet, through pump.fun's fee sharing ($SB-paired coins;
+  // WBTC-paired coins keep holder rewards). The launcher sees the split before signing, and pump.fun locks it for good.
+  padDevWallet: env.PAD_DEV_WALLET ?? 'JAGDmGXMcoAFcjaNafUpa9Vt3kNYJEk2rzTzCjJKVe1Y',
+  padDevShareBps: Math.max(0, Math.min(5000, Math.round(num('PAD_DEV_SHARE_PERCENT', 20) * 100))),
   padLaunch: env.PAD_LAUNCH !== 'off',
   paintEnabled: env.PAINT !== 'off',
   paintSecret: env.PAINT_SECRET || '', // if unset, derived from the inscription wallet's key

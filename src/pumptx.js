@@ -223,3 +223,37 @@ export const transferIx = (from, to, lamports) => ({ program: SYSTEM, keys: [{ p
 /** Jito's tip accounts (getTipAccounts), used when the block engine doesn't answer. */
 export const JITO_TIP = ['96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5', 'HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe', 'Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY', 'ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49',
   'DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh', 'ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt', 'DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL', '3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT'];
+
+// ---- creator fee sharing (Pump Fees program), from pump.fun's docs/instructions/CREATOR_FEE_SHARING.md and idl/pump_fees.json ----
+export const PUMP_FEES = 'pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ';
+const CREATE_SHARING = Buffer.from([195, 78, 86, 76, 111, 52, 251, 213]);
+const UPDATE_SHARES_V2 = Buffer.from([111, 251, 49, 6, 78, 78, 106, 18]);
+export const sharingConfigOf = (mint) => pda(['sharing-config', key(mint)], PUMP_FEES);
+/**
+ * Opt a just-created coin into fee sharing and lock its shareholders, signed by its creator `user`.
+ * shareholders = [{ address, bps }], summing to 10,000; the first must be `user` (the current sole shareholder).
+ */
+export function feeSharingIxs({ mint, user, quote, shareholders }) {
+  if (shareholders.reduce((a, x) => a + x.bps, 0) !== 10_000 || new Set(shareholders.map((x) => x.address)).size !== shareholders.length) throw new Error('bad fee shares');
+  const k = (pubkey, writable = false, signer = false) => ({ pubkey, writable, signer });
+  const sharing = sharingConfigOf(mint), curve = curveOf(mint);
+  const pumpVault = pda(['creator-vault', key(sharing)], PUMP), ammVault = pda(['creator_vault', key(sharing)], PUMP_SWAP);
+  const feesEvents = pda(['__event_authority'], PUMP_FEES), pumpEvents = pda(['__event_authority'], PUMP), ammEvents = pda(['__event_authority'], PUMP_SWAP);
+  const global = pda(['global'], PUMP);
+  const create = { program: PUMP_FEES, data: CREATE_SHARING, keys: [
+    k(feesEvents), k(PUMP_FEES), k(user, true, true), k(global), k(mint), k(sharing, true), k(SYSTEM), k(curve, true), k(PUMP), k(pumpEvents),
+    // pool, AMM program and its event authority are for graduated coins: a new coin passes the program id for "none"
+    k(PUMP_FEES), k(PUMP_FEES), k(PUMP_FEES),
+  ] };
+  const vec = Buffer.alloc(4); vec.writeUInt32LE(shareholders.length);
+  const data = Buffer.concat([UPDATE_SHARES_V2, vec, ...shareholders.map((x) => { const b = Buffer.alloc(2); b.writeUInt16LE(x.bps); return Buffer.concat([key(x.address), b]); })]);
+  const update = { program: PUMP_FEES, data, keys: [
+    k(feesEvents), k(PUMP_FEES), k(user, true, true), k(global), k(mint), k(sharing, true), k(curve), k(pumpVault, true),
+    k(ata(pumpVault, quote.mint, quote.tokenProgram), true), k(SYSTEM), k(PUMP), k(pumpEvents), k(PUMP_SWAP), k(ammEvents),
+    k(quote.mint), k(quote.tokenProgram), k(ATA_PROGRAM), k(ammVault, true), k(ata(ammVault, quote.mint, quote.tokenProgram), true),
+    // remaining: the current shareholders (just the creator) and their quote token accounts
+    k(user, true), k(ata(user, quote.mint, quote.tokenProgram), true),
+  ] };
+  // the creator vaults' quote token accounts must exist before the shares are set
+  return [ataIdempotentIx(user, pumpVault, quote.mint, quote.tokenProgram), ataIdempotentIx(user, ammVault, quote.mint, quote.tokenProgram), create, update];
+}

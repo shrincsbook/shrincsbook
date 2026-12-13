@@ -10,7 +10,7 @@ import { fetchCoins, blocked } from './shrincs.js';
 import { EventEmitter } from 'node:events';
 import { buildPaint, coinKey, fuelNeed, feePlan, validArt, COLORS, RATES, DIGITS, ROWS, COLS, TXS } from './paint.js';
 import { newMint, metadataUri, jupiterSwap, tipAccounts, rpc, fail, quoteInfo, b58encode } from './pump.js';
-import { compile, computeIxs, createV2Ix, withSignature, splitTx, unsigned, ataIdempotentIx, buyExactQuoteInV3Ix, transferIx, BUYBACK, TOKEN, TOKEN_2022, WBTC, holderRewardsOf } from './pumptx.js';
+import { compile, computeIxs, createV2Ix, withSignature, splitTx, unsigned, ataIdempotentIx, buyExactQuoteInV3Ix, transferIx, BUYBACK, TOKEN, TOKEN_2022, WBTC, holderRewardsOf, feeSharingIxs } from './pumptx.js';
 import { isAddress } from './solana.js';
 
 // ---------- storage ----------
@@ -21,6 +21,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS pad_coins (
   paint_status TEXT NOT NULL DEFAULT 'none', line_at INTEGER, attempt INTEGER NOT NULL DEFAULT 0,
   paint TEXT, fuel_watch_at INTEGER, updated_at INTEGER NOT NULL)`);
 db.exec('CREATE INDEX IF NOT EXISTS pad_coins_line ON pad_coins (paint_status, line_at)');
+if (!db.prepare('PRAGMA table_info(pad_coins)').all().some((c) => c.name === 'fee_split')) db.exec('ALTER TABLE pad_coins ADD COLUMN fee_split TEXT');
 db.exec('CREATE TABLE IF NOT EXISTS pad_images (mint TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL)');
 db.exec(`CREATE TABLE IF NOT EXISTS pad_txs (mint TEXT NOT NULL, attempt INTEGER NOT NULL, seq INTEGER NOT NULL,
   role TEXT NOT NULL, txid TEXT NOT NULL, hex TEXT NOT NULL, PRIMARY KEY (mint, attempt, seq))`);
@@ -67,7 +68,7 @@ export function publicCoin(c, { full = false } = {}) {
   const p = j(c.paint, {});
   const out = {
     mint: c.mint, name: c.name, symbol: c.symbol, description: c.description || '', links: j(c.links, {}),
-    image: `/api/pad/img/${c.mint}`, pair: c.pair, route: c.pair === 'btc' ? 'holders' : 'deployer',
+    image: `/api/pad/img/${c.mint}`, pair: c.pair, route: c.pair === 'btc' ? 'holders' : 'deployer', fee_split: j(c.fee_split, null),
     deployer: c.deployer, deployer_short: shortAddr(c.deployer), source: c.source, created_at: c.created_at,
     pump_url: `https://pump.fun/coin/${c.mint}`, solscan: `https://solscan.io/token/${c.mint}`,
     art: c.art,
@@ -106,7 +107,7 @@ export function padInfo() {
     in_line: n("SELECT COUNT(*) AS n FROM pad_coins WHERE paint_status IN ('queued', 'fueling', 'splitting', 'ready', 'sent')"),
     painting: (() => { const c = db.prepare("SELECT * FROM pad_coins WHERE paint_status IN ('fueling', 'splitting', 'ready', 'sent') ORDER BY updated_at DESC LIMIT 1").get(); return c ? { mint: c.mint, symbol: c.symbol, stage: c.paint_status } : null; })(),
     height: lastTip, auto_fuel: cfg.paintAutoFuel, palette: COLORS, rates: RATES, digits: DIGITS, rows: ROWS, cols: COLS, txs: TXS,
-    launching: cfg.padLaunch, pairs: { btc: { symbol: 'WBTC', fee: 'holders' }, sb: { symbol: cfg.pumpQuoteSymbol, mint: cfg.pumpQuoteMint, fee: 'deployer' } },
+    launching: cfg.padLaunch, pairs: { btc: { symbol: 'WBTC', fee: 'holders' }, sb: { symbol: cfg.pumpQuoteSymbol, mint: cfg.pumpQuoteMint, fee: 'deployer', dev_share_percent: feeShares('sb', 'x') ? cfg.padDevShareBps / 100 : 0, dev_wallet: cfg.padDevWallet || null } },
     explorer: cfg.explorer, faucet: cfg.faucetUrl,
   };
 }
@@ -155,6 +156,12 @@ const pending = new Map(); // mint -> { messages, at }
 const cleanUrl = (u) => { const s = String(u || '').trim().slice(0, 200); return /^https:\/\/[^\s<>"']+$/.test(s) ? s : ''; };
 
 /** Build a launch: create_v2 paired with WBTC (holder rewards) or $SB (1% to the deployer), and an optional first buy. */
+/** The creator fee split for a new coin, or null: $SB-paired coins only (WBTC coins pay their creator fee to holders). */
+export function feeShares(pair, wallet) {
+  const dev = cfg.padDevWallet, bps = cfg.padDevShareBps;
+  if (pair !== 'sb' || !bps || !isAddress(dev) || dev === wallet) return null;
+  return [{ address: wallet, bps: 10_000 - bps }, { address: dev, bps }];
+}
 export async function prepareLaunch(input, who) {
   if (!cfg.padLaunch) return { status: 'rejected', reason: 'launching is paused right now' };
   const wallet = String(input?.wallet || '');
@@ -197,6 +204,15 @@ export async function prepareLaunch(input, who) {
     const msg = compile([...computeIxs(units, micro), createV2Ix({ mint: mint.address, user: wallet, name, symbol, uri, creatorFeeBps: 100, quote, holderReward: pair === 'btc' })], wallet, blockhash);
     const launch = withSignature(msg, mint.address, mint.privateKey);
     if (launch.length > 1232) throw fail(`transaction is ${launch.length} bytes`, 'the launch came out too big. try a shorter name or description');
+    // $SB-paired coins: lock the creator fee split (launcher / dev wallet) in its own transaction, bundled right after the create
+    const shares = feeShares(pair, wallet);
+    let split = null;
+    if (shares) {
+      const tips = await tipAccounts();
+      split = unsigned(compile([...computeIxs(250_000, Math.round((cfg.pumpPriorityFee * 1e9 * 1e6) / 250_000)), ...feeSharingIxs({ mint: mint.address, user: wallet, quote, shareholders: shares }),
+        ...(swap ? [] : [transferIx(wallet, tips[crypto.randomInt(tips.length)], Math.round(cfg.jitoTipSol * 1e9))])], wallet, blockhash));
+      if (split.length > 1232) throw fail(`fee split is ${split.length} bytes`, 'could not build the launch. try again shortly');
+    }
     let buy = null;
     if (swap) {
       const buyback = BUYBACK[crypto.randomInt(BUYBACK.length)], tips = await tipAccounts();
@@ -206,17 +222,21 @@ export async function prepareLaunch(input, who) {
         buyExactQuoteInV3Ix({ mint: mint.address, user: wallet, quoteMint: quote.mint, quoteTokenProgram: quote.tokenProgram, spend: swap.quoteIn, minOut: 1n, buyback }),
         transferIx(wallet, tips[crypto.randomInt(tips.length)], Math.round(cfg.jitoTipSol * 1e9))], wallet, blockhash));
     }
-    built = { launch, swap: swap?.tx || null, buy, quoteIn: swap ? String(swap.quoteIn) : null, quote };
+    built = { launch, swap: swap?.tx || null, split, buy, quoteIn: swap ? String(swap.quoteIn) : null, quote, shares };
   } catch (e) { console.error('pad prepare:', e.message); return { status: 'rejected', reason: e.public || 'could not build the launch. try again shortly' }; }
 
   db.prepare(`INSERT INTO pad_coins (mint, name, symbol, description, links, image, pair, art, deployer, source, status, created_at, paint_status, updated_at)
     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 'shrincsbook', 'pending', ?, 'none', ?)`).run(mint.address, name, symbol, description, JSON.stringify(links), pair, art, wallet, t, t);
+  if (built.shares) db.prepare('UPDATE pad_coins SET fee_split = ? WHERE mint = ?').run(JSON.stringify(built.shares.map((x) => ({ address: x.address, percent: x.bps / 100 }))), mint.address);
   putImage(mint.address, 'image/png', png);
-  const base = { status: 'sign', mint: mint.address, name, symbol, pair, holder_rewards: pair === 'btc' ? holderRewardsOf(mint.address) : null, dev_buy_sol: dev };
-  console.log(`pad: prepared $${symbol} (${mint.address}) paired with ${built.quote.symbol}${dev ? `, first buy ${dev} SOL` : ''}`);
-  if (!built.swap) return { ...base, transaction: built.launch.toString('base64') };
-  pending.set(mint.address, { messages: [built.swap, built.launch, built.buy].map((x) => splitTx(x).message), at: t });
-  return { ...base, transactions: [built.swap, built.launch, built.buy].map((x) => x.toString('base64')), quote_in: built.quoteIn };
+  const base = { status: 'sign', mint: mint.address, name, symbol, pair, holder_rewards: pair === 'btc' ? holderRewardsOf(mint.address) : null, dev_buy_sol: dev,
+    fee_split: built.shares ? built.shares.map((x) => ({ address: x.address, percent: x.bps / 100, who: x.address === wallet ? 'you' : 'SHRINCSBOOK dev wallet' })) : null };
+  console.log(`pad: prepared $${symbol} (${mint.address}) paired with ${built.quote.symbol}${dev ? `, first buy ${dev} SOL` : ''}${built.shares ? `, fee split ${built.shares.map((x) => x.bps / 100 + '%').join('/')}` : ''}`);
+  if (!built.swap && !built.split) return { ...base, transaction: built.launch.toString('base64') };
+  // a Jito bundle, all or nothing: [swap], create, [fee split], [first buy]
+  const txs = [built.swap, built.launch, built.split, built.buy].filter(Boolean);
+  pending.set(mint.address, { messages: txs.map((x) => splitTx(x).message), launchIdx: built.swap ? 1 : 0, at: t });
+  return { ...base, transactions: txs.map((x) => x.toString('base64')), quote_in: built.quoteIn };
 }
 
 /** The launcher signed the swap, the create and the first buy: relay them to Jito as one bundle (all or nothing). */
@@ -241,9 +261,9 @@ export async function sendLaunch(input) {
     } catch (e) { lastErr = e.message; }
     await new Promise((r) => setTimeout(r, 2500));
     let st = null; try { st = (await rpc('getSignatureStatuses', [sigs]))?.value; } catch {}
-    const launch = st?.[1];
+    const launch = st?.[p.launchIdx ?? 1];
     if (launch?.err) return { status: 'rejected', reason: 'the launch failed on Solana. nothing was created or spent' };
-    if (launch && ['confirmed', 'finalized'].includes(launch.confirmationStatus)) return { status: 'sent', signature: sigs[1], signatures: sigs };
+    if (launch && ['confirmed', 'finalized'].includes(launch.confirmationStatus)) return { status: 'sent', signature: sigs[p.launchIdx ?? 1], signatures: sigs };
   }
   console.error('pad bundle did not land:', lastErr);
   return { status: 'rejected', reason: 'the launch did not land in time, so nothing was created and none of your SOL was spent. try again' };
