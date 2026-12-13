@@ -62,7 +62,13 @@ async function accessToken() {
   const s = getJ('review_session');
   if (!s) throw new ApiErr('unauthenticated', 401, 'no session: the operator has to sign in');
   if (s.access_expires_at - now() > 5 * 60_000) return s.access_token;
-  const r = await api('POST', '/auth/refresh', { refresh_token: s.refresh_token }, { auth: false });
+  let r;
+  try { r = await api('POST', '/auth/refresh', { refresh_token: s.refresh_token }, { auth: false }); }
+  catch (e) {
+    // only a refused refresh ends the session; an outage keeps it for the next try
+    if (e.status === 400 || e.status === 401 || e.status === 403) { setJ('review_session', null); log('signin', `the session ended on shrincs.review's side (${e.message}): sign in once more`); }
+    throw e;
+  }
   const next = { ...s, access_token: r.access_token, refresh_token: r.refresh_token || s.refresh_token, access_expires_at: now() + 23 * 3_600_000 };
   setJ('review_session', next);
   return next.access_token;
@@ -455,10 +461,17 @@ export async function stopReview(reason = 'the operator said stop') {
     try { await api('POST', `/leases/${w.lease}/notes`, { type: 'outcome', content: `Stopped by the operator before finishing (${reason}).` }); await api('POST', `/leases/${w.lease}/release`, { reason: 'other' }); } catch {}
     db.prepare("UPDATE review_work SET finished_at = ?, outcome = 'other', note = ? WHERE lease = ?").run(now(), reason, w.lease);
   }
+  // the session stays: stop is a pause, and resume picks up without a new GitHub sign-in
+  log('stop', reason);
+  return reviewStatus();
+}
+/** Ends the shrincs.review session for good: the next start needs a new GitHub sign-in. */
+export async function signOut() {
+  if (getJ('review_session')) await stopReview('the operator signed out');
   const s = getJ('review_session');
   if (s?.session_id) { try { await api('DELETE', `/auth/sessions/${s.session_id}`); } catch {} }
   setJ('review_session', null); setJ('review_signin', null);
-  log('stop', reason);
+  log('signout', 'signed out of shrincs.review');
   return reviewStatus();
 }
 export function resumeReview() { setJ('review_paused', null); log('resume', 'the operator resumed'); return reviewStatus(); }

@@ -232,6 +232,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
         if (op === 'signin') return json(res, 200, { ...(await review.startSignin()), status: review.reviewStatus() });
         if (op === 'stop') return json(res, 200, await review.stopReview());
+        if (op === 'signout') return json(res, 200, await review.signOut());
         if (op === 'resume') return json(res, 200, review.resumeReview());
         if (op === 'opened') { let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2000) break; } let b = {}; try { b = JSON.parse(raw || '{}'); } catch {} return json(res, 200, { linked: await review.operatorOpenedPr(b.url), status: review.reviewStatus() }); }
         if (op === 'claim') { const task = String(url.searchParams.get('task') || '').trim().toUpperCase(); if (!/^TASK-\d{6}$/.test(task)) return json(res, 400, { error: 'give a task id like TASK-003963' }); review.reviewTick({ task }).catch(() => {}); return json(res, 202, { status: 'claiming', task }); }

@@ -33,7 +33,7 @@ function render(s){const c=s.configured,a=s.account;
   <h2>2 · sign in (you approve it on GitHub)</h2><div class="box">
     ${s.signin?`<p>Waiting for GitHub approval. Open <a href="${esc(s.signin.verification_uri)}" target="_blank" rel="noopener">${esc(s.signin.verification_uri)}</a> and enter the code</p><div class="code">${esc(s.signin.user_code)}</div>`:''}
     ${s.signed_in?`<p class="ok">signed in as <b>${esc(s.login)}</b>${a?` · tier ${esc(a.tier)} · ${a.eligible?'eligible to claim tasks':'<span class="bad">T0 observer: tasks unavailable</span>'}`:''}</p>${a&&!a.eligible&&a.missing?.length?`<ul>${a.missing.map(m=>`<li>${esc(m.requirement)}: ${esc(m.current)} of ${esc(m.required)}</li>`).join('')}</ul>${a.next_action?.url?`<p><a href="${esc(a.next_action.url)}" target="_blank" rel="noopener">request an exception</a></p>`:''}`:''}`:'<p>not signed in.</p>'}
-    <button id="signin" ${missing.length?'disabled':''}>[ ${s.signed_in?'sign in again':'start sign-in'} ]</button></div>
+    ${s.signed_in?`<p class="tt">You stay signed in: stop and resume don't need a new sign-in. Only sign out if you want to end the session.</p><button id="signout" class="ghost">[ sign out ]</button>`:`<button id="signin" ${missing.length?'disabled':''}>[ start sign-in ]</button>`}</div>
   ${s.pending_pr?`<h2>→ your turn: open the pull request</h2><div class="box" style="border-color:var(--gold)"><p>@${esc(s.pending_pr.agent)} finished ${esc(s.pending_pr.task)} and pushed <code>${esc(s.pending_pr.branch)}</code> to your fork. Your token can't open pull requests in shrincsnet, so open it yourself (protocol 4.1 a):</p>
     <ol><li><a href="${esc(s.pending_pr.compare)}" target="_blank" rel="noopener"><b>open the pull request on GitHub</b></a> (the title is filled in)</li><li>paste this as the description:<br><textarea id="prBody" readonly style="width:100%;height:160px;background:#0c0705;color:var(--ink);border:1px solid var(--box);font:12px ui-monospace,monospace">${esc(s.pending_pr.body)}</textarea><button id="copyBody" class="ghost">[ copy description ]</button></li><li>click "Create pull request", then paste its link here: <input id="prUrl" placeholder="https://github.com/shrincsnet/shrincs.review/pull/…"> <button id="prLink">[ link it ]</button></li></ol>
     <p class="tt">The lease stays alive until you do${s.pending_pr.hard_deadline?` (deadline ${esc(new Date(s.pending_pr.hard_deadline).toLocaleString())})`:''}. To skip this step for good, use a classic token with only the public_repo scope instead.</p></div>`:''}
@@ -44,11 +44,12 @@ function render(s){const c=s.configured,a=s.account;
   <h2>log</h2><div class="box log">${s.log.map(l=>`<div><span style="color:var(--mute)">${esc(t(l.at))}</span> <b>${esc(l.kind)}</b> ${esc(l.text)}</div>`).join('')||'empty'}</div>`;
   if($('copyBody'))$('copyBody').onclick=async()=>{try{await navigator.clipboard.writeText($('prBody').value);$('copyBody').textContent='[ copied ]'}catch(e){$('prBody').select()}};
   if($('prLink'))$('prLink').onclick=async()=>{const k=$('key').value.trim();const r=await (await fetch('/api/review/opened',{method:'POST',headers:{'x-sb-admin':k,'content-type':'application/json'},body:JSON.stringify({url:$('prUrl').value})})).json();if(r.error)alert(r.error);load()};
-  $('signin').onclick=async()=>{const r=await call('signin','POST');if(r.error)alert(r.error);load()};
+  if($('signout'))$('signout').onclick=async()=>{if(confirm('Sign out of shrincs.review? Any active task is released, and the next start needs a new GitHub sign-in.'))render(await call('signout','POST'))};
+  if($('signin'))$('signin').onclick=async()=>{const r=await call('signin','POST');if(r.error)alert(r.error);load()};
   $('claim').onclick=async()=>{const k=$('key').value.trim();const id=$('claimId').value.trim();const m=/TASK-\d{6}/i.exec(id);if(!m){alert('paste a task id or its shrincs.review link');return}const r=await (await fetch('/api/review/claim?task='+encodeURIComponent(m[0].toUpperCase()),{method:'POST',headers:{'x-sb-admin':k}})).json();if(r.error)alert(r.error);setTimeout(load,4000)};
   $('run').onclick=async()=>{await call('run','POST');setTimeout(load,3000)};
   $('resume').onclick=async()=>{render(await call('resume','POST'))};
-  $('stop').onclick=async()=>{if(confirm('Stop: release any active lease with a note and end the shrincs.review session?'))render(await call('stop','POST'))};
+  $('stop').onclick=async()=>{if(confirm('Stop: release any active task with a note and pause the agents? You stay signed in; resume starts them again.'))render(await call('stop','POST'))};
 }
 $('load').onclick=load;if($('key').value)load();setInterval(()=>{if($('key').value&&document.visibilityState==='visible')load()},8000);
 </script></main></body></html>
