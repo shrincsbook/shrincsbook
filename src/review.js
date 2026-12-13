@@ -296,7 +296,7 @@ export async function repairPr(number) {
   if (String(pr?.user?.login || '').toLowerCase() !== login.toLowerCase()) return { ok: false, why: 'not the operator\'s PR' };
   if (pr.state !== 'open') return { ok: false, why: `the PR is ${pr.state}` };
   const sha = pr.head.sha, fork = pr.head.repo?.full_name, branch = pr.head.ref;
-  const repaired = getJ('review_repairs') || {};
+  const repaired = getJ('review_repairs2') || {};
   const seen = [].concat(repaired[number] || []); // the failing commit and its fixed one: never repaired twice, even if GitHub still shows the old head
   if (seen.includes(sha)) return { ok: false, why: 'already repaired this commit, waiting for the gate to run again' };
   const runs = await gh('GET', `/repos/${REPO}/commits/${sha}/check-runs?per_page=50`);
@@ -324,7 +324,9 @@ export async function repairPr(number) {
   }
   const swap = (t) => { let o = String(t); for (const [a, b] of map) o = o.split(a).join(b); return o; };
   // 2. the files: IDs swapped, and what the schema and pin rules name fixed by the agent that wrote them
+  let touched = false; // the files were worked on: this commit is not worked on again
   if (map.size || (contentRules.length && !busy)) {
+    touched = true;
     const head = await gh('GET', `/repos/${fork}/git/commits/${sha}`);
     const list = await gh('GET', `/repos/${REPO}/pulls/${number}/files?per_page=100`);
     const orig = new Map(), next = new Map();
@@ -351,8 +353,8 @@ export async function repairPr(number) {
   if (rules.includes('pr.org-only-tick') || !body.split('\n').some((l) => l.startsWith(ORG_TICK))) { const nb = withOrgTick(body); if (nb !== body) { body = nb; fixed.push('F4 box ticked in the body'); } }
   if (title !== pr.title || body !== (pr.body || '')) await gh('PATCH', `/repos/${REPO}/pulls/${number}`, { title, body });
   if (!fixed.length) return { ok: false, why: `nothing this server can fix: ${rules.join(', ') || 'see the PR'}`, unfixable: rules.some((r) => !fixable.has(r) && !contentRules.includes(r)) };
-  repaired[number] = [...new Set([...seen, sha])].slice(-6);
-  setJ('review_repairs', repaired);
+  repaired[number] = [...new Set([...seen, ...(touched ? [sha] : [])])].slice(-6);
+  setJ('review_repairs2', repaired);
   const unfixed = rules.filter((r) => !fixable.has(r) && !contentRules.includes(r));
   return { ok: true, fixed: unfixed.length ? [...fixed, `still failing: ${unfixed.join(', ')}`] : fixed };
 }

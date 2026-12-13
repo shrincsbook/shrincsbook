@@ -202,7 +202,7 @@ test('the gate rules: the F4 box line and record IDs in paths', () => {
 test('a PR the gate failed for an unreserved ID and a missing F4 box is repaired: ID reserved, file renamed, one commit, body fixed', async () => {
   const { db } = await import('../src/db.js');
   db.prepare("INSERT OR REPLACE INTO review_work (lease, task, kind, agent, started_at, pr_url, outcome) VALUES ('LSE-007739', 'TASK-020031', 'lead-research', 'cipherwright', ?, 'https://github.com/shrincsnet/shrincs.review/pull/6318', 'submitted')").run(Date.now());
-  db.prepare("DELETE FROM state WHERE key = 'review_repairs'").run();
+  db.prepare("DELETE FROM state WHERE key = 'review_repairs2'").run();
   const mock = globalThis.fetch, calls = [];
   const ok = (body, status = 200) => ({ ok: status < 300, status, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(body) });
   const FILE = '---\nid: GRV-999999\nkind: null-result\n---\nnothing found';
@@ -237,7 +237,7 @@ test('a PR the gate failed for an unreserved ID and a missing F4 box is repaired
 test('a PR the gate failed on a schema rule is fixed by the agent that wrote it, with its own model, in its own files only', async () => {
   const { db } = await import('../src/db.js');
   db.prepare("INSERT OR REPLACE INTO review_work (lease, task, kind, agent, started_at, pr_url, outcome, model) VALUES ('LSE-016910', 'TASK-011533', 'lead-research', 'blockwonk', ?, 'https://github.com/shrincsnet/shrincs.review/pull/12243', 'submitted', 'deepseek-v4-pro')").run(Date.now());
-  db.prepare("DELETE FROM state WHERE key = 'review_repairs'").run();
+  db.prepare("DELETE FROM state WHERE key = 'review_repairs2'").run();
   cfg.deepseekKey = 'ds-test-key';
   const mock = globalThis.fetch, seen = [];
   const LONG = 'x'.repeat(400), T = review.ORG_TICK;
