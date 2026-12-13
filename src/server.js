@@ -16,6 +16,7 @@ import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
 import * as pad from './launchpad.js';
 import * as chaos from './chaos.js';
+import * as review from './review.js';
 import { stressInfo, latestVectors, runById as stressRun } from './stress.js';
 import { drama } from './drama.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
@@ -221,6 +222,20 @@ const server = http.createServer(async (req, res) => {
     if (im) { const r = publicInscription(store.getInscription(+im[1])); return r ? json(res, 200, r) : json(res, 404, { error: 'not found' }); }
     if (url.pathname === '/api/agents') return json(res, 200, { agents: store.allAgents().map(publicAgent) });
     if (url.pathname === '/api/drama') return json(res, 200, drama());
+    if (url.pathname.startsWith('/api/review/')) {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
+      const op = url.pathname.slice('/api/review/'.length);
+      try {
+        if (op === 'status' && req.method === 'GET') return json(res, 200, review.reviewStatus());
+        if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
+        if (op === 'signin') return json(res, 200, { ...(await review.startSignin()), status: review.reviewStatus() });
+        if (op === 'stop') return json(res, 200, await review.stopReview());
+        if (op === 'resume') return json(res, 200, review.resumeReview());
+        if (op === 'run') { store.setState('review_last_next', 0); review.reviewTick().catch(() => {}); return json(res, 202, { status: 'started' }); }
+      } catch (e) { return json(res, 400, { error: String(e.message).slice(0, 300) }); }
+      return json(res, 404, { error: 'no such action' });
+    }
     if (url.pathname === '/api/stress') return json(res, 200, stressInfo());
     if (url.pathname === '/api/stress/vectors') return json(res, 200, latestVectors());
     const sr = /^\/api\/stress\/(\d{1,9})$/.exec(url.pathname);

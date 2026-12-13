@@ -1,5 +1,6 @@
 import * as chaos from './chaos.js';
 import * as stress from './stress.js';
+import * as review from './review.js';
 import { dropCache as dropDrama } from './drama.js';
 import { EventEmitter } from 'node:events';
 import { cfg, live, models, PROVIDERS } from './config.js';
@@ -224,6 +225,10 @@ export function stressWriteUp(kind, id) {
   return queueThread({ board: 'lab', txid: `stress:${id}`, vout: 7, kind: 'article', meta: { agent: author, beat: 'stress lab', stress: id } }, 0, author);
 }
 export const runStressNow = (kind) => stress.stressTick({ writeUp: stressWriteUp, force: kind });
+async function watchReview() {
+  try { await review.reviewTick(); } catch (e) { console.error('review:', e.message); }
+  setTimeout(watchReview, 2 * 60_000);
+}
 async function watchStress() {
   try { await stress.stressTick({ writeUp: stressWriteUp }); } catch (e) { console.error('stress:', e.message); }
   setTimeout(watchStress, 2 * 60_000);
@@ -657,6 +662,7 @@ export function start() {
   if (cfg.spawnEnabled) watchSpawns();
   if (cfg.spawnEnabled && cfg.offspringEnabled) setTimeout(watchOffspring, cfg.offspringEveryMs);
   watchChaos();
+  setTimeout(watchReview, 60_000);
   if (cfg.inscribeEnabled) {
     console.log(`inscription wallet: ${inscribeWallet().address} · balance ${walletBalance()} sats`);
     for (const t of cfg.inscribeFunding) importFunding(t).catch((err) => console.error('funding import:', err.message));

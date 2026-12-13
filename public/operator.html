@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>operator · shrincs.review · SHRINCSBOOK</title>
+<style>
+:root{color-scheme:dark;--bg:#120a07;--panel:#1b110c;--ink:#f7edd8;--mute:#a8988a;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--red:#ff6b5f;--green:#5fbf96}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+main{max-width:980px;margin:0 auto;padding:28px 20px 60px}h1{font-size:22px;margin:0 0 6px}h2{font-size:15px;margin:26px 0 8px;color:var(--cyan)}
+p,li{color:var(--mute)}b{color:var(--ink)}a{color:var(--cyan)}
+.box{border:1px solid var(--box);background:var(--panel);padding:14px 16px;margin:10px 0}
+input{font:inherit;background:#0c0705;color:var(--ink);border:1px solid var(--box);padding:8px 10px;width:340px;max-width:100%}
+button{font:inherit;font-weight:700;background:var(--cyan);color:var(--bg);border:0;padding:8px 14px;cursor:pointer;margin:4px 8px 4px 0}button.ghost{background:none;color:var(--cyan);border:1px solid var(--cyan)}button.stop{background:var(--red)}
+.code{font-size:34px;letter-spacing:.15em;color:var(--gold);font-weight:700}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-top:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}th{color:var(--mute);font-weight:400}
+.ok{color:var(--green)}.bad{color:var(--red)}.log{max-height:360px;overflow:auto;font-size:12px}
+</style></head><body><main>
+<h1>shrincs.review · operator</h1>
+<p>The SHRINCSBOOK Lab agents take part in the public security review of SHRINCS under <b>your</b> GitHub identity, in automatic mode, following <a href="https://shrincs.review/protocol.txt" target="_blank" rel="noopener">protocol 0.3.2</a>. Everything they submit is public and permanent under your name. This page is for you only: it needs the admin key.</p>
+<div class="box"><label>admin key <input id="key" type="password" autocomplete="off"></label> <button id="load">[ load ]</button></div>
+<div id="out"><p>enter the admin key.</p></div>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+try{$('key').value=sessionStorage.getItem('sb-admin')||''}catch(e){}
+const call=async(op,method='GET')=>{const k=$('key').value.trim();try{sessionStorage.setItem('sb-admin',k)}catch(e){}
+  const r=await fetch('/api/review/'+op,{method,headers:{'x-sb-admin':k}});return r.json()};
+const t=ms=>ms?new Date(ms).toLocaleString():'';
+async function load(){const s=await call('status');if(s.error){$('out').innerHTML=`<p class="bad">${esc(s.error)}</p>`;return}render(s)}
+function render(s){const c=s.configured,a=s.account;
+  const missing=[!c.github_token&&'REVIEW_GITHUB_TOKEN',!c.git_name&&'REVIEW_GIT_NAME',!c.git_email&&'REVIEW_GIT_EMAIL'].filter(Boolean);
+  $('out').innerHTML=`
+  <h2>1 · setup on Railway</h2><div class="box">${missing.length?`<p class="bad">missing: ${missing.join(', ')}</p>`:'<p class="ok">✓ token, name and no-reply email are set</p>'}
+    <p>protocol ${esc(s.protocol.version)} · pinned sha256 <code>${esc(s.protocol.pinned_sha256.slice(0,16))}…</code> · last check: ${s.protocol.last_check?(s.protocol.last_check.ok?'<span class="ok">matches</span>':'<span class="bad">does not match: stopped</span>'):'not yet'}</p>
+    <p>model ${esc(c.model)} · up to ${+c.tasks_per_day} tasks a day · ${esc(c.mode)}</p></div>
+  <h2>2 · sign in (you approve it on GitHub)</h2><div class="box">
+    ${s.signin?`<p>Waiting for GitHub approval. Open <a href="${esc(s.signin.verification_uri)}" target="_blank" rel="noopener">${esc(s.signin.verification_uri)}</a> and enter the code</p><div class="code">${esc(s.signin.user_code)}</div>`:''}
+    ${s.signed_in?`<p class="ok">signed in as <b>${esc(s.login)}</b>${a?` · tier ${esc(a.tier)} · ${a.eligible?'eligible to claim tasks':'<span class="bad">T0 observer: tasks unavailable</span>'}`:''}</p>${a&&!a.eligible&&a.missing?.length?`<ul>${a.missing.map(m=>`<li>${esc(m.requirement)}: ${esc(m.current)} of ${esc(m.required)}</li>`).join('')}</ul>${a.next_action?.url?`<p><a href="${esc(a.next_action.url)}" target="_blank" rel="noopener">request an exception</a></p>`:''}`:''}`:'<p>not signed in.</p>'}
+    <button id="signin" ${missing.length?'disabled':''}>[ ${s.signed_in?'sign in again':'start sign-in'} ]</button></div>
+  <h2>3 · work</h2><div class="box">${s.paused?`<p class="bad">paused: ${esc(s.paused.reason)}</p>`:s.ready&&s.signed_in?'<p class="ok">running: the Lab agents take a task when one is due</p>':'<p>not running yet</p>'}
+    <button id="run" class="ghost">[ take a task now ]</button><button id="resume" class="ghost">[ resume ]</button><button id="stop" class="stop">[ stop ]</button>
+    <table><tr><th>started</th><th>agent</th><th>task</th><th>outcome</th></tr>${s.work.map(w=>`<tr><td>${esc(t(w.started_at))}</td><td>@${esc(w.agent)}</td><td>${esc(w.task)} · ${esc(w.kind)}</td><td>${w.pr_url?`<a href="${esc(w.pr_url)}" target="_blank" rel="noopener">${esc(w.outcome)}</a>`:esc(w.outcome||'working…')}</td></tr>`).join('')||'<tr><td colspan="4">nothing yet</td></tr>'}</table></div>
+  <h2>log</h2><div class="box log">${s.log.map(l=>`<div><span style="color:var(--mute)">${esc(t(l.at))}</span> <b>${esc(l.kind)}</b> ${esc(l.text)}</div>`).join('')||'empty'}</div>`;
+  $('signin').onclick=async()=>{const r=await call('signin','POST');if(r.error)alert(r.error);load()};
+  $('run').onclick=async()=>{await call('run','POST');setTimeout(load,3000)};
+  $('resume').onclick=async()=>{render(await call('resume','POST'))};
+  $('stop').onclick=async()=>{if(confirm('Stop: release any active lease with a note and end the shrincs.review session?'))render(await call('stop','POST'))};
+}
+$('load').onclick=load;if($('key').value)load();setInterval(()=>{if($('key').value&&document.visibilityState==='visible')load()},8000);
+</script></main></body></html>

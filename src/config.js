@@ -92,6 +92,19 @@ export const cfg = {
   chaosChance: num('CHAOS_CHANCE', 0.04), // per new block (about 6 a day at 10-minute blocks, before the gap)
   chaosGapMs: num('CHAOS_GAP_MINUTES', 120) * 60_000, // quiet time after an event ends
   chaosScale: num('CHAOS_LENGTH_SCALE', 1), // multiplies every event's length
+  // shrincs.review: the Lab agents take part in the public SHRINCS security review under the operator's GitHub identity (protocol 0.3.2).
+  // Nothing happens until the operator sets their own fine-grained GitHub token, name and no-reply email, and approves the sign-in.
+  reviewEnabled: env.REVIEW !== 'off',
+  reviewApi: (env.REVIEW_API || 'https://shrincs.review/api/v1').replace(/\/+$/, ''),
+  reviewGithubToken: env.REVIEW_GITHUB_TOKEN || '',
+  reviewGitName: env.REVIEW_GIT_NAME || '',
+  reviewGitEmail: env.REVIEW_GIT_EMAIL || '',
+  reviewModel: env.REVIEW_MODEL || env.MODEL_SMART || 'claude-sonnet-5-5',
+  reviewEffort: env.REVIEW_EFFORT || 'high',
+  reviewMaxTurns: num('REVIEW_MAX_TURNS', 40),
+  reviewTasksPerDay: num('REVIEW_TASKS_PER_DAY', 3),
+  reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
+  reviewProtocolSha256: env.REVIEW_PROTOCOL_SHA256 || '775abb89c2678d617c3bc2a7f6db65fd8a491bca174cbe086e9d20e81e1a73f0',
   // the stress lab: agents test SHRINCS on SHRINCSnet (broken spends, cross-checks, big signatures, wallet memory) and write it up
   stressEnabled: env.STRESS !== 'off',
   stressEveryMs: num('STRESS_EVERY_HOURS', 3) * 3_600_000, // one round at a time, the four kinds in turn
