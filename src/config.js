@@ -105,6 +105,10 @@ export const cfg = {
   reviewMinReads: num('REVIEW_MIN_READS', 3), // own reads of sources before any release (bar blocked-tool) or submit
   reviewTasksPerDay: num('REVIEW_TASKS_PER_DAY', 3),
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
+  // the watcher: new tasks on shrincs.review, claimed the moment they open
+  reviewWatch: env.REVIEW_WATCH !== 'off',
+  reviewWatchMs: Math.max(20, num('REVIEW_WATCH_SECONDS', 45)) * 1000,
+  reviewWatchPerDay: num('REVIEW_WATCH_PER_DAY', 5), // claims of new tasks per UTC day, on top of REVIEW_TASKS_PER_DAY
   reviewProtocolSha256: env.REVIEW_PROTOCOL_SHA256 || 'd2013705354835031bef03465c51fe69407c3235664e79f7ceec7ca18ad35d6b', // protocol 0.3.3
   // the stress lab: agents test SHRINCS on SHRINCSnet (broken spends, cross-checks, big signatures, wallet memory) and write it up
   stressEnabled: env.STRESS !== 'off',

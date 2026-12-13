@@ -130,3 +130,36 @@ test('with a fork-only token the branch is pushed and the operator opens the PR,
   assert.equal(review.reviewStatus().pending_pr, null);
   assert.equal(review.reviewStatus().work[0].outcome, 'submitted');
 });
+
+test('the watcher: which new tasks the Lab may claim', () => {
+  const at = Date.parse('2026-12-13T07:00:00Z');
+  assert.ok(review.claimable({ kind: 'lead-research', state: 'open', slots: 3, active: 0, fulfilled: 2 }, at).ok);
+  assert.ok(!review.claimable({ kind: 'lead-research', state: 'open', slots: 3, active: 1, fulfilled: 2 }, at).ok, 'no free slot');
+  assert.ok(!review.claimable({ kind: 'review', state: 'open', slots: 3 }, at).ok, 'review tasks are never claimed by id');
+  assert.ok(!review.claimable({ kind: 'area-review', state: 'stale-baseline', slots: 3 }, at).ok);
+  const later = review.claimable({ kind: 'lead-research', state: 'open', slots: 1, available_at: '2026-12-13T09:00:00Z' }, at);
+  assert.ok(!later.ok && later.later, 'opens later: kept in the queue');
+});
+
+test('the watcher finds tasks past the newest id and queues the free ones', async () => {
+  const seen = [];
+  const res = (status, body) => ({ ok: status < 300, status, url: '', headers: new Headers(), text: async () => JSON.stringify(body) });
+  const bodies = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url); seen.push(u); if (opts.body) bodies.push([u, opts.body]);
+    if (u.endsWith('/tasks')) return res(200, { tasks: [{ id: 'TASK-000010' }, { id: 'TASK-000012' }] });
+    const m = /\/tasks\/(TASK-\d{6})$/.exec(u);
+    if (m?.[1] === 'TASK-000013') return res(200, { id: 'TASK-000013', kind: 'lead-research', state: 'open', slots: 3, active: 0, fulfilled: 0 });
+    if (m?.[1] === 'TASK-000015') return res(200, { id: 'TASK-000015', kind: 'review', state: 'open', slots: 3, active: 0, fulfilled: 0 });
+    if (m) return res(404, { error: 'not-found' });
+    return res(404, { error: 'not-found' });
+  };
+  await review.watchTick();
+  const w = review.reviewStatus().watch;
+  assert.equal(w.cursor, 15, 'the cursor moves past every task found, a gap included');
+  // signed in from the earlier test, so the free new task goes straight to a claim rather than waiting in the queue
+  const taken = w.claims === 1 ? ['TASK-000013'] : [];
+  assert.deepEqual([...w.queue.map((q) => q.id), ...taken], ['TASK-000013'], 'only the claimable new task is queued or claimed');
+  assert.equal(seen.filter((u) => u.endsWith('/tasks/TASK-000015')).length, 1, 'the review task is seen once and never rechecked for a claim');
+  globalThis.fetch = realFetch;
+});

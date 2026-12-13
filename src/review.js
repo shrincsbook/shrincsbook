@@ -396,6 +396,71 @@ async function keepPendingAlive() {
 }
 
 // ---------- one work cycle (Part 5) ----------
+// ---------- the watcher: new tasks, seen within a minute and claimed while their slots are free ----------
+// Task ids are handed out in order, so it asks the live API (GET /tasks/<id>, public) for the next few ids
+// instead of downloading the whole list (several MB) or the board page (a snapshot rebuilt every 15 minutes).
+const WATCH_AHEAD = 5;
+const taskNum = (id) => Number(/^TASK-(\d{6})$/.exec(String(id || ''))?.[1] || 0);
+const taskId = (n) => `TASK-${String(n).padStart(6, '0')}`;
+/** Can the Lab claim this task now? Review tasks are never claimable by id (5.3). */
+export function claimable(t, at = now()) {
+  if (!t || t.kind === 'review' || t.synthetic) return { ok: false, why: 'not claimable by id' };
+  if ((t.state || t.status) !== 'open') return { ok: false, why: `state ${t.state || t.status}` };
+  const slots = Number(t.slots ?? 1), taken = Number(t.active ?? 0) + Number(t.fulfilled ?? 0);
+  if (taken >= slots) return { ok: false, why: 'no free slot' };
+  if (t.available_at && Date.parse(t.available_at) > at) return { ok: false, why: 'not open yet', later: true };
+  return { ok: true };
+}
+async function fetchTask(id) {
+  try { const r = await api('GET', `/tasks/${id}`, null, { auth: false }); return r?.task || r; }
+  catch (e) { if (e.status === 404 || e.name2 === 'not-found') return null; throw e; }
+}
+async function resyncCursor(w) {
+  const r = await api('GET', '/tasks', null, { auth: false });
+  const max = Math.max(0, ...(r?.tasks || []).map((t) => taskNum(t.id)));
+  if (max) { w.cursor = Math.max(w.cursor || 0, max); }
+  w.synced_at = now();
+}
+let watching = false;
+export async function watchTick() {
+  if (watching || !cfg.reviewWatch || !ready()) return;
+  watching = true;
+  const w = getJ('review_watch') || { cursor: 0, queue: [], day: '', claims: 0 };
+  try {
+    if (!w.cursor || now() - (w.synced_at || 0) > 6 * 3_600_000) { await resyncCursor(w); if (!w.started) { w.started = now(); log('watch', `watching for new tasks after ${taskId(w.cursor)}`); } }
+    // look ahead; every task found moves the cursor on, and a burst of new tasks is followed in one tick
+    for (let round = 0; round < 10; round++) {
+      let found = 0;
+      for (let n = w.cursor + 1; n <= w.cursor + WATCH_AHEAD; n++) {
+        const t = await fetchTask(taskId(n));
+        if (!t) continue;
+        found = Math.max(found, n);
+        const c = claimable(t);
+        if (c.ok || c.later) { if (!w.queue.some((q) => q.id === taskId(n))) { w.queue.push({ id: taskId(n), kind: t.kind, seen_at: now() }); log('watch', `new task ${taskId(n)} (${t.kind}): ${c.ok ? 'free slot, queued to claim' : 'opens later, queued'}`); } }
+      }
+      if (!found) break;
+      w.cursor = found;
+    }
+    w.polled_at = now();
+    // claim the oldest queued task that is still free, when no agent is busy and the day's watch budget allows
+    const day = today();
+    if (w.day !== day) { w.day = day; w.claims = 0; }
+    w.queue = w.queue.filter((q) => now() - q.seen_at < 24 * 3_600_000).slice(-10);
+    const idle = !busy && !getJ('review_paused') && getJ('review_session') && !getJ('review_pending_pr');
+    if (idle && w.queue.length && w.claims < cfg.reviewWatchPerDay) {
+      const q = w.queue.shift();
+      const worked = db.prepare('SELECT 1 FROM review_work WHERE task = ?').get(q.id);
+      const t = worked ? null : await fetchTask(q.id);
+      const c = claimable(t);
+      if (worked) log('watch', `${q.id}: already worked by the Lab, skipped`);
+      else if (c.later) w.queue.push(q);
+      else if (!c.ok) log('watch', `${q.id}: ${c.why}, skipped`);
+      else { w.claims++; setJ('review_watch', w); reviewTick({ task: q.id }).catch(() => {}); }
+    }
+  } catch (e) { log('error', `watch: ${e.message}`); }
+  finally { setJ('review_watch', { ...(getJ('review_watch') || {}), ...w }); watching = false; }
+}
+export const watchQueued = () => (getJ('review_watch')?.queue || []).length;
 let busy = false;
 const today = () => new Date().toISOString().slice(0, 10);
 export const ready = () => Boolean(cfg.reviewEnabled && cfg.reviewGithubToken && cfg.reviewGitName && cfg.reviewGitEmail && live());
@@ -410,6 +475,7 @@ export async function reviewTick({ task = null } = {}) {
   const me = getJ('review_me');
   if (!me?.eligible) { if (!me || now() - (me.at || 0) > 24 * 3_600_000) await refreshMe().catch(() => {}); return null; }
   const done = db.prepare('SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ?').get(Date.parse(today())).n;
+  if (!task && cfg.reviewWatch && watchQueued()) return null; // a newly opened task waits in the watcher's queue: it goes first
   if (!task && done >= cfg.reviewTasksPerDay) return null; // a task the operator names by id is outside the daily count
   if (!task && now() - (+store.getState('review_last_next') || 0) < cfg.reviewEveryMs) return null;
   busy = true;
@@ -487,6 +553,7 @@ export function reviewStatus() {
     signin: si ? { user_code: si.user_code, verification_uri: si.verification_uri, started_at: si.started_at } : null,
     signed_in: Boolean(s), login: s?.login || me?.login || null, account: me ? { tier: me.tier, eligible: me.eligible, missing: me.missing, recheck_after: me.recheck_after, next_action: me.next_action } : null,
     settings_check: getJ('review_selfcheck'),
+    watch: cfg.reviewWatch ? { ...(getJ('review_watch') || {}), every_s: cfg.reviewWatchMs / 1000, per_day: cfg.reviewWatchPerDay } : null,
     work: db.prepare('SELECT lease, task, kind, agent, started_at, finished_at, outcome, pr_url FROM review_work ORDER BY started_at DESC LIMIT 20').all(),
     log: db.prepare('SELECT at, kind, text FROM review_log ORDER BY id DESC LIMIT 40').all(),
   };

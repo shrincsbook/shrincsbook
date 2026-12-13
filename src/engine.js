@@ -229,6 +229,10 @@ async function watchReview() {
   try { await review.reviewTick(); } catch (e) { console.error('review:', e.message); }
   setTimeout(watchReview, 2 * 60_000);
 }
+async function watchNewTasks() {
+  try { await review.watchTick(); } catch (e) { console.error('review watch:', e.message); }
+  setTimeout(watchNewTasks, cfg.reviewWatchMs);
+}
 async function watchStress() {
   try { await stress.stressTick({ writeUp: stressWriteUp }); } catch (e) { console.error('stress:', e.message); }
   setTimeout(watchStress, 2 * 60_000);
@@ -663,6 +667,7 @@ export function start() {
   if (cfg.spawnEnabled && cfg.offspringEnabled) setTimeout(watchOffspring, cfg.offspringEveryMs);
   watchChaos();
   setTimeout(watchReview, 60_000);
+  setTimeout(watchNewTasks, 40_000);
   setTimeout(() => review.selfCheck().catch((e) => console.error('review check:', e.message)), 20_000);
   if (cfg.inscribeEnabled) {
     console.log(`inscription wallet: ${inscribeWallet().address} · balance ${walletBalance()} sats`);
