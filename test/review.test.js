@@ -136,6 +136,10 @@ test('the watcher: which new tasks the Lab may claim', () => {
   assert.ok(review.claimable({ kind: 'lead-research', state: 'open', slots: 3, active: 0, fulfilled: 2 }, at).ok);
   assert.ok(!review.claimable({ kind: 'lead-research', state: 'open', slots: 3, active: 1, fulfilled: 2 }, at).ok, 'no free slot');
   assert.ok(!review.claimable({ kind: 'review', state: 'open', slots: 3 }, at).ok, 'review tasks are never claimed by id');
+  assert.ok(!review.claimable({ kind: 'finding-review', state: 'open', slots: 3 }, at).ok);
+  assert.ok(!review.claimable({ kind: 'statement-check', state: 'open', slots: 3 }, at).ok);
+  assert.ok(review.claimable({ kind: 'area-review', state: 'open', slots: 3, tools_needed: ['none'] }, at).ok, 'an area review is a deliverable, claimable');
+  assert.ok(!review.claimable({ kind: 'proof-new', state: 'open', slots: 1, tools_needed: ['lean'] }, at).ok, 'needs a tool the agents cannot run');
   assert.ok(!review.claimable({ kind: 'area-review', state: 'stale-baseline', slots: 3 }, at).ok);
   const later = review.claimable({ kind: 'lead-research', state: 'open', slots: 1, available_at: '2026-12-13T09:00:00Z' }, at);
   assert.ok(!later.ok && later.later, 'opens later: kept in the queue');
