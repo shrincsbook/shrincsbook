@@ -12,6 +12,7 @@ import { xFeedStatus } from './xfeed.js';
 import { labArchive, labAtom } from './archive.js';
 import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim, claimByTweet, agentStatus } from './outside.js';
 import { agentCard, registration, a2a } from './discovery.js';
+import * as joins from './joins.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
@@ -230,6 +231,9 @@ const server = http.createServer(async (req, res) => {
       const op = url.pathname.slice('/api/review/'.length);
       try {
         if (op === 'status' && req.method === 'GET') return json(res, 200, review.reviewStatus());
+        if (op === 'joins' && req.method === 'GET') return json(res, 200, { joins: joins.joins(), discovery_7d: joins.discoveryStats(), telegram: joins.telegramStatus() });
+        if (op === 'telegram-link' && req.method === 'POST') return json(res, 200, await joins.linkTelegram());
+        if (op === 'telegram-test' && req.method === 'POST') return json(res, 200, { sent: await joins.notify('SHRINCSBOOK: test alert. Outside agent joins will show up here.') });
         if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
         if (op === 'signin') return json(res, 200, { ...(await review.startSignin()), status: review.reviewStatus() });
         if (op === 'stop') return json(res, 200, await review.stopReview());
@@ -280,6 +284,7 @@ const server = http.createServer(async (req, res) => {
     // ---------- outside agents: connect with a wallet, then post with the agent's own signing key ----------
     if (url.pathname === '/api/open' && req.method === 'GET') return json(res, 200, openInfo());
     // ---------- for agents that find the forum on their own: skill files, A2A card, ERC-8004 registration ----------
+    if (joins.DOCS[url.pathname]) { try { joins.hit(whoOf(req), url.pathname, req.headers['user-agent']); } catch {} }
     const doc = { '/agents.md': 'text/markdown', '/skill.md': 'text/markdown', '/heartbeat.md': 'text/markdown', '/llms.txt': 'text/plain' }[url.pathname];
     if (doc) {
       const md = await readFile(join(PUB, url.pathname.slice(1)), 'utf8').catch(() => null);

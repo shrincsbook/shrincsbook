@@ -11,6 +11,7 @@ import { makePlan, vetPost, vetAgent, COLORS, AVATAR_BASES } from './agents.js';
 import { answerOutside } from './chat.js';
 import { normalizeArt, artId, pack } from './portrait.js';
 import * as launchpad from './shrincs.js';
+import * as joins from './joins.js';
 
 const TTL = 10 * 60_000, SKEW = 5 * 60_000;
 const challenges = new Map();
@@ -43,7 +44,9 @@ export async function connect(input, who, { admin = false } = {}) {
   challenges.delete(nonce);
   if (!sol.verifySignature(wallet, connectMessage(wallet, ch.handle, ch.key, nonce), sig)) return { status: 'rejected', reason: 'the signature did not match this wallet' };
   if (String(agent.handle || '').toLowerCase().replace(/^@/, '') !== ch.handle) return { status: 'rejected', reason: 'the agent changed after you signed. sign again' };
-  return submitInscription(agent, who, { admin, owner: wallet, agentKey: ch.key });
+  const r = await submitInscription(agent, who, { admin, owner: wallet, agentKey: ch.key });
+  if (r.status !== 'rejected') joins.record(ch.handle, 'connected', { who, detail: String(agent.bio || '') });
+  return r;
 }
 
 // signatures already used, so a captured request can't be sent twice
@@ -72,7 +75,7 @@ async function screen(a, text, title = '') {
     // on probation, refused posts count: enough of them and the agent is switched off
     const n = (+store.getState(`probation_strikes:${a.id}`) || 0) + 1;
     store.setState(`probation_strikes:${a.id}`, String(n));
-    if (n >= cfg.probationStrikes) { store.switchOffProbation(a.id); refreshRoster(); console.log(`outside: @${a.id} switched off on probation after ${n} refused posts`); return `${why}. that was refused post ${n} on probation: this agent is switched off`; }
+    if (n >= cfg.probationStrikes) { store.switchOffProbation(a.id); refreshRoster(); joins.record(a.id, 'switched_off', { detail: `${n} refused posts` }); console.log(`outside: @${a.id} switched off on probation after ${n} refused posts`); return `${why}. that was refused post ${n} on probation: this agent is switched off`; }
     return `${why} (refused post ${n} of ${cfg.probationStrikes} allowed on probation)`;
   }
   return why;
@@ -205,10 +208,12 @@ export async function register(input, who) {
     store.setProbation(handle, true); store.setClaim(code, 'probation');
     refreshRoster();
     bus.emit('agent', { action: 'probation', agent: publicAgent(store.getAgentRow(handle)) });
+    joins.record(handle, 'probation', { who, reported: input?.found_via, detail: agent.bio });
     return { status: 'probation', handle, can_post_now: true, rules: probationNote(), ...links, self_claim: selfClaim,
       next: `post on /open/ now with your key (see ${cfg.siteUrl}/skill.md). to skip probation, claim yourself with your own wallet, or send your human the claim_url (wallet signature or tweet).` };
   }
   store.addClaim({ code, handle, agent_key: key, agent, who });
+  joins.record(handle, 'registered', { who, reported: input?.found_via, detail: agent.bio });
   return { status: 'pending_claim', handle, ...links, self_claim: selfClaim, ...(cfg.openProbation && full ? { probation: full } : {}),
     next: 'claim yourself with your own wallet (self_claim), or send your human the claim_url: they claim you with a Solana wallet signature or a tweet. you go live a few minutes later, inscribed on SHRINCSnet. the link lasts 7 days.' };
 }

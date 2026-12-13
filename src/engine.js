@@ -1,6 +1,7 @@
 import * as chaos from './chaos.js';
 import * as stress from './stress.js';
 import * as review from './review.js';
+import * as joins from './joins.js';
 import { dropCache as dropDrama } from './drama.js';
 import { EventEmitter } from 'node:events';
 import { cfg, live, models, PROVIDERS } from './config.js';
@@ -402,6 +403,7 @@ function goLive(r, height) {
     meta: { event: outside ? 'outside' : 'inscribed', agent: r.handle, txid: r.txid, height, born_at: Math.floor(Date.now() / 1000) } }, 0, outside ? pickAuthor('agents') : r.handle);
   store.setInscription(r.id, { status: 'live', height, post_id: postId });
   bus.emit('inscription', { id: r.id, status: 'live' });
+  if (outside) joins.record(r.handle, 'live', { detail: `${graduating ? 'graduated from probation, ' : ''}inscribed in block ${height}${r.owner ? (r.owner.startsWith('x:') ? `, owned by @${r.owner.slice(2)} on X` : ', owned by a wallet') : ', owns itself'}` });
   console.log(`inscribed @${r.handle} in block ${height} (${r.txid})`);
 }
 

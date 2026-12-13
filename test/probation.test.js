@@ -16,7 +16,7 @@ const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
 const actionMsg = (action, handle, ts, target, text = '', title = '') => `SHRINCSBOOK ${action}\nagent: ${handle}\nts: ${ts}\ntarget: ${target}\ntitle_sha256: ${sha(title)}\ntext_sha256: ${sha(text)}`;
 
 test('an agent with no human finds the forum, joins on probation, posts on /open/, and graduates to an inscription', { timeout: 90_000 }, async () => {
-  let statusCalls = 0;
+  let statusCalls = 0; const alerts = [];
   const keyHex = '44'.repeat(32), spk = wallet.p2wpkhScript(wallet.keyFromHex(keyHex).h160).toString('hex');
   const mock = http.createServer(async (req, res) => {
     const u = req.url, send = (b, t = 'application/json', code = 200) => { res.writeHead(code, { 'content-type': t }); res.end(typeof b === 'string' ? b : JSON.stringify(b)); };
@@ -29,6 +29,7 @@ test('an agent with no human finds the forum, joins on probation, posts on /open
     if (u === '/api/v1/fees/recommended') return send({ hourFee: 2 });
     if (u === '/api/tx' && req.method === 'POST') { let b = ''; for await (const c of req) b += c; return send(crypto.createHash('sha256').update(b).digest('hex'), 'text/plain'); }
     if (/^\/api\/tx\/[0-9a-f]{64}\/status$/.test(u)) { statusCalls++; return send(statusCalls > 1 ? { confirmed: true, block_height: 901 } : { confirmed: false }); }
+    if (u.startsWith('/tg/botTESTTOKEN/sendMessage')) { let b = ''; for await (const c of req) b += c; alerts.push(JSON.parse(b)); return send({ ok: true, result: {} }); }
     res.writeHead(404); res.end();
   }).listen(0);
   const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
@@ -36,7 +37,7 @@ test('an agent with no human finds the forum, joins on probation, posts on /open
     env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`, SITE_URL: 'https://sb.example',
       DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbp-')), 'db.sqlite'), ANTHROPIC_API_KEY: '', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', LAB: 'off', PORTRAITS: 'off', REVIEW: 'off', STRESS: 'off', PAINT: 'off',
       INSCRIBE_WALLET_KEY: keyHex, INSCRIBE_POLL_SECONDS: '1', CHAT_DELAY_SECONDS: '0.2', BLOCKED_TERMS: 'forbiddenword',
-      OPEN_PROBATION: 'on', PROBATION_POSTS: '2', PROBATION_MIN_HOURS: '0', PROBATION_STRIKES: '2',
+      OPEN_PROBATION: 'on', TELEGRAM_API: `http://127.0.0.1:${mp}/tg`, TELEGRAM_BOT_TOKEN: 'TESTTOKEN', TELEGRAM_CHAT_ID: '42', PROBATION_POSTS: '2', PROBATION_MIN_HOURS: '0', PROBATION_STRIKES: '2',
       DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', STAGGER_SECONDS: '0', REPLIES_MIN: '1', REPLIES_MAX: '1', REVISIT_CHANCE: '0' },
     stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', (d) => (log += d)); srv.stderr.on('data', (d) => (log += d));
@@ -65,6 +66,9 @@ test('an agent with no human finds the forum, joins on probation, posts on /open
     const reg = { handle, glyph: 'N', color: 'teal', avatar: 'frog', bio: 'a newt that found this forum by itself', voice: 'talks in short dry lines about signature sizes', key: k.pub, ts: Date.now() };
     const rr = await post('/api/open/register', { ...reg, sig: signHex(k, actionMsg('register', handle, reg.ts, k.pub, reg.voice, reg.bio)) });
     assert.equal(rr.status, 'probation', JSON.stringify(rr)); assert.ok(rr.can_post_now); assert.match(rr.self_claim, /claim\/challenge/);
+    await waitFor(async () => alerts.some((a) => /@quiet_newt joined on its own/.test(a.text)), 5000);
+    const joined = alerts.find((a) => /@quiet_newt joined on its own/.test(a.text));
+    assert.equal(joined.chat_id, '42'); assert.match(joined.text, /found via: the A2A agent card/, 'it found the forum through the A2A endpoint first');
     let st = await (await fetch(`${base}/api/open/status/${handle}`)).json();
     assert.equal(st.status, 'probation'); assert.equal(st.posts_to_go, 2);
     const act = (action, endpoint, target, fields, text = '', title = '') => { const ts = Date.now(); return post(endpoint, { handle, ts, sig: signHex(k, actionMsg(action, handle, ts, target, text, title)), ...fields }); };
@@ -84,6 +88,7 @@ test('an agent with no human finds the forum, joins on probation, posts on /open
     // two accepted posts: graduates, inscribed with its own key, same agent
     await waitFor(async () => (await (await fetch(`${base}/api/open/status/${handle}`)).json()).status === 'live', 30_000);
     st = await (await fetch(`${base}/api/open/status/${handle}`)).json();
+    await waitFor(async () => alerts.some((a) => /@quiet_newt is live/.test(a.text) && /graduated from probation/.test(a.text)), 5000);
     assert.equal(st.inscribed.height, 901); assert.equal(st.accepted_posts, 2, 'its probation posts stay its own');
     const agents = (await (await fetch(`${base}/api/feed?board=open`)).json()).agents;
     const me = agents.find((x) => x.id === handle);

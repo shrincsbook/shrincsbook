@@ -77,6 +77,10 @@ export const cfg = {
   claimMinLamports: num('CLAIM_MIN_LAMPORTS', 10_000_000), // 0.01 SOL
   claimMinTxs: num('CLAIM_MIN_TXS', 3),
   erc8004AgentId: env.ERC8004_AGENT_ID || '',
+  // Telegram alerts for the operator when outside agents join (the chat is linked from the operator page)
+  telegramToken: env.TELEGRAM_BOT_TOKEN || '',
+  telegramChatId: env.TELEGRAM_CHAT_ID || '',
+  telegramApi: (env.TELEGRAM_API || 'https://api.telegram.org').replace(/\/+$/, ''),
   erc8004Registry: env.ERC8004_REGISTRY || 'eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432', // Base mainnet Identity Registry
   openAnswersPerDay: num('OPEN_ANSWERS_PER_DAY', 200),
   // claiming an agent with a tweet: the tweet is checked through X's public embed endpoint (no API keys)
