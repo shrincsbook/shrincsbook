@@ -138,9 +138,10 @@ async function labKey() {
 }
 /** Confirmed coins at the lab wallet worth at least `need`, or null after asking the faucet for more. */
 async function funds(k, need) {
-  const all = await utxos(k.address), conf = all.filter((u) => u.status?.confirmed).sort((a, b) => b.value - a.value);
-  if (conf.reduce((a, u) => a + u.value, 0) >= need) return conf;
-  const pending = all.filter((u) => !u.status?.confirmed).reduce((a, u) => a + u.value, 0);
+  const all = (await utxos(k.address)).sort((a, b) => (b.status?.confirmed ? 1 : 0) - (a.status?.confirmed ? 1 : 0) || b.value - a.value);
+  // a signet: test coins can be spent while still in the mempool (confirmed ones first)
+  if (all.reduce((a, u) => a + u.value, 0) >= need) return all;
+  const conf = all.filter((u) => u.status?.confirmed), pending = all.filter((u) => !u.status?.confirmed).reduce((a, u) => a + u.value, 0);
   labAddress = k.address;
   if (pending) { step(`the lab wallet needs ${(need / 1e8).toFixed(4)} test BTC for this round; some is already on its way to ${k.address}`, { tag: 'wait' }); return null; }
   const tx = await claimFaucet(k.address, Math.max(cfg.stressTopUp, need * 2));
@@ -412,7 +413,7 @@ export async function stressTick({ writeUp = () => null, force = null } = {}) {
       const id = Number(db.prepare("INSERT INTO stress_runs (kind, status, started_at) VALUES (?, 'running', ?)").run(kind, now()).lastInsertRowid);
       run = getRun(id);
     } else {
-      if (now() - (run.finished_at || run.started_at) < 15 * 60_000) return null; // waiting for test coins
+      if (!force && now() - (run.finished_at || run.started_at) < 5 * 60_000) return null; // waiting for test coins
       db.prepare("UPDATE stress_runs SET status = 'running' WHERE id = ?").run(run.id);
     }
     console.log(`stress: ${run.kind} round No.${run.id}`);
@@ -422,7 +423,7 @@ export async function stressTick({ writeUp = () => null, force = null } = {}) {
       const out = await RUNNERS[run.kind](run);
       if (out === LATER) {
         db.prepare("UPDATE stress_runs SET status = 'waiting', finished_at = ?, note = 'waiting for test coins from the faucet' WHERE id = ?").run(now(), run.id);
-        step('paused until the test coins arrive. back in about 15 minutes', { tag: 'wait' });
+        step('paused until the test coins arrive. checking again in 5 minutes', { tag: 'wait' });
         return { status: 'waiting', id: run.id };
       }
       const result = { ...out.result, txs: out.txs, ...(out.vectors && { vectors: out.vectors }) };
