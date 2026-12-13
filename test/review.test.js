@@ -131,6 +131,34 @@ test('with a fork-only token the branch is pushed and the operator opens the PR,
   assert.equal(review.reviewStatus().work[0].outcome, 'submitted');
 });
 
+test('once the Opus tasks of the day are done, the DeepSeek agent works its own: DeepSeek address and key, declared as DeepSeek', async () => {
+  const { db } = await import('../src/db.js');
+  globalThis.__byHand = false;
+  cfg.deepseekKey = 'ds-test-key';
+  db.prepare("DELETE FROM state WHERE key IN ('review_last_next', 'review_pending_pr', 'review_watch')").run();
+  db.prepare('DELETE FROM review_work').run();
+  for (let i = 0; i < cfg.reviewTasksPerDay; i++) db.prepare("INSERT INTO review_work (lease, task, kind, agent, started_at, model) VALUES (?, 'TASK-000001', 'object-review', 'keysmith', ?, ?)").run(`LSE-90000${i}`, Date.now(), cfg.reviewModel);
+  const mock = globalThis.fetch, seen = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith(cfg.anthropicBase)) throw new Error('Opus was called after its tasks were done');
+    if (u.startsWith(`${cfg.deepseekBase}/anthropic/v1/messages`)) { seen.push({ key: opts.headers['x-api-key'], model: JSON.parse(opts.body).model }); return mock(`${cfg.anthropicBase}/v1/messages`, opts); }
+    if (u.endsWith('/leases/next')) seen.push({ lease_model: JSON.parse(opts.body).agent.model });
+    return mock(url, opts);
+  };
+  try {
+    const pr = await review.reviewTick();
+    assert.equal(pr, 'https://github.com/shrincsnet/shrincs.review/pull/42');
+    assert.equal(seen[0].lease_model, 'deepseek-v4-pro', 'the lease declares the DeepSeek model');
+    assert.ok(seen.slice(1).length && seen.slice(1).every((x) => x.key === 'ds-test-key' && x.model === 'deepseek-v4-pro'));
+    assert.match(globalThis.__commit.message, /\nAgent: shrincsbook-lab\/deepseek-v4-pro\n/);
+    assert.equal(review.reviewStatus().work.find((w) => w.lease === 'LSE-000123').model, 'deepseek-v4-pro');
+    db.prepare("DELETE FROM state WHERE key = 'review_last_next'").run();
+    cfg.reviewDeepseekPerDay = 1;
+    assert.equal(await review.reviewTick(), null, 'its own daily tasks are done too');
+  } finally { globalThis.fetch = mock; cfg.deepseekKey = ''; cfg.reviewDeepseekPerDay = 4; }
+});
+
 test('the watcher: which new tasks the Lab may claim', () => {
   const at = Date.parse('2026-12-13T07:00:00Z');
   assert.ok(review.claimable({ kind: 'lead-research', state: 'open', slots: 3, active: 0, fulfilled: 2 }, at).ok);

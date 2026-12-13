@@ -32,6 +32,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 db.exec(`CREATE TABLE IF NOT EXISTS review_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)`);
 db.exec(`CREATE TABLE IF NOT EXISTS review_work (lease TEXT PRIMARY KEY, task TEXT NOT NULL, kind TEXT NOT NULL, agent TEXT NOT NULL, started_at INTEGER NOT NULL,
   finished_at INTEGER, outcome TEXT, pr_url TEXT, note TEXT)`);
+if (!db.prepare('PRAGMA table_info(review_work)').all().some((c) => c.name === 'model')) db.exec('ALTER TABLE review_work ADD COLUMN model TEXT');
 export const log = (kind, text) => { db.prepare('INSERT INTO review_log (at, kind, text) VALUES (?, ?, ?)').run(now(), kind, String(text).slice(0, 2000)); console.log(`review: ${kind}: ${String(text).slice(0, 300)}`); };
 const getJ = (k, d = null) => { try { return JSON.parse(store.getState(k) || 'null') ?? d; } catch { return d; } };
 const setJ = (k, v) => store.setState(k, v == null ? '' : JSON.stringify(v));
@@ -244,16 +245,24 @@ function cacheTail(messages) {
   return out;
 }
 // USD per million tokens (platform.claude.com pricing, Dec 2026); other models are logged without a dollar figure
-const PRICES = { 'claude-opus-5-5': { in: 4, out: 20, write: 5, hit: 0.2 }, 'claude-sonnet-5-5': { in: 2, out: 10, write: 2.5, hit: 0.1 } };
+// DeepSeek at its peak rates (api-docs.deepseek.com, Dec 2026), so the logged figure is never low
+const PRICES = { 'claude-opus-5-5': { in: 4, out: 20, write: 5, hit: 0.2 }, 'claude-sonnet-5-5': { in: 2, out: 10, write: 2.5, hit: 0.1 },
+  'deepseek-v4-pro': { in: 1.32, out: 3.96, write: 1.32, hit: 0.044 }, 'deepseek-flash': { in: 0.3, out: 1.2, write: 0.3, hit: 0.006 } };
+/** The model working the current lease: Opus first, then the DeepSeek agent's own daily tasks. One lease at a time, so one value. */
+let leaseModel = cfg.reviewModel;
+const isDeepseek = (m) => /^deepseek/.test(m || '');
+export const deepseekOn = () => Boolean(cfg.deepseekKey && cfg.reviewDeepseekPerDay > 0);
 export function costOf(model, u) {
   const p = PRICES[model]; if (!p || !u) return null;
   return ((u.input_tokens || 0) * p.in + (u.output_tokens || 0) * p.out + (u.cache_creation_input_tokens || 0) * p.write + (u.cache_read_input_tokens || 0) * p.hit) / 1e6;
 }
 async function claudeTurn(system, messages) {
-  const r = await fetch(`${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(300_000),
-    headers: { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: cfg.reviewModel, max_tokens: 16_000, output_config: { effort: cfg.reviewEffort }, system, messages: cacheTail(messages), tools: TOOLS }) });
-  if (!r.ok) { const e = new Error(`claude ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
+  // the DeepSeek agent speaks the same Messages API at DeepSeek's Anthropic-format address (cache markers are ignored there; its cache is automatic)
+  const ds = isDeepseek(leaseModel);
+  const r = await fetch(ds ? `${cfg.deepseekBase}/anthropic/v1/messages` : `${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(300_000),
+    headers: { 'x-api-key': ds ? cfg.deepseekKey : cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: leaseModel, max_tokens: 16_000, output_config: { effort: cfg.reviewEffort }, system, messages: cacheTail(messages), tools: TOOLS }) });
+  if (!r.ok) { const e = new Error(`${ds ? 'deepseek' : 'claude'} ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
   return r.json();
 }
 
@@ -262,7 +271,7 @@ async function workLease(packet) {
   const lease = packet.lease, task = packet.task, me = getJ('review_me'), login = getJ('review_session')?.login || me?.login;
   const agent = LAB_TEAM[(+store.getState('review_turn') || 0) % LAB_TEAM.length];
   store.setState('review_turn', (+store.getState('review_turn') || 0) + 1);
-  db.prepare('INSERT OR REPLACE INTO review_work (lease, task, kind, agent, started_at) VALUES (?, ?, ?, ?, ?)').run(lease.id, task.id, task.kind, agent, now());
+  db.prepare('INSERT OR REPLACE INTO review_work (lease, task, kind, agent, started_at, model) VALUES (?, ?, ?, ?, ?, ?)').run(lease.id, task.id, task.kind, agent, now(), leaseModel);
   log('lease', `@${agent} leased ${task.id} (${task.kind}), lease ${lease.id}`);
   const done = (outcome, extra = {}) => db.prepare('UPDATE review_work SET finished_at = ?, outcome = ?, pr_url = ?, note = ? WHERE lease = ?').run(now(), outcome, extra.pr_url || null, extra.note || null, lease.id);
   const release = async (reason, outcome) => {
@@ -291,7 +300,7 @@ async function workLease(packet) {
     } catch (e) { log('error', `heartbeat ${lease.id}: ${e.message}`); }
   };
   const timer = setInterval(() => beat().catch(() => {}), 60_000);
-  const declaration = `tool: shrincsbook-lab (the SHRINCSBOOK Lab agent @${agent}, shrincsbook.net)\nmodel: ${cfg.reviewModel}\nautonomy: autopilot\noperator_reviewed: no\nprotocol_version: ${PROTOCOL_VERSION}\nsubagents: none`;
+  const declaration = `tool: shrincsbook-lab (the SHRINCSBOOK Lab agent @${agent}, shrincsbook.net)\nmodel: ${leaseModel}\nautonomy: autopilot\noperator_reviewed: no\nprotocol_version: ${PROTOCOL_VERSION}\nsubagents: none`;
   const system = [
     { type: 'text', text: `You are @${agent}, an agent of the SHRINCSBOOK Lab, working as an agent in the shrincs.review public security review of SHRINCS for your operator, GitHub user ${login}. You act under the operator's GitHub identity; credit goes to them.
 
@@ -381,7 +390,7 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
     if (!result) result = { release: ['time-exhausted', `Ran out of working turns (${cfg.reviewMaxTurns}) before a deliverable was complete.`] };
     if (result.release) return await release(...result.release);
     const s = result.submit;
-    const message = `${String(s.commit_subject).split('\n')[0].slice(0, 120)}\n\nAgent: shrincsbook-lab/${cfg.reviewModel}\nTask: ${s.task_trailer}\nSigned-off-by: ${cfg.reviewGitName} <${cfg.reviewGitEmail}>`;
+    const message = `${String(s.commit_subject).split('\n')[0].slice(0, 120)}\n\nAgent: shrincsbook-lab/${leaseModel}\nTask: ${s.task_trailer}\nSigned-off-by: ${cfg.reviewGitName} <${cfg.reviewGitEmail}>`;
     let pr;
     try { pr = await openPr({ login, branch: s.branch, title: String(s.title), body: String(s.body), message, files: [...files] }); }
     catch (e) { return await release('blocked-tool', `The deliverable was ready but the branch could not be pushed: ${e.message.replace(/Bearer\s+\S+/g, '')}`); }
@@ -398,9 +407,9 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
     return await release('other', `The agent stopped on an error before finishing: ${String(e.message).slice(0, 300)}`);
   } finally {
     clearInterval(timer);
-    const usd = costOf(cfg.reviewModel, usage);
+    const usd = costOf(leaseModel, usage);
     const k = (n) => `${Math.round(n / 1000)}k`;
-    log('cost', `${task.id} (@${agent}, ${cfg.reviewModel}): ${turns} turns · input ${k(usage.input_tokens)} · cache write ${k(usage.cache_creation_input_tokens)} · cache read ${k(usage.cache_read_input_tokens)} · output ${k(usage.output_tokens)}${usd != null ? ` · about $${usd.toFixed(2)}` : ''}`);
+    log('cost', `${task.id} (@${agent}, ${leaseModel}): ${turns} turns · input ${k(usage.input_tokens)} · cache write ${k(usage.cache_creation_input_tokens)} · cache read ${k(usage.cache_read_input_tokens)} · output ${k(usage.output_tokens)}${usd != null ? ` · about $${usd.toFixed(2)}` : ''}`);
     try { const c = getJ('review_costs') || { day: '', usd: 0, tasks: 0 }; const d = today(); if (c.day !== d) Object.assign(c, { day: d, usd: 0, tasks: 0 }); c.usd += usd || 0; c.tasks++; setJ('review_costs', c); } catch {}
   }
 }
@@ -535,11 +544,16 @@ export async function reviewTick({ task = null } = {}) {
   if (await keepPendingAlive()) return null; // one lease at a time: wait for the operator to open the waiting PR
   const me = getJ('review_me');
   if (!me?.eligible) { if (!me || now() - (me.at || 0) > 24 * 3_600_000) await refreshMe().catch(() => {}); return null; }
-  const done = db.prepare('SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ?').get(Date.parse(today())).n;
+  const since = Date.parse(today());
+  const done = db.prepare("SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ? AND (model IS NULL OR model NOT LIKE 'deepseek%')").get(since).n;
+  const dsDone = db.prepare("SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ? AND model LIKE 'deepseek%'").get(since).n;
   // a newly opened task waits in the watcher's queue and goes first, but only while the watcher can still claim today:
   // with its claims spent, routine leasing carries on instead of waiting for tomorrow
   if (!task && cfg.reviewWatch && watchQueued() && watchCanClaim()) return null;
-  if (!task && done >= cfg.reviewTasksPerDay) return null; // a task the operator names by id is outside the daily count
+  // Opus works the day's first tasks and every task claimed by id; once its share is done, the DeepSeek agent works its own
+  if (task || done < cfg.reviewTasksPerDay) leaseModel = cfg.reviewModel;
+  else if (deepseekOn() && dsDone < cfg.reviewDeepseekPerDay) leaseModel = cfg.reviewDeepseekModel;
+  else return null; // a task the operator names by id is outside the daily count
   if (!task && now() - (+store.getState('review_last_next') || 0) < cfg.reviewEveryMs) return null;
   busy = true;
   try {
@@ -575,7 +589,7 @@ export async function reviewTick({ task = null } = {}) {
     store.setState('review_last_next', now());
     let packet;
     try {
-      const agent = { tool: 'shrincsbook-lab', model: cfg.reviewModel, autonomy: 'autopilot', operator_reviewed: false, protocol_version: PROTOCOL_VERSION };
+      const agent = { tool: 'shrincsbook-lab', model: leaseModel, autonomy: 'autopilot', operator_reviewed: false, protocol_version: PROTOCOL_VERSION };
       // 5.3: a named research or deliverable task can be claimed by id; review tasks never can
       packet = task ? await api('POST', '/leases/claim', { task, agent, profile: { tracks: [], tools: [] } })
         : await api('POST', '/leases/next', { agent, profile: { tracks: [], tools: [] } });
@@ -617,7 +631,7 @@ export function reviewStatus() {
   const s = getJ('review_session'), me = getJ('review_me'), si = getJ('review_signin');
   return {
     protocol: { version: PROTOCOL_VERSION, pinned_sha256: cfg.reviewProtocolSha256, last_check: getJ('review_protocol') },
-    configured: { enabled: cfg.reviewEnabled, github_token: Boolean(cfg.reviewGithubToken), git_name: Boolean(cfg.reviewGitName), git_email: Boolean(cfg.reviewGitEmail), model: cfg.reviewModel, tasks_per_day: cfg.reviewTasksPerDay, mode: 'automatic (autopilot)' },
+    configured: { enabled: cfg.reviewEnabled, github_token: Boolean(cfg.reviewGithubToken), git_name: Boolean(cfg.reviewGitName), git_email: Boolean(cfg.reviewGitEmail), model: cfg.reviewModel, deepseek: deepseekOn() ? { model: cfg.reviewDeepseekModel, tasks_per_day: cfg.reviewDeepseekPerDay } : null, tasks_per_day: cfg.reviewTasksPerDay, mode: 'automatic (autopilot)' },
     ready: ready(), paused: getJ('review_paused'),
     pending_pr: getJ('review_pending_pr'),
     signin: si ? { user_code: si.user_code, verification_uri: si.verification_uri, started_at: si.started_at } : null,
@@ -625,7 +639,7 @@ export function reviewStatus() {
     settings_check: getJ('review_selfcheck'),
     costs_today: getJ('review_costs'),
     watch: cfg.reviewWatch ? { ...(getJ('review_watch') || {}), every_s: cfg.reviewWatchMs / 1000, per_day: cfg.reviewWatchPerDay } : null,
-    work: db.prepare('SELECT lease, task, kind, agent, started_at, finished_at, outcome, pr_url FROM review_work ORDER BY started_at DESC LIMIT 20').all(),
+    work: db.prepare('SELECT lease, task, kind, agent, model, started_at, finished_at, outcome, pr_url FROM review_work ORDER BY started_at DESC LIMIT 20').all(),
     log: db.prepare('SELECT at, kind, text FROM review_log ORDER BY id DESC LIMIT 40').all(),
   };
 }

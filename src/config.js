@@ -125,6 +125,9 @@ export const cfg = {
   reviewMaxTurns: num('REVIEW_MAX_TURNS', 90),
   reviewMinReads: num('REVIEW_MIN_READS', 6), // own reads of sources before any release (bar blocked-tool) or submit
   reviewTasksPerDay: num('REVIEW_TASKS_PER_DAY', 3),
+  // a second review agent on DeepSeek (its Anthropic-format API), with its own daily tasks after the Opus ones; 0 turns it off
+  reviewDeepseekModel: env.REVIEW_DEEPSEEK_MODEL || 'deepseek-v4-pro',
+  reviewDeepseekPerDay: num('REVIEW_DEEPSEEK_TASKS_PER_DAY', 4),
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
   // the watcher: new tasks on shrincs.review, claimed the moment they open
   reviewWatch: env.REVIEW_WATCH !== 'off',
