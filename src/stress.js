@@ -6,6 +6,7 @@
 // Every round is small, pays a low fee rate (below the launchpad's paint), and is written up as a Lab article with its transactions.
 import crypto from 'node:crypto';
 import { Worker } from 'node:worker_threads';
+import { EventEmitter } from 'node:events';
 import { cfg } from './config.js';
 import { db } from './db.js';
 import * as store from './db.js';
@@ -15,6 +16,19 @@ import { p2mrForKey, p2mrAddress, p2mrSighash, serializeTx, opReturn, leafHash, 
 db.exec(`CREATE TABLE IF NOT EXISTS stress_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, status TEXT NOT NULL,
   started_at INTEGER NOT NULL, finished_at INTEGER, result TEXT, findings INTEGER NOT NULL DEFAULT 0, post_id INTEGER, note TEXT)`);
 export const KINDS = ['breakit', 'cross', 'bigsig', 'memory'];
+db.exec(`CREATE TABLE IF NOT EXISTS stress_steps (id INTEGER PRIMARY KEY AUTOINCREMENT, run INTEGER NOT NULL, at INTEGER NOT NULL, agent TEXT NOT NULL,
+  text TEXT NOT NULL, ok INTEGER, txid TEXT, tag TEXT)`);
+db.exec('CREATE INDEX IF NOT EXISTS stress_steps_run ON stress_steps (run, id)');
+/** Live steps of a round, for the Lab's "testing now" window: 'step' { run, kind, agent, at, text, ok, txid, tag }. */
+export const stressBus = new EventEmitter();
+let current = null; // { id, kind, agent }
+function step(text, { ok = null, txid = null, tag = null } = {}) {
+  if (!current) return;
+  const e = { run: current.id, kind: current.kind, agent: current.agent, at: Date.now(), text: String(text).slice(0, 400), ok: ok == null ? null : ok ? 1 : 0, txid, tag };
+  const id = Number(db.prepare('INSERT INTO stress_steps (run, at, agent, text, ok, txid, tag) VALUES (?, ?, ?, ?, ?, ?, ?)').run(e.run, e.at, e.agent, e.text, e.ok, txid, tag).lastInsertRowid);
+  if (id % 500 === 0) db.prepare('DELETE FROM stress_steps WHERE id <= ?').run(id - 5000);
+  stressBus.emit('step', { id, ...e });
+}
 export const AUTHOR = { breakit: 'cipherwright', cross: 'cipherwright', bigsig: 'blockwonk', memory: 'keysmith' };
 const TITLE = { breakit: 'break-it test', cross: 'cross-check', bigsig: 'big-signature test', memory: 'wallet memory test' };
 const now = () => Date.now();
@@ -126,6 +140,7 @@ async function funds(k, need) {
   const all = await utxos(k.address), conf = all.filter((u) => u.status?.confirmed).sort((a, b) => b.value - a.value);
   if (conf.reduce((a, u) => a + u.value, 0) >= need) return conf;
   const pending = all.filter((u) => !u.status?.confirmed).reduce((a, u) => a + u.value, 0);
+  step(`the lab wallet needs ${(need / 1e8).toFixed(4)} test BTC for this round; ${pending ? 'some is already on its way' : 'asking the SHRINCSnet faucet'}`, { tag: 'wait' });
   if (pending + conf.reduce((a, u) => a + u.value, 0) < need) await claimFaucet(k.address, Math.max(cfg.stressTopUp, need * 2));
   return null;
 }
@@ -146,6 +161,8 @@ async function labSpend(k, coins, outs, note) {
   const s = serializeTx(tx, wit);
   return { tx, s, fee };
 }
+/** The node's own words for a refusal, short: the message inside the RPC error. */
+const why = (r) => { const m = /"message":"([^"]+)"/.exec(r || ''); return (m ? m[1] : String(r || '')).replace(/\s*\(.*$/, '').slice(0, 70); };
 const flip = (b, i) => { const c = Buffer.from(b); c[Math.min(i, c.length - 1)] ^= 1; return c; };
 const keyScript = (pub) => Buffer.concat([pushData(Buffer.concat([Buffer.from([KEY_TYPE_SHRINCS]), pub])), Buffer.from([0xac])]);
 
@@ -158,7 +175,9 @@ async function breakIt(run) {
   const tx = { version: 2, locktime: 0, ins: [{ txid: coin.txid, vout: coin.vout, sequence: SEQ }], outs: [] };
   const fee = Math.ceil(vsizeOf({ ...tx, outs: [{ value: 0, script: L.p2mr.spk }, { value: 0, script: opReturn(Buffer.from('SHRINCSBOOK:STRESS:breakit')) }] }, L, [sigLen(L.structure, 0)]) * cfg.stressFeeRate) + 50;
   tx.outs = [{ value: coin.value - fee, script: L.p2mr.spk }, { value: 0, script: opReturn(Buffer.from('SHRINCSBOOK:STRESS:breakit')) }];
+  step(`one real coin (${coin.value.toLocaleString('en-US')} sats) to break 18 ways. signing the honest spend first, with one-time leaf ${+store.getState(`stress_ctr:${L.label}`) || 0}`);
   const good = await signInput(L, tx, prev, 0);
+  step('signing the bad ones: another key, another message, key_version 0, the wrong leaf, and a 5,777-byte stateless signature');
   const other = await stressKey(`other/${run.id}`, [SHAPE_UNBALANCED, 1]);
   const otherSig = await signInput(other, tx, prev, 0, { ctr: 0, leafH: L.p2mr.leafHash });
   const tx2 = { ...tx, outs: [{ ...tx.outs[0], value: tx.outs[0].value - 1 }, tx.outs[1]] };
@@ -197,11 +216,12 @@ async function breakIt(run) {
     const t = { name, what, expect, result: r.ok ? 'accepted' : 'rejected', reason: r.ok ? null : r.reason, txid: r.ok ? r.txid : null };
     t.surprise = expect === 'reject' && r.ok;
     tests.push(t);
+    step(`${name}: ${what} → ${t.result}${t.reason ? ` (${why(t.reason)})` : ''}${t.surprise ? '  ⚠ that should not happen' : ''}`, { ok: !t.surprise, txid: t.txid, tag: name });
     await sleep(250);
     if (r.ok) { spent = t; break; }
   }
   let control = null;
-  if (!spent) { const r = await broadcast(W(S, scr, ctl)); control = { name: 'valid_spend', what: 'the same spend, untouched', expect: 'accept', result: r.ok ? 'accepted' : 'rejected', reason: r.ok ? null : r.reason, txid: r.ok ? r.txid : null, surprise: !r.ok }; tests.push(control); }
+  if (!spent) { const r = await broadcast(W(S, scr, ctl)); control = { name: 'valid_spend', what: 'the same spend, untouched', expect: 'accept', result: r.ok ? 'accepted' : 'rejected', reason: r.ok ? null : r.reason, txid: r.ok ? r.txid : null, surprise: !r.ok }; tests.push(control); step(`valid_spend: the honest spend → ${control.result}`, { ok: !control.surprise, txid: control.txid, tag: 'valid_spend' }); }
   const findings = tests.filter((t) => t.surprise).map((t) => `${t.name}: expected the network to ${t.expect} it, it was ${t.result}${t.reason ? ` (${t.reason})` : ''}`);
   return { done: true, result: { tests, refused: tests.filter((t) => t.result === 'rejected').length, total: tests.length, coin: `${coin.txid}:${coin.vout}`, fee_rate: cfg.stressFeeRate, findings },
     txs: tests.filter((t) => t.txid).map((t) => ({ label: t.name, txid: t.txid })) };
@@ -216,6 +236,7 @@ async function crossCheck(run) {
   for (let h = tipH - 1; h > tipH - 1 - cfg.stressCrossBlocks && out.checked < cfg.stressCrossMax; h--) {
     const hash = (await api(`/block-height/${h}`)).trim(), info = JSON.parse(await api(`/block/${hash}`));
     out.blocks.push(h);
+    step(`reading block ${h}: ${info.tx_count} transactions, looking for SHRINCS spends`, { tag: 'block' });
     let oursHere = 0;
     for (let p = 0; p < Math.min(Math.ceil(info.tx_count / 25), 8) && out.checked < cfg.stressCrossMax; p++) {
       const txs = JSON.parse(await api(`/block/${hash}/txs/${p * 25}`));
@@ -239,11 +260,14 @@ async function crossCheck(run) {
           const ok = await work({ op: 'verify', message: m.toString('hex'), sig: sig.subarray(0, -1).toString('hex'), pubkey: script.subarray(2, 50).toString('hex') });
           out.checked++; ours ? out.ours++ : out.theirs++; sig[0] === FXMSS_HEIGHT ? out.stateless++ : out.stateful++;
           if (ours) oursHere++;
-          if (ok) out.verified++; else out.failed.push({ txid: t.txid, input: i, height: h, stateless: sig[0] === FXMSS_HEIGHT, ours });
+          if (ok) out.verified++; else { out.failed.push({ txid: t.txid, input: i, height: h, stateless: sig[0] === FXMSS_HEIGHT, ours }); step(`${t.txid.slice(0, 12)}… input ${i}: the network took it, our verifier says no  ⚠`, { ok: false, txid: t.txid, tag: 'mismatch' }); }
+          if (!ours && ok && out.theirs <= 12) step(`${t.txid.slice(0, 12)}… input ${i} (another team, ${sig[0] === FXMSS_HEIGHT ? 'stateless' : 'stateful'}, ${sig.length - 1} bytes): verifies`, { ok: true, txid: t.txid, tag: 'verified' });
         }
       }
     }
   }
+  step(`${out.checked} SHRINCS signatures re-checked (${out.theirs} from other teams): ${out.verified} verify, ${out.failed.length} disagree`, { ok: !out.failed.length, tag: 'summary' });
+  step('writing fresh test vectors: balanced and unbalanced trees, and one stateless signature', { tag: 'vectors' });
   // fresh test vectors from this implementation, every one checked by our own verifier in the worker
   const vectors = [];
   const vk = [[SHAPE_BALANCED, 4, [0, 5, 15]], [SHAPE_UNBALANCED, 2, [0, 1, 2]], [SHAPE_BALANCED, 2, [null]]];
@@ -274,7 +298,9 @@ async function bigSig(run) {
   if (!coins) return LATER;
   const fan = await labSpend(L, coins, Array.from({ length: n }, () => ({ value: per, script: L.p2mr.spk })), 'bigsig');
   const f = await broadcast(fan.s.hex);
+  step(`fan-out: one coin split into ${n} pieces → ${f.ok ? 'accepted' : `refused (${why(f.reason)})`}`, { ok: f.ok, txid: f.ok ? fan.s.txid : null, tag: 'fanout' });
   if (!f.ok) throw new Error(`the fan-out was refused: ${f.reason}`);
+  step(`each spend will carry a ${SL_SIG.toLocaleString('en-US')}-byte stateless signature: about ${sz.stateless_vb} vB, vs ${sz.stateful_vb} vB stateful and ${sz.schnorr_p2tr_vb} vB for today's Schnorr`, { tag: 'sizes' });
   const kids = [];
   for (let j = 0; j < n; j++) {
     const tx = { version: 2, locktime: 0, ins: [{ txid: fan.s.txid, vout: j, sequence: SEQ }], outs: [{ value: per - Math.ceil(sz.stateless_vb * cfg.stressFeeRate) - 50, script: L.p2mr.spk }] };
@@ -282,6 +308,7 @@ async function bigSig(run) {
     const s = serializeTx(tx, [[sig, L.p2mr.script, L.p2mr.control]]);
     const r = await broadcast(s.hex);
     kids.push({ txid: s.txid, vsize: s.vsize, weight: s.weight, ok: r.ok, reason: r.ok ? null : r.reason });
+    step(`stateless spend ${j + 1}/${n}: ${s.vsize.toLocaleString('en-US')} vB → ${r.ok ? 'sent' : `refused (${why(r.reason)})`}`, { ok: r.ok, txid: r.ok ? s.txid : null, tag: 'stateless' });
     await sleep(200);
   }
   const sent = kids.filter((k) => k.ok);
@@ -313,6 +340,7 @@ async function memory(run) {
   const M = await stressKey(`memory/${run.id}`, [SHAPE_BALANCED, 3]);
   const fund = await labSpend(L, coins, Array.from({ length: 4 }, () => ({ value: 25_000, script: M.p2mr.spk })), 'memory');
   const f = await broadcast(fund.s.hex);
+  step(`a fresh test wallet with 8 one-time leaves gets 4 coins → ${f.ok ? 'funded' : `refused (${why(f.reason)})`}`, { ok: f.ok, txid: f.ok ? fund.s.txid : null, tag: 'fund' });
   if (!f.ok) throw new Error(`funding the test wallet was refused: ${f.reason}`);
   const steps = [];
   const spend = async (vout, ctr, label, what) => {
@@ -322,6 +350,7 @@ async function memory(run) {
     const s = serializeTx(tx, [[sig, M.p2mr.script, M.p2mr.control]]);
     const r = await broadcast(s.hex);
     steps.push({ step: label, what, leaf: ctr, sig_bytes: sig.length - 1, result: r.ok ? 'accepted' : 'rejected', reason: r.ok ? null : r.reason, txid: s.txid });
+    step(`${what} → ${r.ok ? 'accepted' : `refused (${why(r.reason)})`}${label === 'naive_reuse' && r.ok ? '. nothing on chain stops a reused one-time key' : ''}`, { ok: label === 'naive_reuse' ? null : r.ok, txid: r.ok ? s.txid : null, tag: label });
     await sleep(400);
     return r.ok;
   };
@@ -330,6 +359,7 @@ async function memory(run) {
   await spend(0, counter, 'first_spend', 'the wallet signs normally with one-time leaf 0, then saves counter = 1'); counter = 1;
   counter = backup.counter;
   steps.push({ step: 'restore', what: 'the device is wiped and restored from the old backup: the counter is back to 0', result: 'n/a' });
+  step('💥 the test wallet is wiped and restored from an old backup: its counter says leaf 0 is still free', { tag: 'restore' });
   await spend(1, counter, 'naive_reuse', 'a naive wallet trusts its counter and signs a different transaction with leaf 0 again');
   // a careful wallet first reads the chain: which leaves of this key have already signed something?
   let used = [];
@@ -339,8 +369,10 @@ async function memory(run) {
   } catch {}
   used = [...new Set(used)].sort((a, b) => a - b);
   const safeCtr = Math.max(counter, used.length ? Math.max(...used) + 1 : 0);
+  step(`the careful wallet reads its own address history first: leaves ${used.length ? used.join(', ') : 'none'} already used`, { ok: used.includes(0), tag: 'chain_check' });
   steps.push({ step: 'chain_check', what: `the careful wallet reads its address history first and finds leaves ${used.length ? used.join(', ') : 'none'} already used`, result: used.includes(0) ? 'detected the reuse' : 'did not see it yet' });
   await spend(2, safeCtr, 'careful_spend', `so it skips to the next unused leaf, ${safeCtr}`);
+  step('restored again, this time offline: it cannot see the chain', { tag: 'offline' });
   steps.push({ step: 'offline', what: 'the wallet is restored again, this time with no way to read the chain', result: 'n/a' });
   await spend(3, null, 'stateless_fallback', 'unable to prove which leaves are free, it signs with the stateless path instead: bigger, but safe without any memory');
   const reuse = steps.find((s) => s.step === 'naive_reuse');
@@ -364,6 +396,7 @@ export async function stressTick({ writeUp = () => null, force = null } = {}) {
     db.prepare("UPDATE stress_runs SET status = 'failed', note = 'interrupted by a restart', finished_at = ? WHERE status = 'running' AND started_at < ?").run(now(), bootAt);
     for (const run of db.prepare("SELECT * FROM stress_runs WHERE status = 'settling'").all()) {
       const r = await settleBig(run);
+      if (r) { current = { id: run.id, kind: run.kind, agent: AUTHOR[run.kind] }; step(`${r.mined} stateless spends mined across ${r.blocks.length} block${r.blocks.length === 1 ? '' : 's'}${r.blocks.map((b) => ` · #${b.height}: ${b.share ?? '?'}% of the block`).join('')}`, { ok: true, tag: 'mined' }); }
       if (r) finish(run.id, r, writeUp);
     }
     const last = +store.getState('stress_last') || 0;
@@ -380,22 +413,26 @@ export async function stressTick({ writeUp = () => null, force = null } = {}) {
       db.prepare("UPDATE stress_runs SET status = 'running' WHERE id = ?").run(run.id);
     }
     console.log(`stress: ${run.kind} round No.${run.id}`);
+    current = { id: run.id, kind: run.kind, agent: AUTHOR[run.kind] };
+    step(`@${AUTHOR[run.kind]} starts ${TITLE[run.kind]} No.${run.id}`, { tag: 'start' });
     try {
       const out = await RUNNERS[run.kind](run);
       if (out === LATER) {
         db.prepare("UPDATE stress_runs SET status = 'waiting', finished_at = ?, note = 'waiting for test coins from the faucet' WHERE id = ?").run(now(), run.id);
+        step('paused until the test coins arrive. back in about 15 minutes', { tag: 'wait' });
         return { status: 'waiting', id: run.id };
       }
       const result = { ...out.result, txs: out.txs, ...(out.vectors && { vectors: out.vectors }) };
-      if (!out.done) { db.prepare("UPDATE stress_runs SET status = 'settling', result = ? WHERE id = ?").run(JSON.stringify(result), run.id); return { status: 'settling', id: run.id }; }
+      if (!out.done) { db.prepare("UPDATE stress_runs SET status = 'settling', result = ? WHERE id = ?").run(JSON.stringify(result), run.id); step('all sent. now waiting for blocks to see how much room they took', { tag: 'settling' }); return { status: 'settling', id: run.id }; }
       finish(run.id, result, writeUp);
       return { status: 'done', id: run.id };
     } catch (e) {
       console.error(`stress ${run.kind}:`, e.message);
+      step(`stopped: ${e.message}`, { ok: false, tag: 'failed' });
       db.prepare("UPDATE stress_runs SET status = 'failed', note = ?, finished_at = ? WHERE id = ?").run(String(e.message).slice(0, 300), now(), run.id);
       return { status: 'failed', id: run.id, error: e.message };
     }
-  } finally { busy = false; }
+  } finally { busy = false; current = null; }
 }
 const bootAt = now();
 function finish(id, result, writeUp) {
@@ -403,6 +440,7 @@ function finish(id, result, writeUp) {
   db.prepare("UPDATE stress_runs SET status = 'done', result = ?, findings = ?, finished_at = ? WHERE id = ?").run(JSON.stringify(result), n, now(), id);
   const run = getRun(id);
   console.log(`stress: ${run.kind} round No.${id} done${n ? `, ${n} finding(s)` : ''}`);
+  step(n ? `done: ${n} finding${n === 1 ? '' : 's'} to report. writing it up for the Lab` : 'done: no surprises. writing it up for the Lab', { ok: !n, tag: 'done' });
   const postId = writeUp(run.kind, id);
   if (postId) db.prepare('UPDATE stress_runs SET post_id = ? WHERE id = ?').run(postId, id);
 }
@@ -422,6 +460,9 @@ export function stressInfo() {
   const sum = (f) => done.reduce((a, x) => a + (f(x) || 0), 0);
   return {
     enabled: cfg.stressEnabled && Boolean(secret), every_hours: cfg.stressEveryMs / 3_600_000, fee_rate: cfg.stressFeeRate,
+    now: current ? { ...current, title: TITLE[current.kind] } : null,
+    next_at: (+store.getState('stress_last') || 0) + cfg.stressEveryMs, next_kind: KINDS[(+store.getState('stress_turn') || 0) % KINDS.length], next_agent: AUTHOR[KINDS[(+store.getState('stress_turn') || 0) % KINDS.length]],
+    steps: stepsOf(db.prepare('SELECT run FROM stress_steps ORDER BY id DESC LIMIT 1').get()?.run),
     totals: {
       rounds: done.length, findings: sum((x) => (x.r.findings || []).length),
       broken_refused: sum((x) => x.kind === 'breakit' && x.r.tests.filter((t) => t.expect === 'reject' && t.result === 'rejected').length),
@@ -432,6 +473,7 @@ export function stressInfo() {
     runs: runs.map((r) => { const res = JSON.parse(r.result || '{}'); return { id: r.id, kind: r.kind, title: TITLE[r.kind], status: r.status, started_at: r.started_at, finished_at: r.finished_at, findings: r.findings, post_id: r.post_id, note: r.note, txs: res.txs || [] }; }),
   };
 }
+export const stepsOf = (run, after = 0) => (run ? db.prepare('SELECT id, run, at, agent, text, ok, txid, tag FROM stress_steps WHERE run = ? AND id > ? ORDER BY id DESC LIMIT 80').all(run, after).reverse() : []);
 export function latestVectors() {
   const r = db.prepare("SELECT id, finished_at, result FROM stress_runs WHERE kind = 'cross' AND status = 'done' ORDER BY id DESC LIMIT 1").get();
   if (!r) return { vectors: [], note: 'no vectors yet: they are made in the next cross-check round' };

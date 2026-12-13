@@ -680,6 +680,7 @@ export function start() {
     setTimeout(importLoop, 5_000);
     setTimeout(pad.watchPaint, 25_000);
     stress.initStress(pad.paintSecret());
+    stress.stressBus.on('step', (e) => bus.emit('stress', e));
     stress.setFaucet(pad.claimFaucet);
     if (cfg.stressEnabled) setTimeout(watchStress, 90_000);
   }
