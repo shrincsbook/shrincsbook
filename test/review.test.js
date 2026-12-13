@@ -172,3 +172,14 @@ test('cost: the growing conversation is cached, and the dollars of a task add up
   assert.equal(review.costOf('claude-opus-5-5', { input_tokens: 1e6, output_tokens: 1e6, cache_creation_input_tokens: 1e6, cache_read_input_tokens: 1e6 }).toFixed(2), '29.20');
   assert.equal(review.costOf('some-other-model', { input_tokens: 5 }), null);
 });
+
+test('routine leasing only waits for the watcher queue while the watcher can still claim today', async () => {
+  const { setState } = await import('../src/db.js');
+  const day = new Date().toISOString().slice(0, 10);
+  setState('review_watch', JSON.stringify({ day, claims: 0, queue: [{ id: 'TASK-021168' }] }));
+  assert.equal(review.watchCanClaim(), true);
+  setState('review_watch', JSON.stringify({ day, claims: cfg.reviewWatchPerDay, queue: [{ id: 'TASK-021168' }] }));
+  assert.equal(review.watchCanClaim(), false, 'claims spent: routine leasing goes on');
+  setState('review_watch', JSON.stringify({ day: '2026-01-01', claims: 99, queue: [] }));
+  assert.equal(review.watchCanClaim(), true, 'a new day resets the claims');
+});

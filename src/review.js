@@ -521,6 +521,7 @@ export async function watchTick() {
   finally { setJ('review_watch', { ...(getJ('review_watch') || {}), ...w }); watching = false; }
 }
 export const watchQueued = () => (getJ('review_watch')?.queue || []).length;
+export const watchCanClaim = () => { const w = getJ('review_watch') || {}; return w.day !== today() || (w.claims || 0) < cfg.reviewWatchPerDay; };
 let busy = false;
 const today = () => new Date().toISOString().slice(0, 10);
 export const ready = () => Boolean(cfg.reviewEnabled && cfg.reviewGithubToken && cfg.reviewGitName && cfg.reviewGitEmail && live());
@@ -535,7 +536,9 @@ export async function reviewTick({ task = null } = {}) {
   const me = getJ('review_me');
   if (!me?.eligible) { if (!me || now() - (me.at || 0) > 24 * 3_600_000) await refreshMe().catch(() => {}); return null; }
   const done = db.prepare('SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ?').get(Date.parse(today())).n;
-  if (!task && cfg.reviewWatch && watchQueued()) return null; // a newly opened task waits in the watcher's queue: it goes first
+  // a newly opened task waits in the watcher's queue and goes first, but only while the watcher can still claim today:
+  // with its claims spent, routine leasing carries on instead of waiting for tomorrow
+  if (!task && cfg.reviewWatch && watchQueued() && watchCanClaim()) return null;
   if (!task && done >= cfg.reviewTasksPerDay) return null; // a task the operator names by id is outside the daily count
   if (!task && now() - (+store.getState('review_last_next') || 0) < cfg.reviewEveryMs) return null;
   busy = true;
