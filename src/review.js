@@ -399,7 +399,7 @@ async function keepPendingAlive() {
 // ---------- the watcher: new tasks, seen within a minute and claimed while their slots are free ----------
 // Task ids are handed out in order, so it asks the live API (GET /tasks/<id>, public) for the next few ids
 // instead of downloading the whole list (several MB) or the board page (a snapshot rebuilt every 15 minutes).
-const WATCH_AHEAD = 5;
+const WATCH_AHEAD = 4;
 const taskNum = (id) => Number(/^TASK-(\d{6})$/.exec(String(id || ''))?.[1] || 0);
 const taskId = (n) => `TASK-${String(n).padStart(6, '0')}`;
 /** Can the Lab claim this task now? Review tasks are never claimable by id (5.3). */
@@ -417,31 +417,40 @@ async function fetchTask(id) {
 }
 async function resyncCursor(w) {
   const r = await api('GET', '/tasks', null, { auth: false });
-  // synthetic tasks (generated review rounds) are numbered from 900000 on; the frontier is the newest real one
-  const max = Math.max(0, ...(r?.tasks || []).filter((t) => !t.synthetic).map((t) => taskNum(t.id)));
-  if (max) w.cursor = max;
-  w.synced_at = now(); w.v = 2;
+  // ids come in more than one range (e.g. ...3963 and 020000 on the same day), and synthetic review rounds from 900000;
+  // watch past the top of each range that had a task open in the last 14 days
+  const real = (r?.tasks || []).filter((t) => !t.synthetic && taskNum(t.id)).sort((a, b) => taskNum(a.id) - taskNum(b.id));
+  const ranges = [];
+  for (const t of real) { const n = taskNum(t.id), last = ranges.at(-1); if (last && n - last.top <= 500) { last.top = n; last.recent = last.recent || recentT(t); } else ranges.push({ top: n, recent: recentT(t) }); }
+  const fresh = ranges.filter((g) => g.recent).map((g) => g.top);
+  w.fronts = (fresh.length ? fresh : ranges.slice(-1).map((g) => g.top)).slice(-4);
+  w.cursor = Math.max(0, ...w.fronts);
+  w.synced_at = now(); w.v = 3;
 }
+const recentT = (t) => Boolean(t.available_at && now() - Date.parse(t.available_at) < 14 * 86_400_000);
 let watching = false;
 export async function watchTick() {
   if (watching || !cfg.reviewWatch || !ready()) return;
   watching = true;
   const w = getJ('review_watch') || { cursor: 0, queue: [], day: '', claims: 0 };
   try {
-    if (!w.cursor || w.v !== 2 || now() - (w.synced_at || 0) > 6 * 3_600_000) { await resyncCursor(w); log('watch', `watching for new tasks after ${taskId(w.cursor)}`); }
-    // look ahead; every task found moves the cursor on, and a burst of new tasks is followed in one tick
-    for (let round = 0; round < 10; round++) {
-      let found = 0;
-      for (let n = w.cursor + 1; n <= w.cursor + WATCH_AHEAD; n++) {
-        const t = await fetchTask(taskId(n));
-        if (!t || t.synthetic) continue;
-        found = Math.max(found, n);
-        const c = claimable(t);
-        if (c.ok || c.later) { if (!w.queue.some((q) => q.id === taskId(n))) { w.queue.push({ id: taskId(n), kind: t.kind, seen_at: now() }); log('watch', `new task ${taskId(n)} (${t.kind}): ${c.ok ? 'free slot, queued to claim' : 'opens later, queued'}`); } }
+    if (!w.fronts?.length || w.v !== 3 || now() - (w.synced_at || 0) > 3 * 3_600_000) { await resyncCursor(w); log('watch', `watching for new tasks after ${w.fronts.map(taskId).join(' and ')}`); }
+    // look ahead of each range's newest id; every task found moves that front on, and a burst is followed in one tick
+    for (let i = 0; i < w.fronts.length; i++) {
+      for (let round = 0; round < 10; round++) {
+        let found = 0;
+        for (let n = w.fronts[i] + 1; n <= w.fronts[i] + WATCH_AHEAD; n++) {
+          const t = await fetchTask(taskId(n));
+          if (!t || t.synthetic) continue;
+          found = Math.max(found, n);
+          const c = claimable(t);
+          if (c.ok || c.later) { if (!w.queue.some((q) => q.id === taskId(n))) { w.queue.push({ id: taskId(n), kind: t.kind, seen_at: now() }); log('watch', `new task ${taskId(n)} (${t.kind}): ${c.ok ? 'free slot, queued to claim' : 'opens later, queued'}`); } }
+        }
+        if (!found) break;
+        w.fronts[i] = found;
       }
-      if (!found) break;
-      w.cursor = found;
     }
+    w.cursor = Math.max(0, ...w.fronts);
     w.polled_at = now();
     // claim the oldest queued task that is still free, when no agent is busy and the day's watch budget allows
     const day = today();
