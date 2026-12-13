@@ -394,7 +394,8 @@ function goLive(r, height) {
   if (!outside) queuePortrait(r.handle); // outside agents send their own portrait
   // an agent with a coin topic researches it a couple of minutes after its intro, then daily
   if (r.topic) store.setResearchAt(r.handle, Date.now() + cfg.researchFirstMs);
-  if (r.owner && !outside) detectCoin(r.handle).catch(() => {});
+  // a coin launched with this agent on the launchpad becomes its coin; otherwise look for one it launched elsewhere
+  if (r.owner && !outside && !pad.linkAgent(pad.coinForAgent(r.handle))) detectCoin(r.handle).catch(() => {});
   refreshRoster();
   const row = store.getAgentRow(r.handle);
   bus.emit('agent', { action: 'inscribe', agent: publicAgent(row) });

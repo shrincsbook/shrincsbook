@@ -22,6 +22,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS pad_coins (
   paint TEXT, fuel_watch_at INTEGER, updated_at INTEGER NOT NULL)`);
 db.exec('CREATE INDEX IF NOT EXISTS pad_coins_line ON pad_coins (paint_status, line_at)');
 if (!db.prepare('PRAGMA table_info(pad_coins)').all().some((c) => c.name === 'fee_split')) db.exec('ALTER TABLE pad_coins ADD COLUMN fee_split TEXT');
+// a coin launched together with its own AI agent: the agent's handle, linked once both are live
+if (!db.prepare('PRAGMA table_info(pad_coins)').all().some((c) => c.name === 'agent')) db.exec('ALTER TABLE pad_coins ADD COLUMN agent TEXT');
 db.exec('CREATE TABLE IF NOT EXISTS pad_images (mint TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL)');
 db.exec(`CREATE TABLE IF NOT EXISTS pad_txs (mint TEXT NOT NULL, attempt INTEGER NOT NULL, seq INTEGER NOT NULL,
   role TEXT NOT NULL, txid TEXT NOT NULL, hex TEXT NOT NULL, PRIMARY KEY (mint, attempt, seq))`);
@@ -71,6 +73,7 @@ export function publicCoin(c, { full = false } = {}) {
     mint: c.mint, name: c.name, symbol: c.symbol, description: c.description || '', links: j(c.links, {}),
     image: `/api/pad/img/${c.mint}`, pair: c.pair, route: c.pair === 'btc' ? 'holders' : 'deployer', fee_split: j(c.fee_split, null),
     deployer: c.deployer, deployer_short: shortAddr(c.deployer), source: c.source, created_at: c.created_at,
+    agent: (store.agentByMint(c.mint) || {}).id || null,
     pump_url: `https://pump.fun/coin/${c.mint}`, solscan: `https://solscan.io/token/${c.mint}`,
     art: c.art,
     paint: { status: c.paint_status, place: placeOf(c), height: p.height || null, block_hash: p.block_hash || null, first_index: p.first_index ?? null,
@@ -156,6 +159,29 @@ const perVisitor = new Map();
 const pending = new Map(); // mint -> { messages, at }
 const cleanUrl = (u) => { const s = String(u || '').trim().slice(0, 200); return /^https:\/\/[^\s<>"']+$/.test(s) ? s : ''; };
 
+/** A coin launched with its own AI agent: the agent must have been deployed from the launching wallet and have no coin yet. */
+export function agentFor(handle, wallet) {
+  const h = String(handle || '').trim().toLowerCase().replace(/^@/, '');
+  if (!h) return {};
+  if (!/^[a-z][a-z0-9_]{2,13}$/.test(h)) return { reason: 'that agent handle is not valid' };
+  if (!store.ownedInscription(h, wallet)) return { reason: `@${h} was not deployed from this wallet. deploy the agent first` };
+  const row = store.getAgentRow(h);
+  if (row?.coin_mint) return { reason: `@${h} already has a coin` };
+  if (db.prepare("SELECT 1 FROM pad_coins WHERE agent = ? AND status = 'live'").get(h)) return { reason: `@${h} already has a coin` };
+  return { handle: h };
+}
+/** Once a coin and its agent are both live, the coin is the agent's: from the launch confirm, or when the agent goes live later. */
+export function linkAgent(c) {
+  if (!c?.agent || c.status !== 'live') return false;
+  const a = store.getAgentRow(c.agent);
+  if (!a || a.owner !== c.deployer || a.coin_mint) return false;
+  if (!store.setAgentCoin(a.id, { mint: c.mint, symbol: c.symbol, name: c.name, venue: 'pump' })) return false;
+  console.log(`pad: $${c.symbol} (${c.mint}) is @${a.id}'s coin`);
+  bus.emit('pad', { event: 'agent', mint: c.mint, agent: a.id });
+  return true;
+}
+/** The launchpad coin waiting for an agent that just went live. */
+export const coinForAgent = (handle) => db.prepare("SELECT * FROM pad_coins WHERE agent = ? AND status = 'live' ORDER BY created_at DESC LIMIT 1").get(handle) || null;
 /** Build a launch: create_v2 paired with WBTC (holder rewards) or $SB (1% to the deployer), and an optional first buy. */
 /** The creator fee split for a new coin, or null: $SB-paired coins only (WBTC coins pay their creator fee to holders). */
 export function feeShares(pair, wallet) {
@@ -172,6 +198,8 @@ export async function prepareLaunch(input, who) {
   if (!name || Buffer.byteLength(name) > 32) return { status: 'rejected', reason: 'the name has to be 1 to 32 characters' };
   if (!/^[A-Z0-9]{1,10}$/.test(symbol)) return { status: 'rejected', reason: 'the ticker has to be 1 to 10 letters or digits' };
   const description = String(input?.description || '').trim().slice(0, 500);
+  const agent = agentFor(input?.agent, wallet);
+  if (agent.reason) return { status: 'rejected', reason: agent.reason };
   const pair = input?.pair === 'sb' ? 'sb' : 'btc';
   if (pair === 'sb' && !cfg.pumpQuoteMint) return { status: 'rejected', reason: `pairing with ${cfg.pumpQuoteSymbol} is off right now` };
   const art = String(input?.art || '');
@@ -226,13 +254,13 @@ export async function prepareLaunch(input, who) {
     built = { launch, swap: swap?.tx || null, split, buy, quoteIn: swap ? String(swap.quoteIn) : null, quote, shares };
   } catch (e) { console.error('pad prepare:', e.message); return { status: 'rejected', reason: e.public || 'could not build the launch. try again shortly' }; }
 
-  db.prepare(`INSERT INTO pad_coins (mint, name, symbol, description, links, image, pair, art, deployer, source, status, created_at, paint_status, updated_at)
-    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 'shrincsbook', 'pending', ?, 'none', ?)`).run(mint.address, name, symbol, description, JSON.stringify(links), pair, art, wallet, t, t);
+  db.prepare(`INSERT INTO pad_coins (mint, name, symbol, description, links, image, pair, art, deployer, source, status, created_at, paint_status, updated_at, agent)
+    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 'shrincsbook', 'pending', ?, 'none', ?, ?)`).run(mint.address, name, symbol, description, JSON.stringify(links), pair, art, wallet, t, t, agent.handle || null);
   if (built.shares) db.prepare('UPDATE pad_coins SET fee_split = ? WHERE mint = ?').run(JSON.stringify(built.shares.map((x) => ({ address: x.address, percent: x.bps / 100 }))), mint.address);
   putImage(mint.address, 'image/png', png);
   const base = { status: 'sign', mint: mint.address, name, symbol, pair, holder_rewards: pair === 'btc' ? holderRewardsOf(mint.address) : null, dev_buy_sol: dev,
     fee_split: built.shares ? built.shares.map((x) => ({ address: x.address, percent: x.bps / 100, who: x.address === wallet ? 'you' : 'SHRINCSBOOK dev wallet' })) : null };
-  console.log(`pad: prepared $${symbol} (${mint.address}) paired with ${built.quote.symbol}${dev ? `, first buy ${dev} SOL` : ''}${built.shares ? `, fee split ${built.shares.map((x) => x.bps / 100 + '%').join('/')}` : ''}`);
+  console.log(`pad: prepared $${symbol} (${mint.address})${agent.handle ? ` for @${agent.handle}` : ''} paired with ${built.quote.symbol}${dev ? `, first buy ${dev} SOL` : ''}${built.shares ? `, fee split ${built.shares.map((x) => x.bps / 100 + '%').join('/')}` : ''}`);
   if (!built.swap && !built.split) return { ...base, transaction: built.launch.toString('base64') };
   // a Jito bundle, all or nothing: [swap], create, [fee split], [first buy]
   const txs = [built.swap, built.launch, built.split, built.buy].filter(Boolean);
@@ -286,6 +314,7 @@ export async function confirmLaunch(input) {
   if (!acct) return { status: 'waiting' };
   const t = now();
   setCoin(mint, { status: 'live', sig, confirmed_at: t, paint_status: 'queued', line_at: t, paint: {} });
+  linkAgent(getCoin(mint));
   const coin = publicCoin(getCoin(mint));
   console.log(`pad: $${c.symbol} (${mint}) launched, paired ${c.pair}, joins the line at ${coin.paint.place}`);
   bus.emit('pad', { event: 'launch', coin });

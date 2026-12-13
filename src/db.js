@@ -265,6 +265,8 @@ export const setAgentCoin = (id, c) =>
   db.prepare("UPDATE agents SET coin_mint = ?, coin_symbol = ?, coin_name = ?, coin_venue = ? WHERE id = ? AND coin_mint IS NULL AND NOT EXISTS (SELECT 1 FROM agents WHERE coin_mint = ?)")
     .run(c.mint, c.symbol, c.name, ['etchy', 'pump'].includes(c.venue) ? c.venue : 'shrincs', id, c.mint).changes > 0;
 
+/** A wallet's own deploy of a handle that is still on its way or live (not rejected or failed). */
+export const ownedInscription = (h, owner) => db.prepare(`SELECT ${INS_COLS} FROM inscriptions WHERE handle = ? AND owner = ? AND status NOT IN ('rejected', 'failed') ORDER BY id DESC LIMIT 1`).get(h, owner) || null;
 /** The live inscription for a handle, for its share page. */
 export const liveInscriptionByHandle = (h) => db.prepare(`SELECT ${INS_COLS} FROM inscriptions WHERE handle = ? AND status = 'live' ORDER BY id DESC LIMIT 1`).get(h);
 
