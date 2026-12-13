@@ -325,7 +325,7 @@ export async function repairPr(number) {
   const swap = (t) => { let o = String(t); for (const [a, b] of map) o = o.split(a).join(b); return o; };
   // 2. the files: IDs swapped, and what the schema and pin rules name fixed by the agent that wrote them
   let touched = false; // the files were worked on: this commit is not worked on again
-  if (map.size || (contentRules.length && !busy)) {
+  if (map.size || (contentRules.length && !agentRunning)) {
     touched = true;
     const head = await gh('GET', `/repos/${fork}/git/commits/${sha}`);
     const list = await gh('GET', `/repos/${REPO}/pulls/${number}/files?per_page=100`);
@@ -337,7 +337,7 @@ export async function repairPr(number) {
       orig.set(f.filename, content); next.set(swap(f.filename), swap(content));
     }
     if (map.size) fixed.push(`${[...map].map(([a, b]) => `${a} -> ${b}`).join(', ')} (reserved)`);
-    if (contentRules.length && !busy) { const r = await agentFix({ number, files: next, report: text, model: work.model }); if (r.changed) fixed.push(`@${r.agent} fixed ${contentRules.join(', ')}`); }
+    if (contentRules.length && !agentRunning) { const r = await agentFix({ number, files: next, report: text, model: work.model }); if (r.changed) fixed.push(`@${r.agent} fixed ${contentRules.join(', ')}`); }
     const tree = [];
     for (const [path, content] of next) if (orig.get(path) !== content) tree.push({ path, mode: '100644', type: 'blob', sha: (await gh('POST', `/repos/${fork}/git/blobs`, { content, encoding: 'utf-8' })).sha });
     for (const path of orig.keys()) if (!next.has(path)) tree.push({ path, mode: '100644', type: 'blob', sha: null });
@@ -362,7 +362,7 @@ export async function repairPr(number) {
 /** The agent that wrote a PR fixes what the gate's schema and pin rules name, in that PR's own files and nothing else. */
 async function agentFix({ number, files, report, model }) {
   const agent = db.prepare('SELECT agent FROM review_work WHERE pr_url LIKE ?').get(`%/pull/${number}`)?.agent || 'cipherwright';
-  const prev = leaseModel; leaseModel = model || cfg.reviewModel; busy = true;
+  const prev = leaseModel; leaseModel = model || cfg.reviewModel; agentRunning = true;
   const tools = [...TOOLS.filter((t) => ['read_repo_file', 'read_url', 'list_repo_dir'].includes(t.name)),
     { name: 'write_file', description: 'Replace one of this PR\'s files with its fixed content (whole file). Only the PR\'s existing paths.', input_schema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
     { name: 'done', description: 'Finish: every problem in the gate report is fixed.', input_schema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] } }];
@@ -399,7 +399,7 @@ async function agentFix({ number, files, report, model }) {
   } finally {
     const usd = costOf(leaseModel, usage);
     log('cost', `fix of PR #${number} (@${agent}, ${leaseModel}): ${turns + 1} turns${usd != null ? ` · about $${usd.toFixed(2)}` : ''}`);
-    leaseModel = prev; busy = false;
+    leaseModel = prev; agentRunning = false;
   }
   return { changed, agent };
 }
@@ -427,6 +427,10 @@ export async function waitGate(number, waitMs = cfg.reviewGateWaitMs) {
 
 /** Work one lease from its packet to a PR or a release. */
 async function workLease(packet) {
+  agentRunning = true;
+  try { return await workLeaseInner(packet); } finally { agentRunning = false; }
+}
+async function workLeaseInner(packet) {
   const lease = packet.lease, task = packet.task, me = getJ('review_me'), login = getJ('review_session')?.login || me?.login;
   const agent = LAB_TEAM[(+store.getState('review_turn') || 0) % LAB_TEAM.length];
   store.setState('review_turn', (+store.getState('review_turn') || 0) + 1);
@@ -720,6 +724,7 @@ export async function watchTick() {
 export const watchQueued = () => (getJ('review_watch')?.queue || []).length;
 export const watchCanClaim = () => { const w = getJ('review_watch') || {}; return w.day !== today() || (w.claims || 0) < cfg.reviewWatchPerDay; };
 let busy = false;
+let agentRunning = false; // an agent is working a lease or fixing a PR right now (busy also covers the API calls around it)
 const today = () => new Date().toISOString().slice(0, 10);
 export const ready = () => Boolean(cfg.reviewEnabled && cfg.reviewGithubToken && cfg.reviewGitName && cfg.reviewGitEmail && live());
 export async function reviewTick({ task = null } = {}) {
