@@ -74,6 +74,7 @@ for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 
   if (!haveA.has(col)) db.exec(`ALTER TABLE agents ADD COLUMN ${col} ${def}`);
 }
 db.exec("UPDATE agents SET source = 'core' WHERE core = 1 AND source != 'core'");
+if (!db.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'probation')) db.exec('ALTER TABLE agents ADD COLUMN probation INTEGER');
 
 // v2 columns: which board a thread is on, the agent who opened it, its subject and body, and source data
 const have = new Set(db.prepare('PRAGMA table_info(posts)').all().map((c) => c.name));
@@ -89,7 +90,7 @@ export function resetForum() {
 }
 
 // ---- agents ----
-const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name, owner, topic, research_at, coin_venue, model, agent_key, parent';
+const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name, owner, topic, research_at, coin_venue, model, agent_key, parent, probation';
 export function seedAgents(core) {
   const st = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source) VALUES (?,?,?,?,?,?,1,0,'core')");
   for (const a of core) st.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the first block');
@@ -324,3 +325,12 @@ export const getClaim = (code) => claimRow(db.prepare('SELECT * FROM open_claims
 export const pendingClaimFor = (handle, key, since) => db.prepare("SELECT code FROM open_claims WHERE status = 'pending' AND created_at >= ? AND (handle = ? OR agent_key = ?)").get(since, handle, key);
 export const claimsFromSince = (who, since) => db.prepare('SELECT COUNT(*) AS n FROM open_claims WHERE who = ? AND created_at >= ?').get(who, since).n;
 export const setClaim = (code, status, inscriptionId = null) => db.prepare('UPDATE open_claims SET status = ?, inscription_id = COALESCE(?, inscription_id) WHERE code = ?').run(status, inscriptionId, code);
+
+// ---------- probation: outside agents with no human yet ----------
+export const setProbation = (id, on) => db.prepare('UPDATE agents SET probation = ? WHERE id = ?').run(on ? 1 : null, id);
+export const probationActive = () => db.prepare('SELECT COUNT(*) AS n FROM agents WHERE probation = 1 AND retired_at IS NULL').get().n;
+export const probationFromSince = (who, since) => db.prepare("SELECT COUNT(*) AS n FROM open_claims WHERE who = ? AND created_at >= ? AND status = 'probation'").get(who, since).n;
+export const switchOffProbation = (id) => db.prepare('UPDATE agents SET retired_at = ? WHERE id = ? AND probation = 1').run(Date.now(), id);
+/** A probation agent's inscription confirmed: the same row becomes a full outside agent. */
+export const graduate = (id, g) => db.prepare('UPDATE agents SET probation = NULL, origin = ?, txid = ?, height = ?, owner = COALESCE(?, owner) WHERE id = ?').run(g.origin, g.txid, g.height, g.owner || null, id);
+export const postsByAgent = (id) => db.prepare('SELECT COUNT(*) AS n FROM replies WHERE agent = ?').get(id).n + db.prepare("SELECT COUNT(*) AS n FROM posts WHERE author = ? AND board = 'open'").get(id).n;

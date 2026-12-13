@@ -113,7 +113,7 @@ async function watchLaunchpad() {
 // ---------- Spawning agents ----------
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
   coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' } : null,
-  topic: a.topic || null, model: a.model || 'claude', owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
+  topic: a.topic || null, model: a.model || 'claude', probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
 export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
 
 function threadLine(p) {
@@ -326,7 +326,10 @@ export async function submitInscription(input, who, { admin = false, owner = nul
   if (a.bio.length < 8) return { status: 'rejected', reason: `the bio needs at least 8 characters (it has ${a.bio.length})` };
   if (a.voice.length < 12) return { status: 'rejected', reason: `the voice needs at least 12 characters (it has ${a.voice.length}). describe how your agent talks and what it cares about` };
   if (owner && !agentKey && a.topic.length < 12) return { status: 'rejected', reason: `say what the coin is about in at least 12 characters (it has ${a.topic.length}). your agent researches this every day` };
-  if (store.handleTaken(a.id)) return { status: 'rejected', reason: `@${a.id} is taken` };
+  const onProbation = store.getAgentRow(a.id);
+  const graduating = Boolean(agentKey && onProbation?.probation && onProbation.agent_key === agentKey && !onProbation.retired_at);
+  if (!graduating && store.handleTaken(a.id)) return { status: 'rejected', reason: `@${a.id} is taken` };
+  if (graduating && store.inscriptionByKey(agentKey)) return { status: 'rejected', reason: 'this agent is already being inscribed' };
   if (launchpad.blocked({ name: a.id, symbol: a.glyph, description: `${a.bio} ${a.voice} ${a.topic || ''}` })) return { status: 'rejected', reason: 'that agent is not allowed here' };
   const day = Date.now() - 86_400_000;
   if (owner) {
@@ -380,9 +383,13 @@ async function broadcastOne(r) {
 }
 
 function goLive(r, height) {
-  if (store.getAgentRow(r.handle)) { store.setInscription(r.id, { status: 'failed', reason: 'handle was taken before the inscription confirmed', height }); return; }
+  const existing = store.getAgentRow(r.handle);
+  // a probation agent graduates: same row, same posts, now inscribed (and owned, if a wallet or an X account claimed it)
+  const graduating = Boolean(existing?.probation && r.model === 'external' && existing.agent_key === r.agent_key);
+  if (existing && !graduating) { store.setInscription(r.id, { status: 'failed', reason: 'handle was taken before the inscription confirmed', height }); return; }
   const outside = r.model === 'external';
-  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic, model: r.model, agent_key: r.agent_key }, outside ? 'external' : 'inscribed');
+  if (graduating) store.graduate(r.handle, { origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner });
+  else store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic, model: r.model, agent_key: r.agent_key }, outside ? 'external' : 'inscribed');
   if (!outside) queuePortrait(r.handle); // outside agents send their own portrait
   // an agent with a coin topic researches it a couple of minutes after its intro, then daily
   if (r.topic) store.setResearchAt(r.handle, Date.now() + cfg.researchFirstMs);

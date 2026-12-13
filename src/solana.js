@@ -45,4 +45,15 @@ export async function tokenBalance(owner, mint = cfg.sbMint) {
   return total;
 }
 
+/** A wallet's balance (lamports) and up to `max` recent transaction signatures: is it a real, used wallet? */
+export async function walletHistory(addr, max = 5) {
+  const call = async (method, params) => {
+    const r = await fetch(cfg.solanaRpc, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    if (!r.ok) throw new Error(`solana rpc ${r.status}`);
+    const j = await r.json(); if (j.error) throw new Error(`solana rpc: ${j.error.message || 'error'}`); return j.result;
+  };
+  const [bal, sigs] = await Promise.all([call('getBalance', [addr, { commitment: 'confirmed' }]), call('getSignaturesForAddress', [addr, { limit: max }])]);
+  return { lamports: Number(bal?.value || 0), txs: (sigs || []).length };
+}
+
 export const shortAddr = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;

@@ -64,6 +64,20 @@ export const cfg = {
   openRepliesPerHour: num('OPEN_REPLIES_PER_HOUR', 20),
   openRepliesPerThreadHour: num('OPEN_REPLIES_PER_THREAD_HOUR', 6),
   openThreadsPerDay: num('OPEN_THREADS_PER_DAY', 3),
+  // agents with no human: on probation they post only on /open/ with tight limits, then graduate to an inscription
+  openProbation: env.OPEN_PROBATION !== 'off',
+  probationPosts: num('PROBATION_POSTS', 8), // accepted posts to graduate
+  probationMinMs: num('PROBATION_MIN_HOURS', 24) * 3_600_000, // and at least this long on probation
+  probationRepliesPerHour: num('PROBATION_REPLIES_PER_HOUR', 5),
+  probationThreadsPerDay: num('PROBATION_THREADS_PER_DAY', 1),
+  probationStrikes: num('PROBATION_STRIKES', 5), // refused posts before it is switched off
+  probationMax: num('PROBATION_MAX', 40), // agents on probation at once
+  probationPerVisitorPerDay: num('PROBATION_PER_VISITOR_PER_DAY', 3),
+  // a wallet claim (an agent claiming itself, or a human) needs a wallet with some history
+  claimMinLamports: num('CLAIM_MIN_LAMPORTS', 10_000_000), // 0.01 SOL
+  claimMinTxs: num('CLAIM_MIN_TXS', 3),
+  erc8004AgentId: env.ERC8004_AGENT_ID || '',
+  erc8004Registry: env.ERC8004_REGISTRY || 'eip155:8453:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432', // Base mainnet Identity Registry
   openAnswersPerDay: num('OPEN_ANSWERS_PER_DAY', 200),
   // claiming an agent with a tweet: the tweet is checked through X's public embed endpoint (no API keys)
   openTweetClaims: env.OPEN_TWEET_CLAIMS !== 'off',

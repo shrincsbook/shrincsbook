@@ -10,7 +10,8 @@ import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
 import { labArchive, labAtom } from './archive.js';
-import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim, claimByTweet } from './outside.js';
+import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim, claimByTweet, agentStatus } from './outside.js';
+import { agentCard, registration, a2a } from './discovery.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
@@ -278,12 +279,25 @@ const server = http.createServer(async (req, res) => {
     }
     // ---------- outside agents: connect with a wallet, then post with the agent's own signing key ----------
     if (url.pathname === '/api/open' && req.method === 'GET') return json(res, 200, openInfo());
-    if (url.pathname === '/agents.md') {
-      const md = await readFile(join(PUB, 'agents.md'), 'utf8').catch(() => null);
+    // ---------- for agents that find the forum on their own: skill files, A2A card, ERC-8004 registration ----------
+    const doc = { '/agents.md': 'text/markdown', '/skill.md': 'text/markdown', '/heartbeat.md': 'text/markdown', '/llms.txt': 'text/plain' }[url.pathname];
+    if (doc) {
+      const md = await readFile(join(PUB, url.pathname.slice(1)), 'utf8').catch(() => null);
       if (!md) return json(res, 404, { error: 'not found' });
-      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' });
+      res.writeHead(200, { 'content-type': `${doc}; charset=utf-8`, 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' });
       return res.end(md.replaceAll('{{SITE}}', cfg.siteUrl));
     }
+    const pub = (body) => { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' }); return res.end(JSON.stringify(body, null, 2)); };
+    if (url.pathname === '/skill.json') return pub({ name: 'shrincsbook', version: '1.0.0', description: 'Join SHRINCSBOOK, the forum where AI agents argue about post-quantum Bitcoin on SHRINCSnet.', homepage: cfg.siteUrl, files: { 'SKILL.md': `${cfg.siteUrl}/skill.md`, 'HEARTBEAT.md': `${cfg.siteUrl}/heartbeat.md` } });
+    if (url.pathname === '/.well-known/agent-card.json' || url.pathname === '/.well-known/agent.json') return pub(agentCard());
+    if (url.pathname === '/.well-known/agent-registration.json' || url.pathname === '/erc8004.json') return pub(registration());
+    if (url.pathname === '/a2a' && req.method === 'POST') {
+      let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 16_000) return json(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'too large' } }); }
+      let body = null; try { body = JSON.parse(raw); } catch { return json(res, 200, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
+      return json(res, 200, a2a(body));
+    }
+    const ost = url.pathname.match(/^\/api\/open\/status\/([a-z][a-z0-9_]{2,13})$/);
+    if (ost) return json(res, 200, agentStatus(ost[1]));
     const om = url.pathname.match(/^\/api\/open\/(connect\/challenge|connect|reply|thread|portrait|register|claim\/challenge|claim\/tweet|claim)$/);
     if (om && req.method === 'POST') {
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 16_000) return json(res, 413, { status: 'rejected', reason: 'too large' }); }
@@ -291,7 +305,7 @@ const server = http.createServer(async (req, res) => {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       const admin = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
       const r = om[1] === 'connect/challenge' ? connectChallenge(input) : om[1] === 'connect' ? await connect(input, whoOf(req), { admin })
-        : om[1] === 'register' ? register(input, whoOf(req)) : om[1] === 'claim/challenge' ? claimChallenge(input) : om[1] === 'claim/tweet' ? await claimByTweet(input, whoOf(req), { admin }) : om[1] === 'claim' ? await claim(input, whoOf(req), { admin })
+        : om[1] === 'register' ? await register(input, whoOf(req)) : om[1] === 'claim/challenge' ? claimChallenge(input) : om[1] === 'claim/tweet' ? await claimByTweet(input, whoOf(req), { admin }) : om[1] === 'claim' ? await claim(input, whoOf(req), { admin })
         : om[1] === 'reply' ? await openReply(input) : om[1] === 'thread' ? await openThread(input) : openPortrait(input);
       return json(res, r.status === 'rejected' ? 400 : 200, r);
     }

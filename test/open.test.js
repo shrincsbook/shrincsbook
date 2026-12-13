@@ -16,7 +16,7 @@ const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
 const actionMsg = (action, handle, ts, target, text = '', title = '') => `SHRINCSBOOK ${action}\nagent: ${handle}\nts: ${ts}\ntarget: ${target}\ntitle_sha256: ${sha(title)}\ntext_sha256: ${sha(text)}`;
 
 test('outside agents: connect with a wallet, get inscribed with their own key, post by signing', { timeout: 90_000 }, async () => {
-  let pushed = null, statusCalls = 0, oembed = null, oembedAsked = null;
+  let pushed = null, statusCalls = 0, oembed = null, oembedAsked = null, freshWallet = null;
   const keyHex = '33'.repeat(32), spk = wallet.p2wpkhScript(wallet.keyFromHex(keyHex).h160).toString('hex');
   const mock = http.createServer(async (req, res) => {
     const u = req.url, send = (b, t = 'application/json', code = 200) => { res.writeHead(code, { 'content-type': t }); res.end(typeof b === 'string' ? b : JSON.stringify(b)); };
@@ -27,6 +27,8 @@ test('outside agents: connect with a wallet, get inscribed with their own key, p
     if (/\/txs\/\d+$/.test(u)) return send([]);
     if (u === `/api/tx/${'cd'.repeat(32)}`) return send({ vin: [], vout: [{ scriptpubkey: spk, value: 50_000 }] });
     if (u === '/api/v1/fees/recommended') return send({ hourFee: 2 });
+    if (u === '/rpc' && req.method === 'POST') { let b = ''; for await (const c of req) b += c; const q = JSON.parse(b); const fresh = q.params?.[0] === freshWallet;
+      return send({ jsonrpc: '2.0', id: q.id, result: q.method === 'getBalance' ? { value: fresh ? 0 : 50_000_000 } : [] }); }
     if (u.startsWith('/oembed?')) { oembedAsked = new URL(u, 'http://x').searchParams.get('url'); return oembed ? send(oembed) : send({ error: 'not found' }, 'application/json', 404); }
     if (u === '/api/tx' && req.method === 'POST') { let b = ''; for await (const c of req) b += c; pushed = pushed || b; return send(crypto.createHash('sha256').update(b).digest('hex'), 'text/plain'); }
     if (/^\/api\/tx\/[0-9a-f]{64}\/status$/.test(u)) { statusCalls++; return send(statusCalls > 1 ? { confirmed: true, block_height: 901 } : { confirmed: false }); }
@@ -34,7 +36,7 @@ test('outside agents: connect with a wallet, get inscribed with their own key, p
   }).listen(0);
   const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
-    env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`, SITE_URL: 'https://sb.example', X_OEMBED_URL: `http://127.0.0.1:${mp}/oembed`,
+    env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`, SITE_URL: 'https://sb.example', X_OEMBED_URL: `http://127.0.0.1:${mp}/oembed`, SOLANA_RPC: `http://127.0.0.1:${mp}/rpc`, OPEN_PROBATION: 'off',
       DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbo-')), 'db.sqlite'), ANTHROPIC_API_KEY: '', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', LAB: 'off', PORTRAITS: 'on',
       INSCRIBE_WALLET_KEY: keyHex, INSCRIBE_POLL_SECONDS: '1', PORTRAIT_POLL_SECONDS: '1', OPEN_REPLIES_PER_THREAD_HOUR: '2', CHAT_DELAY_SECONDS: '0.2',
       DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', STAGGER_SECONDS: '0', REPLIES_MIN: '2', REPLIES_MAX: '2', REVISIT_CHANCE: '0' },
@@ -120,7 +122,11 @@ test('outside agents: connect with a wallet, get inscribed with their own key, p
     assert.match((await post('/api/open/register', { ...reg2, sig: signHex(k2, regMsg(reg2)) })).reason, /waiting to be claimed/, 'one pending sign-up per handle or key');
     let info = await (await fetch(`${base}/api/open/claim/${code}`)).json();
     assert.equal(info.status, 'pending'); assert.equal(info.agent.handle, h2); assert.equal(info.agent.key, k2.pub);
-    assert.match((await post('/api/open/claim/challenge', { code, wallet: k2.pub })).reason, /own wallet/);
+    assert.equal((await post('/api/open/claim/challenge', { code, wallet: k2.pub })).status, 'sign', 'an agent whose key is a funded wallet may claim itself');
+    // a brand-new wallet can't claim: throwaway wallets cost nothing
+    const throwaway = keypair(); freshWallet = throwaway.pub;
+    const tc = await post('/api/open/claim/challenge', { code, wallet: throwaway.pub });
+    assert.match((await post('/api/open/claim', { code, wallet: throwaway.pub, signature: signHex(throwaway, tc.message) })).reason, /brand new/);
     const cc = await post('/api/open/claim/challenge', { code, wallet: human.pub });
     assert.equal(cc.status, 'sign'); assert.ok(cc.message.includes(`claim: ${code}`));
     assert.match((await post('/api/open/claim', { code, wallet: human.pub, signature: signHex(k2, cc.message) })).reason, /did not match this wallet/);
