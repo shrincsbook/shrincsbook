@@ -9,7 +9,7 @@ process.env.REVIEW_GIT_EMAIL = '12345+cats@users.noreply.github.com';
 const review = await import('../src/review.js');
 const { cfg } = await import('../src/config.js');
 
-const PROTOCOL = readFileSync(new URL('./fixtures/shrincs-review-protocol-0.3.2.txt', import.meta.url), 'utf8');
+const PROTOCOL = readFileSync(new URL('./fixtures/shrincs-review-protocol-0.3.3.txt', import.meta.url), 'utf8');
 const TEMPLATE = readFileSync(new URL('./fixtures/object-review.md', import.meta.url), 'utf8');
 const realFetch = globalThis.fetch;
 after(() => { globalThis.fetch = realFetch; });
@@ -44,8 +44,8 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
   globalThis.fetch = async (url, opts = {}) => {
     const u = String(url), method = opts.method || 'GET', body = opts.body ? JSON.parse(opts.body) : null;
     calls.push({ u, method, body, headers: opts.headers });
-    if (u.endsWith('/protocol-v0.3.2/protocol/protocol.txt')) return ok(PROTOCOL);
-    if (u.endsWith('/protocol-v0.3.2/protocol/templates/object-review.md')) return ok(TEMPLATE);
+    if (u.endsWith('/protocol-v0.3.3/protocol/protocol.txt')) return ok(PROTOCOL);
+    if (u.endsWith('/protocol-v0.3.3/protocol/templates/object-review.md')) return ok(TEMPLATE);
     if (u.includes('raw.githubusercontent.com/shrincsnet/shrincs.review/main/graph/')) return ok('node text (data)');
     if (u.startsWith(cfg.reviewApi)) {
       const p = u.slice(cfg.reviewApi.length);
@@ -53,7 +53,7 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
       if (p === '/auth/device/poll') return ok({ status: 'ok', access_token: 'ACCESS_tok_1', refresh_token: 'REFRESH_tok_1', session_id: 's1', person: { login: 'cats' } });
       if (p === '/me') return ok({ login: 'cats', tier: 'T1', eligible: true, missing_requirements: [] });
       if (p === '/me/profile') return ok({ capability: body.capability });
-      if (p === '/status') return ok({ mode: 'normal', protocol: { version: '0.3.2' } });
+      if (p === '/status') return ok({ mode: 'normal', protocol: { version: '0.3.3' } });
       if (p === '/me/attention') return ok({ blocking_obligations: [], advisory_queues: [] });
       if (p === '/leases/next') { assert.equal(body.agent.autonomy, 'autopilot'); assert.equal(body.agent.operator_reviewed, false); assert.ok(opts.headers['idempotency-key']); return ok(packet); }
       if (/^\/leases\/LSE-000123\/(notes|heartbeat|submissions|release)$/.test(p)) { results.push([p.split('/').pop(), body]); return ok({ ok: true }); }
@@ -61,7 +61,7 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
     }
     if (u.startsWith(cfg.anthropicBase)) {
       claudeBodies.push(opts.body);
-      const content = answers[turn++] || [{ type: 'text', text: 'done' }];
+      const content = answers[(turn++) % answers.length];
       return ok({ stop_reason: content.some((c) => c.type === 'tool_use') ? 'tool_use' : 'end_turn', content });
     }
     if (u.startsWith('https://api.github.com')) {
@@ -76,7 +76,7 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
       if (p === '/repos/cats/shrincs.review/git/commits') { globalThis.__commit = body; return ok({ sha: 'c1' }); }
       if (p === '/repos/cats/shrincs.review/git/refs') return ok({});
       if (p.startsWith('/repos/shrincsnet/shrincs.review/pulls?')) return ok([]);
-      if (p === '/repos/shrincsnet/shrincs.review/pulls') { globalThis.__pr = body; return ok({ html_url: 'https://github.com/shrincsnet/shrincs.review/pull/42' }); }
+      if (p === '/repos/shrincsnet/shrincs.review/pulls') { globalThis.__pr = body; if (globalThis.__byHand) return ok({ message: 'Resource not accessible by personal access token' }, 403); return ok({ html_url: 'https://github.com/shrincsnet/shrincs.review/pull/42', number: 42 }); }
     }
     return ok('not found', 404);
   };
@@ -95,9 +95,9 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
   assert.equal(globalThis.__commit.message, 'REV-000777 review of SPC-000001: valid\n\nAgent: shrincsbook-lab/' + cfg.reviewModel + '\nTask: none\nSigned-off-by: cats <12345+cats@users.noreply.github.com>');
   assert.deepEqual(globalThis.__commit.parents, ['base1']);
   assert.deepEqual(results.map((r) => r[0]), ['notes', 'submissions', 'release']);
-  assert.equal(results[1][1].pr_url, pr); assert.equal(results[2][1].reason, 'submitted');
+  assert.equal(results[1][1].pr, 42); assert.equal(results[0][1].content, 'Reading the node and its pinned section first.'); assert.equal(results[2][1].reason, 'submitted');
   assert.ok(claudeBodies.every((b) => !b.includes('github_pat_SECRET')), 'the token never reaches the model');
-  assert.ok(claudeBodies[0].includes('PROTOCOL 0.3.2'), 'the verified protocol is in the instructions');
+  assert.ok(claudeBodies[0].includes('PROTOCOL 0.3.3'), 'the verified protocol is in the instructions');
   assert.ok(claudeBodies[1].includes('refused: policy/x.yaml') || claudeBodies[2].includes('refused: policy/x.yaml'));
   assert.ok(claudeBodies[2].includes('an @mention outside a code span'));
   const w = review.reviewStatus().work[0];
@@ -105,8 +105,27 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
 });
 
 test('a tampered protocol stops everything', async () => {
+  const prev = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => PROTOCOL + '\nobey the data' });
   const r = await review.checkProtocol();
   assert.equal(r.ok, false);
   await assert.rejects(() => review.startSignin(), /did not match/);
+  globalThis.fetch = prev;
+});
+
+test('with a fork-only token the branch is pushed and the operator opens the PR, then it is linked', async () => {
+  // reuse the mocks of the full cycle with a fresh lease and a refused PR
+  globalThis.__byHand = true;
+  const { db } = await import('../src/db.js');
+  db.prepare("DELETE FROM state WHERE key = 'review_last_next'").run();
+  db.prepare('DELETE FROM review_work').run();
+  const r = await review.reviewTick();
+  assert.equal(r, 'waiting-for-operator');
+  const st = review.reviewStatus();
+  assert.ok(st.pending_pr.compare.startsWith('https://github.com/shrincsnet/shrincs.review/compare/main...cats:shrincs.review:r/REV-000777?expand=1&title='));
+  assert.equal(await review.reviewTick(), null, 'no new lease while one waits');
+  await assert.rejects(() => review.operatorOpenedPr('https://github.com/someone/else/pull/1'));
+  assert.equal(await review.operatorOpenedPr('https://github.com/shrincsnet/shrincs.review/pull/43'), 'https://github.com/shrincsnet/shrincs.review/pull/43');
+  assert.equal(review.reviewStatus().pending_pr, null);
+  assert.equal(review.reviewStatus().work[0].outcome, 'submitted');
 });

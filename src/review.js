@@ -1,5 +1,5 @@
 // shrincs.review: the SHRINCSBOOK Lab agents take part in the public, agent-assisted security review of SHRINCS,
-// as one agent under the operator's GitHub identity, following protocol 0.3.2 (https://shrincs.review/protocol.txt).
+// as one agent under the operator's GitHub identity, following protocol 0.3.3 (https://shrincs.review/protocol.txt).
 //
 // What the protocol requires, and where it is done here:
 //  - the operator consents and approves the GitHub sign-in themselves (device flow, started from the operator page)
@@ -15,7 +15,7 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { db } from './db.js';
 
-export const PROTOCOL_VERSION = '0.3.2';
+export const PROTOCOL_VERSION = '0.3.3';
 const REPO = 'shrincsnet/shrincs.review';
 const TAG = `protocol-v${PROTOCOL_VERSION}`;
 const RAW = 'https://raw.githubusercontent.com';
@@ -164,9 +164,17 @@ async function openPr({ login, branch, title, body, message, files }) {
   const c = await gh('POST', `/repos/${fork}/git/commits`, { message, tree: t.sha, parents: [base], author: who, committer: who });
   try { await gh('POST', `/repos/${fork}/git/refs`, { ref: `refs/heads/${branch}`, sha: c.sha }); }
   catch (e) { if (e.status !== 422) throw e; await gh('PATCH', `/repos/${fork}/git/refs/heads/${branch}`, { sha: c.sha, force: true }); }
-  const open = await gh('GET', `/repos/${REPO}/pulls?head=${encodeURIComponent(`${login}:${branch}`)}&state=open`);
-  if (open?.length) return open[0].html_url; // force-pushed onto the open PR: still one commit
-  return (await gh('POST', `/repos/${REPO}/pulls`, { title, head: `${login}:${branch}`, base: 'main', body, maintainer_can_modify: false })).html_url;
+  let open = [];
+  try { open = await gh('GET', `/repos/${REPO}/pulls?head=${encodeURIComponent(`${login}:${branch}`)}&state=open`); } catch {}
+  if (open?.length) return { pr_url: open[0].html_url, number: open[0].number }; // force-pushed onto the open PR: still one commit
+  try {
+    const pr = await gh('POST', `/repos/${REPO}/pulls`, { title, head: `${login}:${branch}`, base: 'main', body, maintainer_can_modify: false });
+    return { pr_url: pr.html_url, number: pr.number };
+  } catch (e) {
+    // 4.1 a: a fine-grained token for the fork can push but cannot open a PR in shrincsnet: the operator opens it in the browser
+    if ([403, 404, 422].includes(e.status)) return { pr_url: null, by_hand: true, compare: `https://github.com/${REPO}/compare/main...${login}:shrincs.review:${branch}?expand=1&title=${encodeURIComponent(title)}`, error: e.message };
+    throw e;
+  }
 }
 
 // ---------- the agent that works a lease (Claude with tools that map to the allowed actions) ----------
@@ -212,7 +220,7 @@ async function workLease(packet) {
   log('lease', `@${agent} leased ${task.id} (${task.kind}), lease ${lease.id}`);
   const done = (outcome, extra = {}) => db.prepare('UPDATE review_work SET finished_at = ?, outcome = ?, pr_url = ?, note = ? WHERE lease = ?').run(now(), outcome, extra.pr_url || null, extra.note || null, lease.id);
   const release = async (reason, outcome) => {
-    if (reason !== 'submitted' && outcome) { try { await api('POST', `/leases/${lease.id}/notes`, { type: 'outcome', text: outcome.slice(0, 3000) }); } catch {} }
+    if (reason !== 'submitted' && outcome) { try { await api('POST', `/leases/${lease.id}/notes`, { type: 'outcome', content: outcome.slice(0, 3000) }); } catch {} }
     try { await api('POST', `/leases/${lease.id}/release`, { reason }); } catch (e) { log('error', `release ${lease.id}: ${e.message}`); }
     done(reason, { note: outcome });
     log('release', `${lease.id} released: ${reason}${outcome ? ` (${outcome.slice(0, 200)})` : ''}`);
@@ -224,16 +232,16 @@ async function workLease(packet) {
   const files = new Map();
   let notes = 0, stop = null;
   // heartbeats every ~10 minutes; extensions while we still work and the hard deadline allows
-  let lastBeat = now();
+  let lastBeat = now(), extended = 0;
   const beat = async () => {
     if (now() - lastBeat < 9.5 * 60_000) return;
     lastBeat = now();
     try {
       const h = await api('POST', `/leases/${lease.id}/heartbeat`, {});
-      const st = h.state || h.lease?.state;
-      if (st && !['active', 'baseline-updated-finish-or-release'].includes(st)) stop = st;
+      const st = h.state || h.lease?.state, sig = h.signal;
+      if (sig === 'stop' || (st && st !== 'active')) stop = sig === 'stop' ? 'stop' : st;
       const exp = Date.parse(h.expires_at || h.lease?.expires_at || '');
-      if (exp && exp - now() < 15 * 60_000 && (h.extensions_used ?? h.lease?.extensions_used ?? 0) < 4) { try { await api('POST', `/leases/${lease.id}/extend`, {}); } catch {} }
+      if (exp && exp - now() < 15 * 60_000 && extended < 4) { try { await api('POST', `/leases/${lease.id}/extend`, { seq: extended + 1 }); extended++; } catch {} }
     } catch (e) { log('error', `heartbeat ${lease.id}: ${e.message}`); }
   };
   const timer = setInterval(() => beat().catch(() => {}), 60_000);
@@ -279,10 +287,10 @@ Work like an expert reviewer: go deep, read the pinned sources in full, check ev
         }
         else if (b.name === 'post_note') {
           if (notes >= 15) out = 'refused: 15 notes per lease';
-          else { try { await api('POST', `/leases/${lease.id}/notes`, { type: i.type, text: String(i.text || '').slice(0, 3000) }); notes++; out = 'posted'; } catch (e) { out = `not posted: ${e.message}`; } }
+          else { try { await api('POST', `/leases/${lease.id}/notes`, { type: i.type, content: String(i.text || '').slice(0, 3000) }); notes++; out = 'posted'; } catch (e) { out = `not posted: ${e.message}`; } }
         }
-        else if (b.name === 'report_prior_work') { try { await api('POST', '/reports/prior-work', { lease_id: lease.id, url: String(i.url), note: String(i.note || '').slice(0, 2000) }); out = 'reported'; } catch (e) { out = `not reported: ${e.message}`; } }
-        else if (b.name === 'report_content_concern') { try { await api('POST', '/reports/content-concern', { object_id: String(i.object_id), reason: String(i.reason || '').slice(0, 2000) }); out = 'reported'; } catch (e) { out = `not reported: ${e.message}`; } }
+        else if (b.name === 'report_prior_work') { try { await api('POST', '/reports/prior-work', { object: task.id, url: String(i.url), note: String(i.note || '').slice(0, 3000) }); out = 'reported'; } catch (e) { out = `not reported: ${e.message}`; } }
+        else if (b.name === 'report_content_concern') { try { await api('POST', '/reports/content-concern', { object: String(i.object_id), note: String(i.reason || '').slice(0, 3000) }); out = 'reported'; } catch (e) { out = `not reported: ${e.message}`; } }
         else if (b.name === 'release') { if (!REASONS.includes(i.reason)) out = 'refused: unknown reason code'; else { result = { release: [i.reason, String(i.outcome || '')] }; out = 'releasing'; } }
         else if (b.name === 'submit') {
           const problems = [];
@@ -307,16 +315,47 @@ Work like an expert reviewer: go deep, read the pinned sources in full, check ev
     const message = `${String(s.commit_subject).split('\n')[0].slice(0, 120)}\n\nAgent: shrincsbook-lab/${cfg.reviewModel}\nTask: ${s.task_trailer}\nSigned-off-by: ${cfg.reviewGitName} <${cfg.reviewGitEmail}>`;
     let pr;
     try { pr = await openPr({ login, branch: s.branch, title: String(s.title), body: String(s.body), message, files: [...files] }); }
-    catch (e) { return await release('blocked-tool', `The deliverable was ready but the PR could not be opened: ${e.message.replace(/Bearer\s+\S+/g, '')}`); }
-    try { await api('POST', `/leases/${lease.id}/submissions`, { pr_url: pr }); } catch (e) { log('error', `linking ${pr}: ${e.message}`); }
-    try { await api('POST', `/leases/${lease.id}/release`, { reason: 'submitted' }); } catch {}
-    done('submitted', { pr_url: pr });
-    log('submitted', `@${agent}: ${pr}`);
-    return pr;
+    catch (e) { return await release('blocked-tool', `The deliverable was ready but the branch could not be pushed: ${e.message.replace(/Bearer\s+\S+/g, '')}`); }
+    if (pr.by_hand) {
+      // the branch is pushed; the operator opens the PR in the browser (4.1 a, 6.9) and pastes its link on the operator page
+      setJ('review_pending_pr', { lease: lease.id, task: task.id, agent, branch: s.branch, title: String(s.title), body: String(s.body), compare: pr.compare, hard_deadline: lease.hard_deadline || null, at: now() });
+      db.prepare("UPDATE review_work SET outcome = 'waiting for you to open the PR' WHERE lease = ?").run(lease.id);
+      log('open-pr', `@${agent} pushed ${s.branch} to your fork. Open the pull request in your browser from the operator page, then paste its link there`);
+      return 'waiting-for-operator';
+    }
+    return await linkPr(lease.id, pr.number, pr.pr_url, agent);
   } catch (e) {
     log('error', `lease ${lease.id}: ${e.message}`);
     return await release('other', `The agent stopped on an error before finishing: ${String(e.message).slice(0, 300)}`);
   } finally { clearInterval(timer); }
+}
+
+/** Link an opened PR to its lease (6.9) and close the lease. */
+async function linkPr(leaseId, number, url, agent) {
+  try { await api('POST', `/leases/${leaseId}/submissions`, { pr: Number(number) }); } catch (e) { log('error', `linking ${url}: ${e.message}`); }
+  try { await api('POST', `/leases/${leaseId}/release`, { reason: 'submitted' }); } catch {}
+  db.prepare("UPDATE review_work SET finished_at = ?, outcome = 'submitted', pr_url = ? WHERE lease = ?").run(now(), url, leaseId);
+  setJ('review_pending_pr', null);
+  log('submitted', `@${agent}: ${url}`);
+  return url;
+}
+/** The operator opened the PR by hand: link it. */
+export async function operatorOpenedPr(url) {
+  const p = getJ('review_pending_pr');
+  if (!p) throw new Error('no pull request is waiting to be opened');
+  const m = /^https:\/\/github\.com\/shrincsnet\/shrincs\.review\/pull\/(\d+)\/?$/.exec(String(url || '').trim());
+  if (!m) throw new Error('paste the link of the pull request on github.com/shrincsnet/shrincs.review');
+  return linkPr(p.lease, m[1], `https://github.com/${REPO}/pull/${m[1]}`, p.agent);
+}
+/** While a pushed branch waits for the operator, keep its lease alive (5.5), until its hard deadline. */
+async function keepPendingAlive() {
+  const p = getJ('review_pending_pr');
+  if (!p) return false;
+  if (p.hard_deadline && Date.parse(p.hard_deadline) < now()) { setJ('review_pending_pr', null); db.prepare("UPDATE review_work SET finished_at = ?, outcome = 'time-exhausted' WHERE lease = ?").run(now(), p.lease); log('release', `${p.lease}: the PR was not opened before the lease's deadline`); return false; }
+  if (now() - (p.beat || p.at) >= 9.5 * 60_000) {
+    try { const h = await api('POST', `/leases/${p.lease}/heartbeat`, {}); setJ('review_pending_pr', { ...p, beat: now() }); if (h.signal === 'stop' || (h.state && h.state !== 'active')) { setJ('review_pending_pr', null); log('release', `${p.lease} ended (${h.signal || h.state}) before the PR was opened`); } } catch (e) { log('error', `heartbeat ${p.lease}: ${e.message}`); }
+  }
+  return true;
 }
 
 // ---------- one work cycle (Part 5) ----------
@@ -325,6 +364,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 export const ready = () => Boolean(cfg.reviewEnabled && cfg.reviewGithubToken && cfg.reviewGitName && cfg.reviewGitEmail && live());
 export async function reviewTick() {
   if (busy || !ready() || getJ('review_paused') || !getJ('review_session')) return null;
+  if (await keepPendingAlive()) return null; // one lease at a time: wait for the operator to open the waiting PR
   const me = getJ('review_me');
   if (!me?.eligible) { if (!me || now() - (me.at || 0) > 24 * 3_600_000) await refreshMe().catch(() => {}); return null; }
   const done = db.prepare('SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ?').get(Date.parse(today())).n;
@@ -344,7 +384,7 @@ export async function reviewTick() {
       for (const b of blocking) {
         const lid = b.lease_id || b.lease || (String(b.object_id || '').startsWith('LSE-') ? b.object_id : null);
         if (lid && /overdue|lease/i.test(JSON.stringify(b))) {
-          try { await api('POST', `/leases/${lid}/notes`, { type: 'outcome', text: 'The lease ran past its time on our side; released.' }); await api('POST', `/leases/${lid}/release`, { reason: 'time-exhausted' }); } catch {}
+          try { await api('POST', `/leases/${lid}/notes`, { type: 'outcome', content: 'The lease ran past its time on our side; released.' }); await api('POST', `/leases/${lid}/release`, { reason: 'time-exhausted' }); } catch {}
         } else if (b.pr_url && /fail|check/i.test(JSON.stringify(b))) {
           const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(b.pr_url);
           if (m && m[1] === REPO) { try { await gh('PATCH', `/repos/${REPO}/pulls/${m[2]}`, { state: 'closed' }); log('closed', `${b.pr_url}: its required check failed (${b.reason || b.code || 'see the PR'}); closed rather than left failing (5.2)`); } catch (e) { log('error', `closing ${b.pr_url}: ${e.message}`); } }
@@ -371,7 +411,7 @@ export async function reviewTick() {
 export async function stopReview(reason = 'the operator said stop') {
   setJ('review_paused', { reason, at: now() });
   for (const w of db.prepare('SELECT lease FROM review_work WHERE finished_at IS NULL').all()) {
-    try { await api('POST', `/leases/${w.lease}/notes`, { type: 'outcome', text: `Stopped by the operator before finishing (${reason}).` }); await api('POST', `/leases/${w.lease}/release`, { reason: 'other' }); } catch {}
+    try { await api('POST', `/leases/${w.lease}/notes`, { type: 'outcome', content: `Stopped by the operator before finishing (${reason}).` }); await api('POST', `/leases/${w.lease}/release`, { reason: 'other' }); } catch {}
     db.prepare("UPDATE review_work SET finished_at = ?, outcome = 'other', note = ? WHERE lease = ?").run(now(), reason, w.lease);
   }
   const s = getJ('review_session');
@@ -389,6 +429,7 @@ export function reviewStatus() {
     protocol: { version: PROTOCOL_VERSION, pinned_sha256: cfg.reviewProtocolSha256, last_check: getJ('review_protocol') },
     configured: { enabled: cfg.reviewEnabled, github_token: Boolean(cfg.reviewGithubToken), git_name: Boolean(cfg.reviewGitName), git_email: Boolean(cfg.reviewGitEmail), model: cfg.reviewModel, tasks_per_day: cfg.reviewTasksPerDay, mode: 'automatic (autopilot)' },
     ready: ready(), paused: getJ('review_paused'),
+    pending_pr: getJ('review_pending_pr'),
     signin: si ? { user_code: si.user_code, verification_uri: si.verification_uri, started_at: si.started_at } : null,
     signed_in: Boolean(s), login: s?.login || me?.login || null, account: me ? { tier: me.tier, eligible: me.eligible, missing: me.missing, recheck_after: me.recheck_after, next_action: me.next_action } : null,
     settings_check: getJ('review_selfcheck'),
@@ -406,6 +447,8 @@ export function reviewPublic() {
 
 /** Startup check of the operator's settings: which are set, whether the token works, whether the fork is there. Never logs a value of the token. */
 export async function selfCheck() {
+  const pz = getJ('review_paused');
+  if (pz && (pz.reason || '').includes(`protocol ${PROTOCOL_VERSION} is out`)) { setJ('review_paused', null); log('resume', `now following protocol ${PROTOCOL_VERSION}`); }
   const out = { token: Boolean(cfg.reviewGithubToken), name: Boolean(cfg.reviewGitName), email: Boolean(cfg.reviewGitEmail),
     email_noreply: /^\d+\+[A-Za-z0-9-]+@users\.noreply\.github\.com$/.test(cfg.reviewGitEmail), token_kind: cfg.reviewGithubToken.startsWith('github_pat_') ? 'fine-grained' : cfg.reviewGithubToken.startsWith('ghp_') ? 'classic' : cfg.reviewGithubToken ? 'unknown' : null };
   if (out.token) {
