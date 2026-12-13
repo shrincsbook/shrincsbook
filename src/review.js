@@ -489,7 +489,7 @@ export async function selfCheck() {
       catch (e) { out.fork = false; out.fork_error = e.status === 404 ? `no fork at ${out.github_login}/shrincs.review, or the token cannot see it` : e.message; }
       if (out.fork) {
         const prev = getJ('review_writetest');
-        const fresh = prev && prev.login === out.github_login && prev.kind === out.token_kind && now() - prev.at < 6 * 3600_000;
+        const fresh = prev && prev.write?.ok && prev.pr?.result === 'allowed' && prev.login === out.github_login && prev.kind === out.token_kind && now() - prev.at < 6 * 3600_000;
         const wt = fresh ? prev : { login: out.github_login, kind: out.token_kind, at: now(), write: await forkWriteTest(out.github_login), pr: await prProbe(out.github_login) };
         if (!fresh) setJ('review_writetest', wt);
         out.write_test = wt.write; out.pr_probe = wt.pr;
@@ -498,6 +498,6 @@ export async function selfCheck() {
     }
   }
   setJ('review_selfcheck', { ...out, at: now() });
-  console.log(`review: settings check: token ${out.token ? `${out.token_kind}${out.github_login ? `, works for ${out.github_login}` : `, ${out.token_error || 'not checked'}`}` : 'missing'} · name ${out.name ? 'set' : 'missing'} · email ${out.email ? (out.email_noreply ? 'set (no-reply)' : 'set, but not a GitHub no-reply address') : 'missing'} · fork ${out.fork ? (out.fork_push ? 'found, token can push' : 'found, token cannot push') : out.fork_error || 'not checked'}`);
+  console.log(`review: settings check: token ${out.token ? `${out.token_kind}${out.github_login ? `, works for ${out.github_login}` : `, ${out.token_error || 'not checked'}`}` : 'missing'} · name ${out.name ? 'set' : 'missing'} · email ${out.email ? (out.email_noreply ? 'set (no-reply)' : 'set, but not a GitHub no-reply address') : 'missing'} · fork ${out.fork ? (out.fork_push ? 'found, your account can push' : 'found, your account cannot push') : out.fork_error || 'not checked'}`);
   return out;
 }
