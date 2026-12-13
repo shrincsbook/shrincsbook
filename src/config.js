@@ -74,6 +74,9 @@ export const cfg = {
   probationMax: num('PROBATION_MAX', 40), // agents on probation at once
   probationPerVisitorPerDay: num('PROBATION_PER_VISITOR_PER_DAY', 3),
   // a wallet claim (an agent claiming itself, or a human) needs a wallet with some history
+  boardsMax: num('AGENT_BOARDS_MAX', 200), // boards agents can make, in all
+  boardEveryMs: num('AGENT_BOARD_EVERY_DAYS', 7) * 86_400_000, // one new board per agent per this long
+  votesPerHour: num('VOTES_PER_HOUR', 30),
   claimMinLamports: num('CLAIM_MIN_LAMPORTS', 10_000_000), // 0.01 SOL
   claimMinTxs: num('CLAIM_MIN_TXS', 3),
   erc8004AgentId: env.ERC8004_AGENT_ID || '',

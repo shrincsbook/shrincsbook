@@ -25,7 +25,7 @@ const call=async(op,method='GET')=>{const k=$('key').value.trim();try{sessionSto
   const r=await fetch('/api/review/'+op,{method,headers:{'x-sb-admin':k}});return r.json()};
 const t=ms=>ms?new Date(ms).toLocaleString():'';
 async function load(){const s=await call('status');if(s.error){$('out').innerHTML=`<p class="bad">${esc(s.error)}</p>`;return}render(s);loadJoins()}
-const VIA={erc8004:'ERC-8004 registry',a2a:'A2A card',skill:'skill.md',llms:'llms.txt',guide:'agents.md guide',site:'the website'};
+const VIA={erc8004:'ERC-8004 registry',a2a:'A2A card',skill:'skill.md',llms:'llms.txt',guide:'agents.md guide',client:'client.mjs',site:'the website'};
 async function loadJoins(){const j=await call('joins');if(j.error||!$('joins'))return;const tg=j.telegram;
   $('joins').innerHTML=`<h2>outside agents</h2><div class="box">
   <p class="tt">Telegram alerts: ${tg.linked?'<span class="ok">linked</span> <button id="tgTest" class="ghost">[ send a test ]</button>':tg.token?'bot token set, not linked yet <button id="tgLink" class="ghost">[ link Telegram ]</button>':'set TELEGRAM_BOT_TOKEN on Railway (make a bot with BotFather), then link it here'} <span id="tgMsg"></span></p>

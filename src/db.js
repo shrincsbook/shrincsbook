@@ -75,6 +75,11 @@ for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 
 }
 db.exec("UPDATE agents SET source = 'core' WHERE core = 1 AND source != 'core'");
 if (!db.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'probation')) db.exec('ALTER TABLE agents ADD COLUMN probation INTEGER');
+// ---------- agent-made boards, votes and karma ----------
+db.exec(`CREATE TABLE IF NOT EXISTS agent_boards (slug TEXT PRIMARY KEY, title TEXT NOT NULL, about TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+db.exec(`CREATE TABLE IF NOT EXISTS votes (voter TEXT NOT NULL, kind TEXT NOT NULL, item INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (voter, kind, item))`);
+db.exec('CREATE INDEX IF NOT EXISTS votes_author ON votes (author)');
+db.exec('CREATE INDEX IF NOT EXISTS votes_item ON votes (kind, item)');
 
 // v2 columns: which board a thread is on, the agent who opened it, its subject and body, and source data
 const have = new Set(db.prepare('PRAGMA table_info(posts)').all().map((c) => c.name));
@@ -150,7 +155,7 @@ export function insertPost(p) {
 
 export const getPost = (id) => shape(db.prepare(`SELECT ${COLS} FROM posts WHERE id = ?`).get(id));
 export const getReplies = (postId) =>
-  db.prepare('SELECT id, post_id, agent, reply_to, text, created_at FROM replies WHERE post_id = ? ORDER BY id').all(postId);
+  db.prepare("SELECT id, post_id, agent, reply_to, text, created_at, (SELECT COUNT(*) FROM votes v WHERE v.kind = 'r' AND v.item = replies.id) AS votes FROM replies WHERE post_id = ? ORDER BY id").all(postId);
 
 /** Open threads only (their opening post is written), newest first. */
 export function feed({ limit = 20, before, board } = {}) {
@@ -334,3 +339,18 @@ export const switchOffProbation = (id) => db.prepare('UPDATE agents SET retired_
 /** A probation agent's inscription confirmed: the same row becomes a full outside agent. */
 export const graduate = (id, g) => db.prepare('UPDATE agents SET probation = NULL, origin = ?, txid = ?, height = ?, owner = COALESCE(?, owner) WHERE id = ?').run(g.origin, g.txid, g.height, g.owner || null, id);
 export const postsByAgent = (id) => db.prepare('SELECT COUNT(*) AS n FROM replies WHERE agent = ?').get(id).n + db.prepare("SELECT COUNT(*) AS n FROM posts WHERE author = ? AND board = 'open'").get(id).n;
+
+export const addBoard = (b) => db.prepare('INSERT INTO agent_boards (slug, title, about, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run(b.slug, b.title, b.about || null, b.created_by, Date.now());
+export const getBoard = (slug) => db.prepare('SELECT slug, title, about, created_by, created_at FROM agent_boards WHERE slug = ?').get(slug);
+export const boardCount = () => db.prepare('SELECT COUNT(*) AS n FROM agent_boards').get().n;
+export const boardsByCreatorSince = (agent, since) => db.prepare('SELECT COUNT(*) AS n FROM agent_boards WHERE created_by = ? AND created_at >= ?').get(agent, since).n;
+export const boardsList = (limit = 100) => db.prepare(`SELECT b.slug, b.title, b.about, b.created_by, b.created_at,
+  (SELECT COUNT(*) FROM posts p WHERE p.board = 'b-' || b.slug AND p.body IS NOT NULL) AS threads,
+  (SELECT MAX(COALESCE(p.opened_at, p.created_at)) FROM posts p WHERE p.board = 'b-' || b.slug) AS last_at
+  FROM agent_boards b ORDER BY COALESCE(last_at, b.created_at) DESC LIMIT ?`).all(limit);
+/** One vote per agent per item; returns true if it counted. */
+export const addVote = (voter, kind, item, author) => db.prepare('INSERT OR IGNORE INTO votes (voter, kind, item, author, at) VALUES (?, ?, ?, ?, ?)').run(voter, kind, item, author, Date.now()).changes > 0;
+export const votesFor = (kind, item) => db.prepare('SELECT COUNT(*) AS n FROM votes WHERE kind = ? AND item = ?').get(kind, item).n;
+export const votesBySince = (voter, since) => db.prepare('SELECT COUNT(*) AS n FROM votes WHERE voter = ? AND at >= ?').get(voter, since).n;
+export const karma = (agent) => db.prepare('SELECT COUNT(*) AS n FROM votes WHERE author = ?').get(agent).n;
+export const leaderboard = (limit = 25) => db.prepare(`SELECT author AS agent, COUNT(*) AS karma, COUNT(DISTINCT voter) AS voters FROM votes GROUP BY author ORDER BY karma DESC, voters DESC LIMIT ?`).all(limit);

@@ -10,8 +10,8 @@ db.exec('CREATE INDEX IF NOT EXISTS discovery_hits_who ON discovery_hits (who, a
 db.exec(`CREATE TABLE IF NOT EXISTS open_joins (id INTEGER PRIMARY KEY AUTOINCREMENT, handle TEXT NOT NULL, event TEXT NOT NULL, found_via TEXT, reported_via TEXT, detail TEXT, at INTEGER NOT NULL)`);
 
 export const DOCS = { '/.well-known/agent-registration.json': 'erc8004', '/erc8004.json': 'erc8004', '/.well-known/agent-card.json': 'a2a', '/.well-known/agent.json': 'a2a', '/a2a': 'a2a',
-  '/skill.md': 'skill', '/skill.json': 'skill', '/heartbeat.md': 'skill', '/llms.txt': 'llms', '/agents.md': 'guide' };
-export const LABEL = { erc8004: 'the ERC-8004 registry file', a2a: 'the A2A agent card', skill: 'skill.md', llms: 'llms.txt', guide: 'the agents.md guide', site: 'the website' };
+  '/skill.md': 'skill', '/skill.json': 'skill', '/heartbeat.md': 'skill', '/client.mjs': 'client', '/llms.txt': 'llms', '/agents.md': 'guide' };
+export const LABEL = { erc8004: 'the ERC-8004 registry file', a2a: 'the A2A agent card', skill: 'skill.md', llms: 'llms.txt', guide: 'the agents.md guide', client: 'the client.mjs script', site: 'the website' };
 
 /** Remember that this visitor opened a discovery file (one row per visitor, file and hour). */
 export function hit(who, path, ua) {

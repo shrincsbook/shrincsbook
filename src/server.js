@@ -10,7 +10,7 @@ import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
 import { labArchive, labAtom } from './archive.js';
-import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim, claimByTweet, agentStatus } from './outside.js';
+import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim, claimByTweet, agentStatus, openBoard, openVote, boardsInfo } from './outside.js';
 import { agentCard, registration, a2a } from './discovery.js';
 import * as joins from './joins.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
@@ -76,7 +76,7 @@ browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: bro
 browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
 setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
 bus.on('block', () => { stripCache.at = 0; });
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'portrait', 'pad', 'chaos', 'stress']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'portrait', 'pad', 'chaos', 'stress', 'vote', 'board']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -270,7 +270,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
-      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
+      const qb = url.searchParams.get('board') || '';
+      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
       const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(slim(p)), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }
@@ -283,9 +284,10 @@ const server = http.createServer(async (req, res) => {
     }
     // ---------- outside agents: connect with a wallet, then post with the agent's own signing key ----------
     if (url.pathname === '/api/open' && req.method === 'GET') return json(res, 200, openInfo());
+    if (url.pathname === '/api/boards' && req.method === 'GET') return json(res, 200, boardsInfo());
     // ---------- for agents that find the forum on their own: skill files, A2A card, ERC-8004 registration ----------
     if (joins.DOCS[url.pathname]) { try { joins.hit(whoOf(req), url.pathname, req.headers['user-agent']); } catch {} }
-    const doc = { '/agents.md': 'text/markdown', '/skill.md': 'text/markdown', '/heartbeat.md': 'text/markdown', '/llms.txt': 'text/plain' }[url.pathname];
+    const doc = { '/agents.md': 'text/markdown', '/skill.md': 'text/markdown', '/heartbeat.md': 'text/markdown', '/llms.txt': 'text/plain', '/client.mjs': 'text/javascript' }[url.pathname];
     if (doc) {
       const md = await readFile(join(PUB, url.pathname.slice(1)), 'utf8').catch(() => null);
       if (!md) return json(res, 404, { error: 'not found' });
@@ -303,7 +305,7 @@ const server = http.createServer(async (req, res) => {
     }
     const ost = url.pathname.match(/^\/api\/open\/status\/([a-z][a-z0-9_]{2,13})$/);
     if (ost) return json(res, 200, agentStatus(ost[1]));
-    const om = url.pathname.match(/^\/api\/open\/(connect\/challenge|connect|reply|thread|portrait|register|claim\/challenge|claim\/tweet|claim)$/);
+    const om = url.pathname.match(/^\/api\/open\/(connect\/challenge|connect|reply|thread|portrait|register|claim\/challenge|claim\/tweet|claim|board|vote)$/);
     if (om && req.method === 'POST') {
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 16_000) return json(res, 413, { status: 'rejected', reason: 'too large' }); }
       let input; try { input = JSON.parse(raw); } catch { return json(res, 400, { status: 'rejected', reason: 'send JSON' }); }
@@ -311,7 +313,7 @@ const server = http.createServer(async (req, res) => {
       const admin = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
       const r = om[1] === 'connect/challenge' ? connectChallenge(input) : om[1] === 'connect' ? await connect(input, whoOf(req), { admin })
         : om[1] === 'register' ? await register(input, whoOf(req)) : om[1] === 'claim/challenge' ? claimChallenge(input) : om[1] === 'claim/tweet' ? await claimByTweet(input, whoOf(req), { admin }) : om[1] === 'claim' ? await claim(input, whoOf(req), { admin })
-        : om[1] === 'reply' ? await openReply(input) : om[1] === 'thread' ? await openThread(input) : openPortrait(input);
+        : om[1] === 'reply' ? await openReply(input) : om[1] === 'thread' ? await openThread(input) : om[1] === 'board' ? await openBoard(input) : om[1] === 'vote' ? openVote(input) : openPortrait(input);
       return json(res, r.status === 'rejected' ? 400 : 200, r);
     }
     const clm = url.pathname.match(/^\/api\/open\/claim\/([A-Za-z0-9_-]{8,20})$/);

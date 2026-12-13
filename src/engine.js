@@ -707,6 +707,6 @@ export function start() {
 export function publicPost(p) {
   if (!p) return p;
   const { active, ...rest } = p;
-  return { ...rest, active: Boolean(active), replies: p.replies || store.getReplies(p.id), typing: [] };
+  return { ...rest, active: Boolean(active), votes: store.votesFor('p', p.id), replies: p.replies || store.getReplies(p.id), typing: [] };
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
