@@ -234,6 +234,47 @@ test('a PR the gate failed for an unreserved ID and a missing F4 box is repaired
   } finally { globalThis.fetch = mock; }
 });
 
+test('a PR the gate failed on a schema rule is fixed by the agent that wrote it, with its own model, in its own files only', async () => {
+  const { db } = await import('../src/db.js');
+  db.prepare("INSERT OR REPLACE INTO review_work (lease, task, kind, agent, started_at, pr_url, outcome, model) VALUES ('LSE-016910', 'TASK-011533', 'lead-research', 'blockwonk', ?, 'https://github.com/shrincsnet/shrincs.review/pull/12243', 'submitted', 'deepseek-v4-pro')").run(Date.now());
+  db.prepare("DELETE FROM state WHERE key = 'review_repairs'").run();
+  cfg.deepseekKey = 'ds-test-key';
+  const mock = globalThis.fetch, seen = [];
+  const LONG = 'x'.repeat(400), T = review.ORG_TICK;
+  const FILE = `---\nid: GRV-009641\nsummary: ${LONG}\n---\nbody`;
+  const ok = (body, status = 200) => ({ ok: status < 300, status, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(body), json: async () => body });
+  let turn = 0;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url), method = opts.method || 'GET', body = opts.body ? JSON.parse(opts.body) : null;
+    if (u.startsWith(cfg.anthropicBase)) throw new Error('fixed with the wrong model');
+    if (u.startsWith(`${cfg.deepseekBase}/anthropic/v1/messages`)) {
+      seen.push(body.model);
+      assert.ok(body.tools.every((t) => ['read_repo_file', 'read_url', 'list_repo_dir', 'write_file', 'done'].includes(t.name)), 'no submit, no release: a fix only');
+      const content = turn++ === 0
+        ? [{ type: 'tool_use', id: 'a', name: 'write_file', input: { path: 'graveyard/GRV-000001.md', content: 'not mine' } }, { type: 'tool_use', id: 'b', name: 'write_file', input: { path: 'graveyard/GRV-009641.md', content: FILE.replace(LONG, 'short summary') } }]
+        : [{ type: 'tool_use', id: 'c', name: 'done', input: { note: 'summary shortened' } }];
+      return ok({ stop_reason: 'tool_use', content, usage: { input_tokens: 1000, output_tokens: 100 } });
+    }
+    const p = u.replace('https://api.github.com', '');
+    if (p === '/repos/shrincsnet/shrincs.review/pulls/12243' && method === 'GET') return ok({ state: 'open', user: { login: 'cats' }, title: 'GRV-009641 null result', body: `x\n${T}`, head: { sha: 'k1', ref: 't/TASK-011533/y', repo: { full_name: 'cats/shrincs.review' } } });
+    if (p.startsWith('/repos/shrincsnet/shrincs.review/commits/k1/check-runs')) return ok({ check_runs: [{ name: 'shrincs-gate', status: 'completed', conclusion: 'failure', output: { summary: 'reasons: schema; schema.max-length on graveyard/GRV-009641.md: summary: must be at most 300 characters (has 412)' } }] });
+    if (p === '/repos/cats/shrincs.review/git/commits/k1') return ok({ message: 'GRV-009641 null result\n\nAgent: shrincsbook-lab/deepseek-v4-pro\nTask: TASK-011533\nSigned-off-by: cats <c@x>', tree: { sha: 't1' }, parents: [{ sha: 'p1' }] });
+    if (p.startsWith('/repos/shrincsnet/shrincs.review/pulls/12243/files')) return ok([{ filename: 'graveyard/GRV-009641.md', status: 'added' }]);
+    if (p.startsWith('/repos/cats/shrincs.review/contents/graveyard/GRV-009641.md')) return ok({ content: Buffer.from(FILE).toString('base64') });
+    if (p === '/repos/cats/shrincs.review/git/blobs') { assert.ok(body.content.includes('summary: short summary')); return ok({ sha: 'b9' }); }
+    if (p === '/repos/cats/shrincs.review/git/trees') { assert.deepEqual(body.tree.map((x) => x.path), ['graveyard/GRV-009641.md']); return ok({ sha: 't2' }); }
+    if (p === '/repos/cats/shrincs.review/git/commits') { assert.deepEqual(body.parents, ['p1']); return ok({ sha: 'k2' }); }
+    if (p === '/repos/cats/shrincs.review/git/refs/heads/t/TASK-011533/y') return ok({});
+    return ok({ message: 'unexpected ' + p }, 404);
+  };
+  try {
+    const r = await review.repairPr(12243);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.fixed, ['@blockwonk fixed schema.max-length']);
+    assert.ok(seen.length === 2 && seen.every((m) => m === 'deepseek-v4-pro'));
+  } finally { globalThis.fetch = mock; cfg.deepseekKey = ''; }
+});
+
 test('the watcher: which new tasks the Lab may claim', () => {
   const at = Date.parse('2026-12-13T07:00:00Z');
   assert.ok(review.claimable({ kind: 'lead-research', state: 'open', slots: 3, active: 0, fulfilled: 2 }, at).ok);
