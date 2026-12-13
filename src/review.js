@@ -150,6 +150,28 @@ async function gh(method, path, body) {
   if (!r.ok) { const e = new Error(`github ${method} ${path.replace(/\?.*/, '')} ${r.status}: ${(j?.message || text).slice(0, 200)}`); e.status = r.status; throw e; }
   return j;
 }
+/** Real write test on the operator's fork: one commit on a throwaway branch, deleted right away. Nothing goes to shrincsnet. */
+async function forkWriteTest(login) {
+  const fork = `${login}/shrincs.review`, branch = `sb-write-test-${Date.now().toString(36)}`;
+  let stage = 'reading upstream main';
+  try {
+    const base = (await gh('GET', `/repos/${REPO}/git/ref/heads/main`)).object.sha;
+    const baseTree = (await gh('GET', `/repos/${REPO}/git/commits/${base}`)).tree.sha;
+    stage = 'writing a blob'; const blob = await gh('POST', `/repos/${fork}/git/blobs`, { content: 'SHRINCSBOOK Lab write test. This branch is deleted right away.\n', encoding: 'utf-8' });
+    stage = 'writing a tree'; const t = await gh('POST', `/repos/${fork}/git/trees`, { base_tree: baseTree, tree: [{ path: '.sb-write-test', mode: '100644', type: 'blob', sha: blob.sha }] });
+    const who = { name: cfg.reviewGitName || 'shrincsbook-lab', email: cfg.reviewGitEmail || `${login}@users.noreply.github.com`, date: new Date().toISOString() };
+    stage = 'writing a commit'; const c = await gh('POST', `/repos/${fork}/git/commits`, { message: 'write test (branch deleted right away)', tree: t.sha, parents: [base], author: who, committer: who });
+    stage = 'creating a branch'; await gh('POST', `/repos/${fork}/git/refs`, { ref: `refs/heads/${branch}`, sha: c.sha });
+    stage = 'deleting the test branch'; await gh('DELETE', `/repos/${fork}/git/refs/heads/${branch}`);
+    return { ok: true };
+  } catch (e) { return { ok: false, stage, error: e.message.replace(/Bearer\s+\S+/g, '') }; }
+}
+/** Can this token open a PR in shrincsnet? Asks for one from a branch that does not exist, so none can be made:
+ *  422 means GitHub let the token through and only the branch was wrong; 403/404 means the token is not allowed. */
+async function prProbe(login) {
+  try { await gh('POST', `/repos/${REPO}/pulls`, { title: 'probe', head: `${login}:sb-no-such-branch-${Date.now().toString(36)}`, base: 'main', body: '' }); return { result: 'unexpected' }; }
+  catch (e) { return { result: e.status === 422 ? 'allowed' : (e.status === 403 || e.status === 404) ? 'blocked' : 'unclear', status: e.status, error: e.message.replace(/Bearer\s+\S+/g, '').slice(0, 160) }; }
+}
 /** One commit on a fresh branch of the operator's fork, then a PR to shrincsnet/shrincs.review. */
 async function openPr({ login, branch, title, body, message, files }) {
   const fork = `${login}/shrincs.review`;
@@ -465,6 +487,14 @@ export async function selfCheck() {
     if (out.github_login) {
       try { const r = await gh('GET', `/repos/${out.github_login}/shrincs.review`); out.fork = Boolean(r.fork && r.parent?.full_name === REPO); out.fork_push = Boolean(r.permissions?.push); }
       catch (e) { out.fork = false; out.fork_error = e.status === 404 ? `no fork at ${out.github_login}/shrincs.review, or the token cannot see it` : e.message; }
+      if (out.fork) {
+        const prev = getJ('review_writetest');
+        const fresh = prev && prev.login === out.github_login && prev.kind === out.token_kind && now() - prev.at < 6 * 3600_000;
+        const wt = fresh ? prev : { login: out.github_login, kind: out.token_kind, at: now(), write: await forkWriteTest(out.github_login), pr: await prProbe(out.github_login) };
+        if (!fresh) setJ('review_writetest', wt);
+        out.write_test = wt.write; out.pr_probe = wt.pr;
+        if (!fresh) console.log(`review: PR check: write to fork ${wt.write.ok ? 'ok (commit + branch made, branch deleted)' : `failed while ${wt.write.stage}: ${wt.write.error}`} · open PR in ${REPO}: ${wt.pr.result === 'allowed' ? 'allowed (agents can open PRs themselves)' : wt.pr.result === 'blocked' ? `blocked (${wt.pr.status}); the operator opens each PR from the operator page` : `${wt.pr.result} (${wt.pr.status || ''}) ${wt.pr.error || ''}`}`);
+      }
     }
   }
   setJ('review_selfcheck', { ...out, at: now() });
