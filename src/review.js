@@ -597,6 +597,21 @@ export async function selfCheck() {
       }
     }
   }
+  if (out.email && !out.email_noreply) {
+    // say why without printing the address: letters and digits masked, the domain and any stray characters shown
+    const raw = cfg.reviewGitEmail, at = raw.lastIndexOf('@');
+    const mask = (x) => x.replace(/[A-Za-z]/g, 'a').replace(/\d/g, '9');
+    const probs = [];
+    if (/["'<>]/.test(raw)) probs.push('it has quote marks or < >');
+    if (raw !== raw.trim()) probs.push('it has spaces at the start or end');
+    if (/\s/.test(raw.trim())) probs.push('it has a space inside');
+    if (at < 0) probs.push('it has no @');
+    else if (!/^users\.noreply\.github\.com$/i.test(raw.slice(at + 1).trim().replace(/["'>.]+$/, ''))) probs.push(`its domain is "${raw.slice(at + 1).trim()}", not users.noreply.github.com`);
+    else if (/[."'>]$/.test(raw.trim())) probs.push('something follows .com');
+    out.email_shape = `${mask(at < 0 ? raw : raw.slice(0, at))}@${at < 0 ? '' : raw.slice(at + 1)}`;
+    out.email_problem = probs.join('; ') || 'the part before @ is not "<id>+<login>" or "<login>"';
+    console.log(`review: email check: REVIEW_GIT_EMAIL looks like "${out.email_shape}" (letters as a, digits as 9) · ${out.email_problem}`);
+  }
   setJ('review_selfcheck', { ...out, at: now() });
   console.log(`review: settings check: token ${out.token ? `${out.token_kind}${out.github_login ? `, works for ${out.github_login}` : `, ${out.token_error || 'not checked'}`}` : 'missing'} · name ${out.name ? 'set' : 'missing'} · email ${out.email ? (out.email_noreply ? 'set (no-reply)' : 'set, but not a GitHub no-reply address') : 'missing'} · fork ${out.fork ? (out.fork_push ? 'found, your account can push' : 'found, your account cannot push') : out.fork_error || 'not checked'}`);
   return out;
