@@ -234,6 +234,7 @@ const server = http.createServer(async (req, res) => {
         if (op === 'stop') return json(res, 200, await review.stopReview());
         if (op === 'resume') return json(res, 200, review.resumeReview());
         if (op === 'opened') { let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2000) break; } let b = {}; try { b = JSON.parse(raw || '{}'); } catch {} return json(res, 200, { linked: await review.operatorOpenedPr(b.url), status: review.reviewStatus() }); }
+        if (op === 'claim') { const task = String(url.searchParams.get('task') || '').trim().toUpperCase(); if (!/^TASK-\d{6}$/.test(task)) return json(res, 400, { error: 'give a task id like TASK-003963' }); review.reviewTick({ task }).catch(() => {}); return json(res, 202, { status: 'claiming', task }); }
         if (op === 'run') { store.setState('review_last_next', 0); review.reviewTick().catch(() => {}); return json(res, 202, { status: 'started' }); }
       } catch (e) { return json(res, 400, { error: String(e.message).slice(0, 300) }); }
       return json(res, 404, { error: 'no such action' });

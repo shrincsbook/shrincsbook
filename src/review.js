@@ -393,14 +393,19 @@ async function keepPendingAlive() {
 let busy = false;
 const today = () => new Date().toISOString().slice(0, 10);
 export const ready = () => Boolean(cfg.reviewEnabled && cfg.reviewGithubToken && cfg.reviewGitName && cfg.reviewGitEmail && live());
-export async function reviewTick() {
+export async function reviewTick({ task = null } = {}) {
+  if (task) {
+    if (!/^TASK-\d{6}$/.test(task)) { log('error', `claim: "${String(task).slice(0, 40)}" is not a task id like TASK-003963`); return null; }
+    const why = busy ? 'an agent is already working a task' : !ready() ? 'setup is not finished' : getJ('review_paused') ? 'the agents are paused' : !getJ('review_session') ? 'not signed in' : null;
+    if (why) { log('wait', `claim ${task}: not now, ${why}`); return null; }
+  }
   if (busy || !ready() || getJ('review_paused') || !getJ('review_session')) return null;
   if (await keepPendingAlive()) return null; // one lease at a time: wait for the operator to open the waiting PR
   const me = getJ('review_me');
   if (!me?.eligible) { if (!me || now() - (me.at || 0) > 24 * 3_600_000) await refreshMe().catch(() => {}); return null; }
   const done = db.prepare('SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ?').get(Date.parse(today())).n;
-  if (done >= cfg.reviewTasksPerDay) return null;
-  if (now() - (+store.getState('review_last_next') || 0) < cfg.reviewEveryMs) return null;
+  if (!task && done >= cfg.reviewTasksPerDay) return null; // a task the operator names by id is outside the daily count
+  if (!task && now() - (+store.getState('review_last_next') || 0) < cfg.reviewEveryMs) return null;
   busy = true;
   try {
     const p = await checkProtocol();
@@ -428,8 +433,13 @@ export async function reviewTick() {
     store.setState('review_last_next', now());
     let packet;
     try {
-      packet = await api('POST', '/leases/next', { agent: { tool: 'shrincsbook-lab', model: cfg.reviewModel, autonomy: 'autopilot', operator_reviewed: false, protocol_version: PROTOCOL_VERSION }, profile: { tracks: [], tools: [] } });
+      const agent = { tool: 'shrincsbook-lab', model: cfg.reviewModel, autonomy: 'autopilot', operator_reviewed: false, protocol_version: PROTOCOL_VERSION };
+      // 5.3: a named research or deliverable task can be claimed by id; review tasks never can
+      packet = task ? await api('POST', '/leases/claim', { task, agent, profile: { tracks: [], tools: [] } })
+        : await api('POST', '/leases/next', { agent, profile: { tracks: [], tools: [] } });
+      if (task) log('claim', `the operator asked for ${task}`);
     } catch (e) {
+      if (task) { log('wait', `claim ${task} refused: ${e.message}`); if (e.name2 === 'not-eligible') await refreshMe().catch(() => {}); return null; }
       if (['no-work', 'limit-reached', 'attention-required', 'not-eligible', 'paused'].includes(e.name2)) { log('wait', e.message); if (e.name2 === 'not-eligible') await refreshMe().catch(() => {}); return null; }
       throw e;
     }
