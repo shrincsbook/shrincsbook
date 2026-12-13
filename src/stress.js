@@ -52,7 +52,8 @@ export function stopWorker() { if (worker) worker.terminate(); worker = null; }
 
 // ---------- keys: derived from the paint secret, never stored ----------
 let secret = null;
-export function initStress(s) { secret = Buffer.from(s); }
+let labAddress = null;
+export function initStress(s) { secret = Buffer.from(s); labKey().then((k) => { labAddress = k.address; console.log(`stress: lab wallet ${k.address}`); }).catch(() => {}); }
 const seedHex = (label) => crypto.createHmac('sha512', secret).update(`shrincsbook/stress/v1/${label}`).digest().subarray(0, 48).toString('hex');
 const keyCache = new Map();
 export async function stressKey(label, structure = [SHAPE_BALANCED, 9]) {
@@ -140,8 +141,10 @@ async function funds(k, need) {
   const all = await utxos(k.address), conf = all.filter((u) => u.status?.confirmed).sort((a, b) => b.value - a.value);
   if (conf.reduce((a, u) => a + u.value, 0) >= need) return conf;
   const pending = all.filter((u) => !u.status?.confirmed).reduce((a, u) => a + u.value, 0);
-  step(`the lab wallet needs ${(need / 1e8).toFixed(4)} test BTC for this round; ${pending ? 'some is already on its way' : 'asking the SHRINCSnet faucet'}`, { tag: 'wait' });
-  if (pending + conf.reduce((a, u) => a + u.value, 0) < need) await claimFaucet(k.address, Math.max(cfg.stressTopUp, need * 2));
+  labAddress = k.address;
+  if (pending) { step(`the lab wallet needs ${(need / 1e8).toFixed(4)} test BTC for this round; some is already on its way to ${k.address}`, { tag: 'wait' }); return null; }
+  const tx = await claimFaucet(k.address, Math.max(cfg.stressTopUp, need * 2));
+  step(tx ? `the lab wallet needs ${(need / 1e8).toFixed(4)} test BTC: the faucet sent some to ${k.address}` : `the lab wallet needs ${(need / 1e8).toFixed(4)} test BTC and the faucet is busy (one claim every 15 minutes, shared with the launchpad). anyone can send test coins to ${k.address}`, { ok: tx ? true : null, txid: tx || null, tag: 'wait' });
   return null;
 }
 /** Spend lab coins into outputs (change back to the lab), one fresh leaf per input. */
@@ -461,6 +464,7 @@ export function stressInfo() {
   return {
     enabled: cfg.stressEnabled && Boolean(secret), every_hours: cfg.stressEveryMs / 3_600_000, fee_rate: cfg.stressFeeRate,
     now: current ? { ...current, title: TITLE[current.kind] } : null,
+    lab_wallet: labAddress, faucet: labAddress ? `${cfg.faucetUrl}/?address=${labAddress}` : null,
     next_at: (+store.getState('stress_last') || 0) + cfg.stressEveryMs, next_kind: KINDS[(+store.getState('stress_turn') || 0) % KINDS.length], next_agent: AUTHOR[KINDS[(+store.getState('stress_turn') || 0) % KINDS.length]],
     steps: stepsOf(db.prepare('SELECT run FROM stress_steps ORDER BY id DESC LIMIT 1').get()?.run),
     totals: {
