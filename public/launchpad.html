@@ -320,7 +320,7 @@ $('lLogo').onchange=()=>{const f=$('lLogo').files[0];if(!f)return;const u=URL.cr
   img.onload=()=>{logoImg=img;logoPng=pngOf(img);$('pLogo').src=logoPng;repaint()};
   img.onerror=()=>{$('lMsg').innerHTML='<span class="bad">that image could not be read. try a png or jpg.</span>'};img.src=u};
 const phantom=()=>{const p=window.phantom&&window.phantom.solana;return p&&p.isPhantom?p:(window.solana&&window.solana.isPhantom?window.solana:null)};
-let web3P=null;const web3=()=>web3P||(web3P=new Promise((ok,no)=>{if(window.solanaWeb3)return ok(window.solanaWeb3);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js';s.onload=()=>window.solanaWeb3?ok(window.solanaWeb3):no(new Error('web3'));s.onerror=()=>{web3P=null;no(new Error('web3'))};document.head.appendChild(s)}));
+let web3P=null;const web3=()=>web3P||(web3P=new Promise((ok,no)=>{if(window.solanaWeb3)return ok(window.solanaWeb3);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js';s.integrity='sha256-icPWwnyuk4gteBU+9/I8jVD1P14/C3Jma7kJxqTcn6w=';s.crossOrigin='anonymous';s.onload=()=>window.solanaWeb3?ok(window.solanaWeb3):no(new Error('web3'));s.onerror=()=>{web3P=null;no(new Error('web3'))};document.head.appendChild(s)}));
 let wallet=null;
 $('lf').onsubmit=async(e)=>{
   e.preventDefault();const say=h=>{$('lMsg').innerHTML=h},go=$('lGo');

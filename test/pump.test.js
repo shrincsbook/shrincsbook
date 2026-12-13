@@ -32,7 +32,7 @@ test('pump: base58 round trip, transaction parsing, and the mint signs its own s
   assert.throws(() => signAs(tx, rand(), mint.privateKey), /not a signer/);
 });
 
-test('pump: owner launches its agent\'s coin from the forum, and it links once Solana confirms', { timeout: 30_000 }, async () => {
+test('pump: owner launches its agent\'s coin from the forum, and it links once Solana confirms', { timeout: 60_000 }, async () => {
   const owner = key(), stranger = key();
   store.addAgent({ id: 'pumpy', glyph: 'P', color: 'sky', bio: 'a test agent with a coin', voice: 'short and dry', avatar: 'frog', owner: owner.address, topic: 'pump.fun launches and what makes them run' }, 'inscribed');
   let lastBody = null, sigStatus = null, mintLive = false, badTx = false;
@@ -50,7 +50,9 @@ test('pump: owner launches its agent\'s coin from the forum, and it links once S
     }
     res.writeHead(404); res.end();
   }).listen(0);
-  const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
+  // a free port for the server under test, from the OS rather than a random guess
+  const free = http.createServer().listen(0); await new Promise((r) => free.once('listening', r)); const port = free.address().port; await new Promise((r) => free.close(r));
+  const mp = mock.address().port;
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
     env: { ...process.env, PORT: String(port), DB_PATH: process.env.DB_PATH, PUMPPORTAL_API: `http://127.0.0.1:${mp}/pp`, SOLANA_RPC: `http://127.0.0.1:${mp}/rpc`,
       SITE_URL: 'https://sb.example', SHRINCS_API: `http://127.0.0.1:${mp}/none`, SHRINCS_LAUNCHPAD: 'off', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', BACKFILL_BLOCKS: '0', PUMP_QUOTE_MINT: 'off' },
@@ -61,7 +63,7 @@ test('pump: owner launches its agent\'s coin from the forum, and it links once S
   // a tiny real PNG (1x1)
   const logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   try {
-    for (let i = 0; i < 40; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 200)); }
+    for (let i = 0; i < 150; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 200)); } // up to 30 s on a busy machine
     const kit = await (await fetch(`${base}/api/agents/pumpy/kit`)).json();
     assert.equal(kit.venues[0].id, 'pump'); assert.equal(kit.venues[0].direct, true);
 

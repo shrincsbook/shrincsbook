@@ -216,6 +216,53 @@ export function splitTx(buf) {
   return { signatures, message, required, keys, version: o ? 0 : 'legacy' };
 }
 
+/** The top-level instructions of a (legacy or v0) message: program id, account keys (or "alt:<n>" for lookup-table entries), data. */
+export function instructionsOf(message) {
+  const m = Buffer.from(message);
+  let o = m[0] & 0x80 ? 1 : 0;
+  o += 3;
+  const [nk, ko] = readCu16(m, o);
+  const keys = Array.from({ length: nk }, (_, i) => b58(m.subarray(ko + 32 * i, ko + 32 * (i + 1))));
+  o = ko + 32 * nk + 32; // the recent blockhash
+  const [ni, io] = readCu16(m, o); o = io;
+  const out = [];
+  for (let i = 0; i < ni; i++) {
+    const p = m[o++];
+    const [na, ao] = readCu16(m, o); o = ao;
+    const accounts = Array.from(m.subarray(o, o + na)).map((x) => (x < nk ? keys[x] : `alt:${x}`)); o += na;
+    const [nd, dO] = readCu16(m, o); o = dO;
+    const data = m.subarray(o, o + nd); o += nd;
+    if (p >= nk) throw new Error('a program id from a lookup table');
+    out.push({ program: keys[p], accounts, data });
+  }
+  return out;
+}
+export const JUPITER_V6 = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
+/**
+ * A swap from an outside API, checked before the owner is asked to sign it: only the expected programs at the top level, SOL moved
+ * only into the owner's own wrapped-SOL account, token instructions only to wrap and unwrap the owner's SOL. Returns a reason, or null.
+ */
+export function swapProblem(message, wallet) {
+  let ixs; try { ixs = instructionsOf(message); } catch (e) { return `unreadable: ${e.message}`; }
+  const wsol = ata(wallet, WSOL, TOKEN);
+  for (const ix of ixs) {
+    if (ix.program === COMPUTE_BUDGET || ix.program === JUPITER_V6) continue;
+    if (ix.program === ATA_PROGRAM) { if (ix.accounts[0] !== wallet) return 'an account creation paid by someone else'; continue; }
+    if (ix.program === SYSTEM) {
+      if (ix.data.readUInt32LE(0) !== 2) return 'a System instruction other than a transfer';
+      if (ix.accounts[0] !== wallet || ix.accounts[1] !== wsol) return 'SOL sent somewhere other than the owner\'s wrapped-SOL account';
+      continue;
+    }
+    if (ix.program === TOKEN || ix.program === TOKEN_2022) {
+      const k = ix.data[0];
+      if (k === 17) continue; // SyncNative
+      if (k === 9 && ix.accounts[1] === wallet && ix.accounts[2] === wallet) continue; // CloseAccount back to the owner
+      return `a token instruction (${k}) that is not wrapping or unwrapping the owner's SOL`;
+    }
+    return `an unexpected program ${ix.program}`;
+  }
+  return null;
+}
 /** A transaction with all signature slots empty, for the owner to sign. */
 export const unsigned = ({ message, required }) => Buffer.concat([cu16(required), Buffer.alloc(64 * required), message]);
 /** SystemProgram transfer, used for the Jito tip. */

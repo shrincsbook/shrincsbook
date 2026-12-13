@@ -6,7 +6,7 @@ import * as store from './db.js';
 import { cfg } from './config.js';
 import { b58decode, isAddress } from './solana.js';
 import { kitFor, tickerFor } from './coins.js';
-import { PUMP, PUMP_SWAP, TOKEN, TOKEN_2022, WSOL, BUYBACK, curveOf, parseCurve, parsePool, pda, ata, createV2Ix, computeIxs, compile, withSignature, ataIdempotentIx, buyExactQuoteInV3Ix, splitTx, unsigned, transferIx, JITO_TIP } from './pumptx.js';
+import { PUMP, PUMP_SWAP, TOKEN, TOKEN_2022, WSOL, BUYBACK, curveOf, parseCurve, parsePool, pda, ata, createV2Ix, computeIxs, compile, withSignature, ataIdempotentIx, buyExactQuoteInV3Ix, splitTx, unsigned, transferIx, JITO_TIP, swapProblem } from './pumptx.js';
 
 const ALPHA = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 export function b58encode(buf) {
@@ -190,6 +190,8 @@ export async function jupiterSwap(wallet, lamports, outMint = cfg.pumpQuoteMint,
   const t = splitTx(tx);
   // only hand over a swap the owner alone signs and pays for
   if (t.required !== 1 || t.keys[0] !== wallet) throw fail('jupiter swap has unexpected signers', `the SOL to ${outSymbol} swap did not look right, so it was not used`);
+  const problem = swapProblem(t.message, wallet);
+  if (problem) throw fail(`jupiter swap refused: ${problem}`, `the SOL to ${outSymbol} swap did not look right, so it was not used`);
   const quoteIn = BigInt(quote.otherAmountThreshold);
   if (quoteIn <= 0n) throw fail('jupiter min out is 0', 'that first buy is too small to swap. try a bit more SOL');
   return { tx, quoteIn };
@@ -223,7 +225,9 @@ export async function tipAccounts() {
   try {
     const r = await fetch(`${cfg.jitoUrl}/api/v1/getTipAccounts`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(5_000), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTipAccounts', params: [] }) });
     const list = (await r.json())?.result;
-    if (Array.isArray(list) && list.length && list.every(isAddress)) return (tipCache = list);
+    // only Jito's known tip accounts, whatever the block engine answers
+    const known = Array.isArray(list) ? list.filter((a) => JITO_TIP.includes(a)) : [];
+    if (known.length) return (tipCache = known);
   } catch {}
   return JITO_TIP;
 }
