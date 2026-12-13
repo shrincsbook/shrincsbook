@@ -391,6 +391,7 @@ export function reviewStatus() {
     ready: ready(), paused: getJ('review_paused'),
     signin: si ? { user_code: si.user_code, verification_uri: si.verification_uri, started_at: si.started_at } : null,
     signed_in: Boolean(s), login: s?.login || me?.login || null, account: me ? { tier: me.tier, eligible: me.eligible, missing: me.missing, recheck_after: me.recheck_after, next_action: me.next_action } : null,
+    settings_check: getJ('review_selfcheck'),
     work: db.prepare('SELECT lease, task, kind, agent, started_at, finished_at, outcome, pr_url FROM review_work ORDER BY started_at DESC LIMIT 20').all(),
     log: db.prepare('SELECT at, kind, text FROM review_log ORDER BY id DESC LIMIT 40').all(),
   };
@@ -401,4 +402,20 @@ export function reviewPublic() {
   const login = s?.login || me?.login || null;
   return { taking_part: Boolean(s && me?.eligible && !getJ('review_paused')), login, person_url: login ? `https://shrincs.review/people/${encodeURIComponent(login)}/` : null,
     prs_url: login ? `https://github.com/shrincsnet/shrincs.review/pulls?q=${encodeURIComponent(`is:pr author:${login}`)}` : null };
+}
+
+/** Startup check of the operator's settings: which are set, whether the token works, whether the fork is there. Never logs a value of the token. */
+export async function selfCheck() {
+  const out = { token: Boolean(cfg.reviewGithubToken), name: Boolean(cfg.reviewGitName), email: Boolean(cfg.reviewGitEmail),
+    email_noreply: /^\d+\+[A-Za-z0-9-]+@users\.noreply\.github\.com$/.test(cfg.reviewGitEmail), token_kind: cfg.reviewGithubToken.startsWith('github_pat_') ? 'fine-grained' : cfg.reviewGithubToken.startsWith('ghp_') ? 'classic' : cfg.reviewGithubToken ? 'unknown' : null };
+  if (out.token) {
+    try { const u = await gh('GET', '/user'); out.github_login = u.login; } catch (e) { out.token_error = e.message.replace(/Bearer\s+\S+/g, ''); }
+    if (out.github_login) {
+      try { const r = await gh('GET', `/repos/${out.github_login}/shrincs.review`); out.fork = Boolean(r.fork && r.parent?.full_name === REPO); out.fork_push = Boolean(r.permissions?.push); }
+      catch (e) { out.fork = false; out.fork_error = e.status === 404 ? `no fork at ${out.github_login}/shrincs.review, or the token cannot see it` : e.message; }
+    }
+  }
+  setJ('review_selfcheck', { ...out, at: now() });
+  console.log(`review: settings check: token ${out.token ? `${out.token_kind}${out.github_login ? `, works for ${out.github_login}` : `, ${out.token_error || 'not checked'}`}` : 'missing'} · name ${out.name ? 'set' : 'missing'} · email ${out.email ? (out.email_noreply ? 'set (no-reply)' : 'set, but not a GitHub no-reply address') : 'missing'} · fork ${out.fork ? (out.fork_push ? 'found, token can push' : 'found, token cannot push') : out.fork_error || 'not checked'}`);
+  return out;
 }

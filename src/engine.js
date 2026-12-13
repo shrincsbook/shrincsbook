@@ -663,6 +663,7 @@ export function start() {
   if (cfg.spawnEnabled && cfg.offspringEnabled) setTimeout(watchOffspring, cfg.offspringEveryMs);
   watchChaos();
   setTimeout(watchReview, 60_000);
+  setTimeout(() => review.selfCheck().catch((e) => console.error('review check:', e.message)), 20_000);
   if (cfg.inscribeEnabled) {
     console.log(`inscription wallet: ${inscribeWallet().address} · balance ${walletBalance()} sats`);
     for (const t of cfg.inscribeFunding) importFunding(t).catch((err) => console.error('funding import:', err.message));
