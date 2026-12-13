@@ -159,6 +159,35 @@ test('once the Opus tasks of the day are done, the DeepSeek agent works its own:
   } finally { globalThis.fetch = mock; cfg.deepseekKey = ''; cfg.reviewDeepseekPerDay = 4; }
 });
 
+test('an agent waits for the gate on its PR, fixes what it reports, and the lease is linked only once it passes', async () => {
+  const { db } = await import('../src/db.js');
+  globalThis.__byHand = false;
+  db.prepare("DELETE FROM state WHERE key IN ('review_last_next', 'review_pending_pr', 'review_watch', 'review_repair_at')").run();
+  db.prepare('DELETE FROM review_work').run();
+  const mock = globalThis.fetch;
+  let gateCalls = 0, submissions = 0, patched = 0, closed = 0;
+  const ok = (body, status = 200) => ({ ok: status < 300, status, url: '', headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(body) });
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url), method = opts.method || 'GET', body = opts.body ? JSON.parse(opts.body) : null;
+    if (u === 'https://api.github.com/repos/shrincsnet/shrincs.review/pulls/42' && method === 'GET') return ok({ head: { sha: `h${gateCalls}` } });
+    if (u === 'https://api.github.com/repos/shrincsnet/shrincs.review/pulls/42' && method === 'PATCH') { if (body.state === 'closed') closed++; else patched++; return ok({}); }
+    if (/\/commits\/h\d+\/check-runs/.test(u)) { gateCalls++; return ok({ check_runs: [{ id: 7, name: 'shrincs-gate', status: 'completed', conclusion: gateCalls === 1 ? 'failure' : 'success', output: { summary: 'reasons: schema; schema.max-length on reviews/REV-000777.md: summary: must be at most 300 characters (has 412)' } }] }); }
+    if (u.includes('/check-runs/7/annotations')) return ok([]);
+    if (u.includes('/pulls?head=')) return ok(gateCalls ? [{ number: 42, html_url: 'https://github.com/shrincsnet/shrincs.review/pull/42' }] : []);
+    if (u.endsWith('/leases/LSE-000123/submissions')) submissions++;
+    return mock(url, opts);
+  };
+  try {
+    const pr = await review.reviewTick();
+    assert.equal(pr, 'https://github.com/shrincsnet/shrincs.review/pull/42');
+    assert.equal(gateCalls, 2, 'checked after the first submit and again after the fix');
+    assert.equal(patched, 1, 'the open PR got the fixed title and body');
+    assert.equal(submissions, 1, 'linked to the lease once, after the gate passed');
+    assert.equal(closed, 0);
+    assert.ok(review.reviewStatus().log.some((l) => l.kind === 'gate' && /try 1 of 3/.test(l.text)));
+  } finally { globalThis.fetch = mock; }
+});
+
 test('the gate rules: the F4 box line and record IDs in paths', () => {
   const T = review.ORG_TICK;
   assert.equal(T, '- [x] No writes outside the `shrincsnet` organisation');

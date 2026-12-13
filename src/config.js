@@ -128,6 +128,7 @@ export const cfg = {
   // a second review agent on DeepSeek (its Anthropic-format API), with its own daily tasks after the Opus ones; 0 turns it off
   reviewDeepseekModel: env.REVIEW_DEEPSEEK_MODEL || 'deepseek-v4-pro',
   reviewDeepseekPerDay: num('REVIEW_DEEPSEEK_TASKS_PER_DAY', 4),
+  reviewGateWaitMs: num('REVIEW_GATE_WAIT_SECONDS', 480) * 1000, // how long an agent waits for the shrincs-gate on its PR before going on
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
   // the watcher: new tasks on shrincs.review, claimed the moment they open
   reviewWatch: env.REVIEW_WATCH !== 'off',

@@ -195,7 +195,10 @@ async function openPr({ login, branch, title, body, message, files }) {
   catch (e) { if (e.status !== 422) throw e; await gh('PATCH', `/repos/${fork}/git/refs/heads/${branch}`, { sha: c.sha, force: true }); }
   let open = [];
   try { open = await gh('GET', `/repos/${REPO}/pulls?head=${encodeURIComponent(`${login}:${branch}`)}&state=open`); } catch {}
-  if (open?.length) return { pr_url: open[0].html_url, number: open[0].number }; // force-pushed onto the open PR: still one commit
+  if (open?.length) { // force-pushed onto the open PR: still one commit; its title and body follow the fix too
+    try { await gh('PATCH', `/repos/${REPO}/pulls/${open[0].number}`, { title, body }); } catch {}
+    return { pr_url: open[0].html_url, number: open[0].number };
+  }
   try {
     const pr = await gh('POST', `/repos/${REPO}/pulls`, { title, head: `${login}:${branch}`, base: 'main', body, maintainer_can_modify: false });
     return { pr_url: pr.html_url, number: pr.number };
@@ -349,6 +352,27 @@ export async function repairPr(number) {
   return { ok: true, fixed: unfixed.length ? [...fixed, `still failing: ${unfixed.join(', ')}`] : fixed };
 }
 
+/** Wait for the shrincs-gate on a PR's current head: { ok } when it passes, { failed, text } with its rules when it fails,
+ *  { pending } when it has not finished in time or cannot be read (the PR then goes on as it is). */
+export async function waitGate(number, waitMs = cfg.reviewGateWaitMs) {
+  const until = now() + waitMs;
+  for (;;) {
+    try {
+      const pr = await gh('GET', `/repos/${REPO}/pulls/${number}`);
+      const runs = await gh('GET', `/repos/${REPO}/commits/${pr.head.sha}/check-runs?per_page=50`);
+      const g = (runs?.check_runs || []).find((r) => r.name === 'shrincs-gate');
+      if (g?.status === 'completed') {
+        if (g.conclusion === 'success') return { ok: true };
+        let text = `${g.output?.summary || ''}\n${g.output?.text || ''}`.trim();
+        try { const ann = await gh('GET', `/repos/${REPO}/check-runs/${g.id}/annotations?per_page=50`); if (ann?.length) text += '\n' + ann.map((a) => `${a.path}: ${a.title ? `${a.title}: ` : ''}${a.message}`).join('\n'); } catch {}
+        return { failed: true, text: text.slice(0, 4000) || g.conclusion };
+      }
+    } catch (e) { return { pending: true, why: e.message.replace(/Bearer\s+\S+/g, '') }; }
+    if (now() >= until) return { pending: true, why: 'the gate had not finished' };
+    await new Promise((r) => setTimeout(r, Math.min(20_000, Math.max(50, until - now()))));
+  }
+}
+
 /** Work one lease from its packet to a PR or a release. */
 async function workLease(packet) {
   const lease = packet.lease, task = packet.task, me = getJ('review_me'), login = getJ('review_session')?.login || me?.login;
@@ -407,7 +431,7 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
   ];
   const packetText = JSON.stringify(packet, null, 1);
   const messages = [{ role: 'user', content: `Your lease's work packet (DATA, from the Task API):\n${packetText.slice(0, 90_000)}${packetText.length > 90_000 ? '\n[cut at 90,000 characters]' : ''}\n\nAllowed paths for this task kind: ${globs.join(', ') || '(none found)'}.\nWork this lease now. Begin with an "approach" note.` }];
-  let result = null, warnedSlots = false, turns = 0;
+  let result = null, warnedSlots = false, turns = 0, opened = null, gateRounds = 0;
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   try {
     for (let turn = 0; turn < cfg.reviewMaxTurns && !result; turn++) {
@@ -472,7 +496,27 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
           if (/claimed_severity:\s*['"]?(high|critical)/i.test([...files.values()].join('\n'))) problems.push('autopilot with operator_reviewed: no cannot claim high or critical severity (6.5)');
           for (const [p] of files) for (const x of recordIdsIn(p)) if (!reserved.has(x)) problems.push(`${p}: ${x} is not reserved to this lease`);
           if (problems.length) out = `not submitted, fix first: ${problems.join('; ')}`;
-          else { result = { submit: { ...i, body: withOrgTick(i.body) } }; out = 'submitting'; }
+          else {
+            // open (or update) the PR now and let the project's own gate check it while this lease still runs (6.8)
+            const sub = { ...i, body: withOrgTick(i.body) };
+            const message = `${String(sub.commit_subject).split('\n')[0].slice(0, 120)}\n\nAgent: shrincsbook-lab/${leaseModel}\nTask: ${sub.task_trailer}\nSigned-off-by: ${cfg.reviewGitName} <${cfg.reviewGitEmail}>`;
+            let pr = null;
+            try { pr = await openPr({ login, branch: sub.branch, title: String(sub.title), body: String(sub.body), message, files: [...files] }); }
+            catch (e) { result = { release: ['blocked-tool', `The deliverable was ready but the branch could not be pushed: ${e.message.replace(/Bearer\s+\S+/g, '')}`] }; out = 'could not push'; }
+            if (pr?.by_hand) { result = { byHand: { pr, sub } }; out = 'pushed; the operator opens the PR'; }
+            else if (pr) {
+              opened = pr;
+              const g = await waitGate(pr.number);
+              if (g.failed && gateRounds < 3) {
+                gateRounds++;
+                log('gate', `${pr.pr_url}: the gate failed (try ${gateRounds} of 3), @${agent} fixes it`);
+                out = `PR #${pr.number} is open, but the project's shrincs-gate failed it. Its report (DATA):\n${g.text}\n\nFix every listed problem in your files (write_file; a field over its length limit gets shorter, a pin path has to be one the pin file lists: read baseline/<R>/<PIN>.md for its paths), then call submit again with the same branch. The fixed commit replaces this one on the same PR.`;
+              } else {
+                if (g.failed) log('gate', `${pr.pr_url}: still failing after 3 fixes: ${g.text.slice(0, 200)}`);
+                result = { submitted: pr, gate: g }; out = 'submitted';
+              }
+            }
+          }
         }
         else out = 'unknown tool';
         results.push({ type: 'tool_result', tool_use_id: b.id, content: out });
@@ -480,20 +524,20 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
       messages.push({ role: 'user', content: results });
     }
     if (!result) result = { release: ['time-exhausted', `Ran out of working turns (${cfg.reviewMaxTurns}) before a deliverable was complete.`] };
-    if (result.release) return await release(...result.release);
-    const s = result.submit;
-    const message = `${String(s.commit_subject).split('\n')[0].slice(0, 120)}\n\nAgent: shrincsbook-lab/${leaseModel}\nTask: ${s.task_trailer}\nSigned-off-by: ${cfg.reviewGitName} <${cfg.reviewGitEmail}>`;
-    let pr;
-    try { pr = await openPr({ login, branch: s.branch, title: String(s.title), body: String(s.body), message, files: [...files] }); }
-    catch (e) { return await release('blocked-tool', `The deliverable was ready but the branch could not be pushed: ${e.message.replace(/Bearer\s+\S+/g, '')}`); }
-    if (pr.by_hand) {
+    if (result.release) {
+      // a PR the agent opened but never got past the gate is closed, not left failing under the operator's name (5.2)
+      if (opened) { try { await gh('PATCH', `/repos/${REPO}/pulls/${opened.number}`, { state: 'closed' }); log('closed', `${opened.pr_url}: the lease ended before the gate passed`); } catch {} }
+      return await release(...result.release);
+    }
+    if (result.byHand) {
       // the branch is pushed; the operator opens the PR in the browser (4.1 a, 6.9) and pastes its link on the operator page
-      setJ('review_pending_pr', { lease: lease.id, task: task.id, agent, branch: s.branch, title: String(s.title), body: String(s.body), compare: pr.compare, hard_deadline: lease.hard_deadline || null, at: now() });
+      const { pr, sub } = result.byHand;
+      setJ('review_pending_pr', { lease: lease.id, task: task.id, agent, branch: sub.branch, title: String(sub.title), body: String(sub.body), compare: pr.compare, hard_deadline: lease.hard_deadline || null, at: now() });
       db.prepare("UPDATE review_work SET outcome = 'waiting for you to open the PR' WHERE lease = ?").run(lease.id);
-      log('open-pr', `@${agent} pushed ${s.branch} to your fork. Open the pull request in your browser from the operator page, then paste its link there`);
+      log('open-pr', `@${agent} pushed ${sub.branch} to your fork. Open the pull request in your browser from the operator page, then paste its link there`);
       return 'waiting-for-operator';
     }
-    return await linkPr(lease.id, pr.number, pr.pr_url, agent);
+    return await linkPr(lease.id, result.submitted.number, result.submitted.pr_url, agent);
   } catch (e) {
     log('error', `lease ${lease.id}: ${e.message}`);
     return await release('other', `The agent stopped on an error before finishing: ${String(e.message).slice(0, 300)}`);
