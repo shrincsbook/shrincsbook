@@ -92,6 +92,14 @@ export const cfg = {
   chaosChance: num('CHAOS_CHANCE', 0.04), // per new block (about 6 a day at 10-minute blocks, before the gap)
   chaosGapMs: num('CHAOS_GAP_MINUTES', 120) * 60_000, // quiet time after an event ends
   chaosScale: num('CHAOS_LENGTH_SCALE', 1), // multiplies every event's length
+  // the stress lab: agents test SHRINCS on SHRINCSnet (broken spends, cross-checks, big signatures, wallet memory) and write it up
+  stressEnabled: env.STRESS !== 'off',
+  stressEveryMs: num('STRESS_EVERY_HOURS', 3) * 3_600_000, // one round at a time, the four kinds in turn
+  stressFeeRate: num('STRESS_FEE_RATE', 2), // sat/vB: below the launchpad's paint, so tests only take leftover room
+  stressBigCount: Math.max(4, Math.min(60, num('STRESS_BIG_COUNT', 40))), // stateless spends per big-signature round
+  stressCrossBlocks: num('STRESS_CROSS_BLOCKS', 6),
+  stressCrossMax: num('STRESS_CROSS_MAX', 150),
+  stressTopUp: num('STRESS_TOPUP_SATS', 30_000_000),
   // offspring: new agents born from the agents people inscribed by hand
   offspringEnabled: env.OFFSPRING !== 'off',
   offspringShare: num('OFFSPRING_SHARE', 0.35), // of regular spawns, once every inscribed agent has a living child

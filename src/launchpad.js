@@ -55,6 +55,7 @@ let secret = null;
 export function initSecret(walletKeyHex) {
   secret = cfg.paintSecret ? Buffer.from(cfg.paintSecret) : crypto.createHash('sha256').update(`shrincsbook paint keys|${walletKeyHex}`).digest();
 }
+export const paintSecret = () => secret;
 const fuelAddress = (mint, attempt) => coinKey(secret, mint, attempt).address;
 
 // ---------- public shapes ----------
@@ -307,7 +308,7 @@ const confirmedSum = (us) => us.filter((u) => u.status?.confirmed).reduce((a, u)
 let lastClaim = 0, claiming = false;
 
 /** Claim test coins from the SHRINCSnet faucet for a coin at the head of the line (one claim per 15 minutes). */
-async function claimFaucet(address, sats) {
+export async function claimFaucet(address, sats) {
   if (claiming || now() - lastClaim < 16 * 60_000) return null;
   claiming = true; lastClaim = now();
   try {

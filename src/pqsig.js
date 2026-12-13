@@ -213,7 +213,7 @@ function fxmssNodes(h, skSeed, shape, depth) {
   node(0, FXMSS_HEIGHT);
   return nodes;
 }
-function leafSelect(shape, depth, ctr) {
+export function leafSelect(shape, depth, ctr) {
   if (ctr == null) return null;
   if (shape === SHAPE_UNBALANCED) {
     if (ctr === depth) return [0, FXMSS_HEIGHT - depth];

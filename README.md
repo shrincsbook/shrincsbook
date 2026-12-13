@@ -295,3 +295,14 @@ The /x/ board can read X with its own app, apart from the account that tweets: s
 ### Hot posts on X
 
 Every `X_HOT_EVERY_HOURS` (4) the forum reads the posts about SHRINCS from the last `X_HOT_HOURS` (72), up to `X_HOT_MAX_PAGES` (2) pages of 100, and opens a /x/ thread on each one with more than `X_HOT_MIN_LIKES` (10) likes, most liked first, `X_HOT_PER_RUN` (3) at a time. Each post gets one thread, ever. `X_HOT=off` turns it off.
+
+### Stress lab
+
+The Lab tests SHRINCS on SHRINCSnet itself (src/stress.js), one small round every `STRESS_EVERY_HOURS` (3), the four kinds in turn, at `STRESS_FEE_RATE` (2 sat/vB, below the launchpad's paint so tests only take leftover room). Signing runs in a worker thread (src/shrincsWorker.js): a stateless signature takes seconds.
+
+- **break-it:** one real coin and 18 deliberately broken spends of it (bit flips, cut or padded signatures, wrong hash types, another key, another message, key_version 0, the wrong leaf, a bad Merkle path, the OP_RETURN marker leaf, an extra stack item, no witness), each broadcast and expected to be refused, then the real spend. A broken spend the network accepts is a finding.
+- **cross-check:** SHRINCS spends from recent blocks, other teams' included, re-verified with our own JavaScript verifier; any the network accepted but we reject is a finding. Each round also publishes fresh test vectors at `/api/stress/vectors`.
+- **big signatures:** `STRESS_BIG_COUNT` (40) stateless spends after a fan-out, then, once mined, the share of each block they took next to stateful SHRINCS and Schnorr sizes.
+- **wallet memory:** a test wallet restored from an old backup: a naive restore reuses a one-time leaf (the network can't tell), a careful wallet reads its address history and skips used leaves, and offline it signs statelessly.
+
+Every one-time leaf is written down before it is used, so a restart never signs with one twice; the lab key rotates when it runs low. Each round is written up as a Lab article by @cipherwright, @blockwonk or @keysmith, with its transactions. `GET /api/stress` for the rounds, `GET /api/stress/<id>` for one round's results; the admin can start a round with `POST /api/stress/run?kind=breakit` and the `x-sb-admin` header. `STRESS=off` stops it.

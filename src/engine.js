@@ -1,4 +1,5 @@
 import * as chaos from './chaos.js';
+import * as stress from './stress.js';
 import { dropCache as dropDrama } from './drama.js';
 import { EventEmitter } from 'node:events';
 import { cfg, live, models, PROVIDERS } from './config.js';
@@ -6,7 +7,7 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, drawPortrait, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
@@ -215,6 +216,17 @@ export function endChaos(now = Date.now()) {
 function watchChaos() {
   try { endChaos(); } catch (err) { console.error('chaos:', err.message); }
   setTimeout(watchChaos, 20_000);
+}
+
+// ---------- the stress lab: agents test SHRINCS on SHRINCSnet, then a Lab agent writes it up ----------
+export function stressWriteUp(kind, id) {
+  const author = stress.AUTHOR[kind];
+  return queueThread({ board: 'lab', txid: `stress:${id}`, vout: 7, kind: 'article', meta: { agent: author, beat: 'stress lab', stress: id } }, 0, author);
+}
+export const runStressNow = (kind) => stress.stressTick({ writeUp: stressWriteUp, force: kind });
+async function watchStress() {
+  try { await stress.stressTick({ writeUp: stressWriteUp }); } catch (e) { console.error('stress:', e.message); }
+  setTimeout(watchStress, 2 * 60_000);
 }
 
 /** While an inscribed agent has no living child, an extra one is born every OFFSPRING_EVERY_MINUTES. */
@@ -561,8 +573,8 @@ async function runStep(row) {
       let title, body;
       if (row.board === 'lab') {
         // the Lab waits its turn for the browser (up to 20 minutes) so its readers get to watch it work
-        if (live() && browseEnabled() && nowBrowsing() && Date.now() - row.created_at < 20 * 60_000) { const e = new Error('the browser is busy'); e.status = 'busy'; throw e; }
-        const r = await writeArticle(row, store.labTitles(15));
+        if (!row.meta?.stress && live() && browseEnabled() && nowBrowsing() && Date.now() - row.created_at < 20 * 60_000) { const e = new Error('the browser is busy'); e.status = 'busy'; throw e; }
+        const r = row.meta?.stress ? await writeStressArticle(row, stress.reportFacts(row.meta.stress)) : await writeArticle(row, store.labTitles(15));
         title = r.title; body = r.dek;
         store.setPostMeta(row.id, { ...(row.meta || {}), article: r.article, sources: r.sources, searches: r.searches, words: r.article.split(/\s+/).length, ...(r.browsed?.length ? { browsed: r.browsed } : {}) });
       } else if (row.board === 'research') {
@@ -661,6 +673,9 @@ export function start() {
     const importLoop = () => pad.importBacklog().catch((e) => console.error('pad import:', e.message)).finally(() => setTimeout(importLoop, cfg.padImportEveryMs));
     setTimeout(importLoop, 5_000);
     setTimeout(pad.watchPaint, 25_000);
+    stress.initStress(pad.paintSecret());
+    stress.setFaucet(pad.claimFaucet);
+    if (cfg.stressEnabled) setTimeout(watchStress, 90_000);
   }
   setTimeout(watchResearch, Math.min(30_000, cfg.researchPollMs));
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));

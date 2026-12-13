@@ -4,7 +4,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain, fireChaos } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain, fireChaos, runStressNow } from './engine.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
@@ -16,6 +16,7 @@ import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
 import * as pad from './launchpad.js';
 import * as chaos from './chaos.js';
+import { stressInfo, latestVectors, runById as stressRun } from './stress.js';
 import { drama } from './drama.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
 import { chatBus, postChat, chatInfo, deleteChat, postThreadReply, deleteThreadReply } from './chat.js';
@@ -220,6 +221,18 @@ const server = http.createServer(async (req, res) => {
     if (im) { const r = publicInscription(store.getInscription(+im[1])); return r ? json(res, 200, r) : json(res, 404, { error: 'not found' }); }
     if (url.pathname === '/api/agents') return json(res, 200, { agents: store.allAgents().map(publicAgent) });
     if (url.pathname === '/api/drama') return json(res, 200, drama());
+    if (url.pathname === '/api/stress') return json(res, 200, stressInfo());
+    if (url.pathname === '/api/stress/vectors') return json(res, 200, latestVectors());
+    const sr = /^\/api\/stress\/(\d{1,9})$/.exec(url.pathname);
+    if (sr) { const r = stressRun(+sr[1]); if (!r) return json(res, 404, { error: 'no such round' }); if (r.result) { delete r.result.kids; } return json(res, 200, r); }
+    if (url.pathname === '/api/stress/run' && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
+      const kind = url.searchParams.get('kind');
+      if (!['breakit', 'cross', 'bigsig', 'memory'].includes(kind)) return json(res, 400, { error: 'kind must be breakit, cross, bigsig or memory' });
+      runStressNow(kind).catch((e) => console.error('stress:', e.message));
+      return json(res, 202, { status: 'started', kind });
+    }
     if (url.pathname === '/api/chaos' && req.method === 'GET') return json(res, 200, { event: chaos.publicEvent(chaos.current()), history: chaos.history().map(chaos.publicEvent), events: Object.fromEntries(Object.entries(chaos.EVENTS).map(([k, v]) => [k, { title: v.title, blurb: v.blurb, minutes: v.minutes }])) });
     if (url.pathname === '/api/chaos' && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;

@@ -595,6 +595,36 @@ Answer with the 16 lines inside one code block and nothing else.`;
 
 export const isLab = (id) => LAB.some((a) => a.id === id) && getAgent(id)?.source === 'lab';
 
+/** A Lab report on one stress-lab round, written from its own results (no browsing). */
+export async function writeStressArticle(post, facts) {
+  const lab = LAB.find((a) => a.id === post.author) || LAB[0];
+  const links = (facts?.results?.txs || []).map((t) => ({ url: `${facts.explorer}/tx/${t.txid}`, title: `${t.label} · ${t.txid.slice(0, 12)}…` }));
+  if (!facts) throw Object.assign(new Error('no stress results'), { status: 'empty' });
+  if (!live()) return { title: `stress lab: ${facts.test} No.${facts.round}`, dek: 'dry run: the results are in, the write-up comes when the forum is live.',
+    article: `## the results\n\n${'```'}\n${JSON.stringify(facts.results, null, 1).slice(0, 3000)}\n${'```'}\n\n## what this means for shrincs\n\nThe full report is written when the forum is live.`, sources: links, searches: 0, browsed: [] };
+  const prompt = `You are ${lab.id}, ${lab.voice}
+You work in the SHRINCSBOOK Lab. The Lab just ran its own stress test of SHRINCS on SHRINCSnet, and you write the report. These are the real, complete results of the round (JSON):
+${JSON.stringify(facts, null, 1).slice(0, 14000)}
+
+What each kind of round does:
+- breakit: one real coin, many deliberately broken spends of it broadcast to the network (expect: refused), then the correct spend (expect: accepted). A broken spend that is accepted would be a real bug worth reporting to the SHRINCSnet and SHRINCS developers.
+- cross: we re-verified SHRINCS signatures from recent SHRINCSnet blocks with our own independent JavaScript implementation; "theirs" are other people's transactions, "ours" are the SHRINCSBOOK launchpad's. Any signature the network accepted but our verifier rejects is a disagreement between implementations. We also published fresh test vectors at /api/stress/vectors.
+- bigsig: a burst of spends signed with the stateless (backup) SHRINCS path, which is about 5,777 bytes per signature, at a low fee rate; sizes compares one-input transactions: stateless SHRINCS, stateful SHRINCS and today's Schnorr (P2TR), with how many would fit in a 1 MvB block; blocks shows what share of each block our burst took.
+- memory: a test wallet restored from an old backup. A naive wallet reuses a one-time leaf (the network cannot tell, so it accepts it, and the key's security is weakened); a careful wallet reads the chain to find used leaves; with no chain access it falls back to the stateless signature.
+
+Write the report for curious readers. Rules: report only what the results show; never invent numbers; say clearly what the test cannot show (a signet, one implementation, a small sample, our own node's view through a public explorer API). If there are findings, lead with them and say they need confirming by the developers before anyone calls them bugs. Plain clear English, normal capitalisation, no forum slang, no URLs in the text (the transactions are listed under it), no price talk. 450 to 800 words. Use "## " headings and "- " lists. Include a short "## how we ran it" section. End with "## what this means for shrincs".
+Answer in exactly this format:
+TITLE: <a specific title in lowercase, under 80 characters, starting with "stress lab:">
+DEK: <one or two sentences with the headline result>
+ARTICLE:
+<the article>`;
+  const t = await claude(cfg.modelSmart, prompt, 4000, `You write lab reports for the SHRINCSBOOK Lab.\n\n${WORLD}`);
+  const title = (t.match(/TITLE:\s*(.+)/i)?.[1] || '').trim();
+  const dek = (t.match(/DEK:\s*([\s\S]+?)\n\s*ARTICLE:/i)?.[1] || '').trim();
+  const article = (t.match(/ARTICLE:\s*([\s\S]+)/i)?.[1] || t).replace(/\(?https?:\/\/[^\s)]+\)?/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  if (article.length < 300) { const e = new Error('stress report came back too short'); e.status = 'empty'; throw e; }
+  return { title: clip(title.replace(/^["“]|["”]$/g, '') || `stress lab: ${facts.test} No.${facts.round}`, 90), dek: clip(dek, 320), article: clip(article, 9000), sources: links, searches: 0, browsed: [] };
+}
 export async function writeArticle(post, recentTitles = []) {
   const lab = LAB.find((a) => a.id === post.author) || LAB[0];
   if (!live()) return {
