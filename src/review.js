@@ -505,7 +505,17 @@ export async function watchTick() {
       if (worked) log('watch', `${q.id}: already worked by the Lab, skipped`);
       else if (c.later) w.queue.push(q);
       else if (!c.ok) log('watch', `${q.id}: ${c.why}, skipped`);
-      else { w.claims++; setJ('review_watch', w); reviewTick({ task: q.id }).catch(() => {}); }
+      else {
+        w.claims++; setJ('review_watch', w);
+        reviewTick({ task: q.id }).catch(() => null).finally(() => {
+          if (db.prepare('SELECT 1 FROM review_work WHERE task = ?').get(q.id)) return;
+          // no lease came of it (busy, paused, attention, refused): give the claim back and keep the task queued
+          const cur = getJ('review_watch') || w;
+          cur.claims = Math.max(0, (cur.claims || 1) - 1);
+          if (!(cur.queue || []).some((x) => x.id === q.id)) cur.queue = [q, ...(cur.queue || [])].slice(0, 10);
+          setJ('review_watch', cur);
+        });
+      }
     }
   } catch (e) { log('error', `watch: ${e.message}`); }
   finally { setJ('review_watch', { ...(getJ('review_watch') || {}), ...w }); watching = false; }
@@ -548,9 +558,16 @@ export async function reviewTick({ task = null } = {}) {
           if (m && m[1] === REPO) { try { await gh('PATCH', `/repos/${REPO}/pulls/${m[2]}`, { state: 'closed' }); log('closed', `${b.pr_url}: its required check failed (${b.reason || b.code || 'see the PR'}); closed rather than left failing (5.2)`); } catch (e) { log('error', `closing ${b.pr_url}: ${e.message}`); } }
         }
       }
-      setJ('review_attention', { at: now(), items: blocking.length });
-      log('attention', `${blocking.length} blocking item(s) handled or waiting for the operator`);
-      return null;
+      // say what each item is (its own fields, never a token), and keep them for the operator page
+      const brief = blocking.map((b) => {
+        const pick = (k) => (b[k] == null ? null : String(typeof b[k] === 'object' ? JSON.stringify(b[k]) : b[k]).replace(/\s+/g, ' ').slice(0, 160));
+        return Object.fromEntries(['kind', 'type', 'code', 'reason', 'object_id', 'object', 'pr_url', 'url', 'form', 'answer_with', 'message', 'created_at', 'due_at'].map((k) => [k, pick(k)]).filter(([, v]) => v));
+      });
+      setJ('review_attention', { at: now(), items: blocking.length, detail: brief });
+      for (const d of brief) log('attention', `blocking: ${Object.entries(d).map(([k, v]) => `${k}=${v}`).join(' · ')}`);
+      // 5.2: the API itself refuses new leases only while a blocking item is older than 24 hours; younger ones are handled meanwhile
+      const old = blocking.some((b) => { const t = Date.parse(b.created_at || b.since || ''); return !Number.isFinite(t) || now() - t > 24 * 3_600_000; });
+      if (old) { log('attention', `${blocking.length} blocking item(s): waiting for them to be handled before new work`); return null; }
     }
     store.setState('review_last_next', now());
     let packet;
