@@ -10,7 +10,7 @@ process.env.REVIEW_MIN_READS = '1';
 const review = await import('../src/review.js');
 const { cfg } = await import('../src/config.js');
 
-const PROTOCOL = readFileSync(new URL('./fixtures/shrincs-review-protocol-0.3.3.txt', import.meta.url), 'utf8');
+const PROTOCOL = readFileSync(new URL('./fixtures/shrincs-review-protocol-0.3.4.txt', import.meta.url), 'utf8');
 const TEMPLATE = readFileSync(new URL('./fixtures/object-review.md', import.meta.url), 'utf8');
 const realFetch = globalThis.fetch;
 after(() => { globalThis.fetch = realFetch; });
@@ -45,8 +45,8 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
   globalThis.fetch = async (url, opts = {}) => {
     const u = String(url), method = opts.method || 'GET', body = opts.body ? JSON.parse(opts.body) : null;
     calls.push({ u, method, body, headers: opts.headers });
-    if (u.endsWith('/protocol-v0.3.3/protocol/protocol.txt')) return ok(PROTOCOL);
-    if (u.endsWith('/protocol-v0.3.3/protocol/templates/object-review.md')) return ok(TEMPLATE);
+    if (u.endsWith('/protocol-v0.3.4/protocol/protocol.txt')) return ok(PROTOCOL);
+    if (u.endsWith('/protocol-v0.3.4/protocol/templates/object-review.md')) return ok(TEMPLATE);
     if (u.includes('raw.githubusercontent.com/shrincsnet/shrincs.review/main/graph/')) return ok('node text (data)');
     if (u.startsWith(cfg.reviewApi)) {
       const p = u.slice(cfg.reviewApi.length);
@@ -54,7 +54,7 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
       if (p === '/auth/device/poll') return ok({ status: 'ok', access_token: 'ACCESS_tok_1', refresh_token: 'REFRESH_tok_1', session_id: 's1', person: { login: 'cats' } });
       if (p === '/me') return ok({ login: 'cats', tier: 'T1', eligible: true, missing_requirements: [] });
       if (p === '/me/profile') return ok({ capability: body.capability });
-      if (p === '/status') return ok({ mode: 'normal', protocol: { version: '0.3.3' } });
+      if (p === '/status') return ok({ mode: 'normal', protocol: { version: '0.3.4' } });
       if (p === '/me/attention') return ok({ blocking_obligations: [], advisory_queues: [] });
       if (p === '/leases/next') { assert.equal(body.agent.autonomy, 'autopilot'); assert.equal(body.agent.operator_reviewed, false); assert.ok(opts.headers['idempotency-key']); return ok(packet); }
       if (/^\/leases\/LSE-000123\/(notes|heartbeat|submissions|release)$/.test(p)) { results.push([p.split('/').pop(), body]); return ok({ ok: true }); }
@@ -98,7 +98,7 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
   assert.deepEqual(results.map((r) => r[0]), ['notes', 'submissions', 'release']);
   assert.equal(results[1][1].pr, 42); assert.equal(results[0][1].content, 'Reading the node and its pinned section first.'); assert.equal(results[2][1].reason, 'submitted');
   assert.ok(claudeBodies.every((b) => !b.includes('github_pat_SECRET')), 'the token never reaches the model');
-  assert.ok(claudeBodies[0].includes('PROTOCOL 0.3.3'), 'the verified protocol is in the instructions');
+  assert.ok(claudeBodies[0].includes('PROTOCOL 0.3.4'), 'the verified protocol is in the instructions');
   assert.ok(claudeBodies[1].includes('refused: policy/x.yaml') || claudeBodies[2].includes('refused: policy/x.yaml'));
   assert.ok(claudeBodies[2].includes('an @mention outside a code span'));
   const w = review.reviewStatus().work[0];
@@ -157,6 +157,52 @@ test('once the Opus tasks of the day are done, the DeepSeek agent works its own:
     cfg.reviewDeepseekPerDay = 1;
     assert.equal(await review.reviewTick(), null, 'its own daily tasks are done too');
   } finally { globalThis.fetch = mock; cfg.deepseekKey = ''; cfg.reviewDeepseekPerDay = 4; }
+});
+
+test('the gate rules: the F4 box line and record IDs in paths', () => {
+  const T = review.ORG_TICK;
+  assert.equal(T, '- [x] No writes outside the `shrincsnet` organisation');
+  assert.ok(review.withOrgTick('### Form\n- task: TASK-1').endsWith(`\n\n${T}\n`));
+  assert.equal(review.withOrgTick(`a\n- [ ] No writes outside the shrincsnet organisation\nb`), `a\n${T}\nb`, 'an unticked or reworded box line becomes the exact one');
+  assert.equal(review.withOrgTick(`a\n${T} (F4)\nb`), `a\n${T} (F4)\nb`, 'left alone when already there');
+  assert.deepEqual(review.recordIdsIn('graveyard/GRV-999999.md'), ['GRV-999999']);
+  assert.deepEqual(review.recordIdsIn('findings/FND-000123/evidence/a.txt'), ['FND-000123']);
+  assert.deepEqual(review.recordIdsIn('tasks/TASK-000045.md'), []);
+});
+
+test('a PR the gate failed for an unreserved ID and a missing F4 box is repaired: ID reserved, file renamed, one commit, body fixed', async () => {
+  const { db } = await import('../src/db.js');
+  db.prepare("INSERT OR REPLACE INTO review_work (lease, task, kind, agent, started_at, pr_url, outcome) VALUES ('LSE-007739', 'TASK-020031', 'lead-research', 'cipherwright', ?, 'https://github.com/shrincsnet/shrincs.review/pull/6318', 'submitted')").run(Date.now());
+  db.prepare("DELETE FROM state WHERE key = 'review_repairs'").run();
+  const mock = globalThis.fetch, calls = [];
+  const ok = (body, status = 200) => ({ ok: status < 300, status, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(body) });
+  const FILE = '---\nid: GRV-999999\nkind: null-result\n---\nnothing found';
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url), method = opts.method || 'GET', body = opts.body ? JSON.parse(opts.body) : null;
+    calls.push([method, u.replace('https://api.github.com', ''), body]);
+    if (u.endsWith('/ids/reserve')) { assert.deepEqual(body, { prefix: 'GRV', lease: 'LSE-007739', count: 1 }); return ok({ ids: ['GRV-000412'] }); }
+    if (!u.startsWith('https://api.github.com')) return ok({}, 404);
+    const p = u.slice('https://api.github.com'.length);
+    if (p === '/repos/shrincsnet/shrincs.review/pulls/6318' && method === 'GET') return ok({ state: 'open', user: { login: 'cats' }, title: 'GRV-999999 null result for TASK-020031', body: '### Record\n- graveyard: GRV-999999\n- [ ] No writes outside the shrincsnet organisation', head: { sha: 'h1', ref: 't/TASK-020031/x', repo: { full_name: 'cats/shrincs.review' } } });
+    if (p.startsWith('/repos/shrincsnet/shrincs.review/commits/h1/check-runs')) return ok({ check_runs: [{ name: 'shrincs-gate', status: 'completed', conclusion: 'failure', output: { summary: 'reasons: naming, id-not-reserved; gate.id-not-reserved on graveyard/GRV-999999.md: GRV-999999 is not reserved to lease LSE-007739; pr.org-only-tick on the PR body' } }] });
+    if (p === '/repos/cats/shrincs.review/git/commits/h1') return ok({ message: 'GRV-999999 null result\n\nAgent: shrincsbook-lab/claude-opus-5-5\nTask: TASK-020031\nSigned-off-by: cats <c@users.noreply.github.com>', tree: { sha: 'tree1' }, parents: [{ sha: 'base1' }] });
+    if (p.startsWith('/repos/shrincsnet/shrincs.review/pulls/6318/files')) return ok([{ filename: 'graveyard/GRV-999999.md', status: 'added' }]);
+    if (p.startsWith('/repos/cats/shrincs.review/contents/graveyard/GRV-999999.md')) return ok({ content: Buffer.from(FILE).toString('base64') });
+    if (p === '/repos/cats/shrincs.review/git/blobs') { assert.ok(body.content.includes('id: GRV-000412') && !body.content.includes('999999')); return ok({ sha: 'b2' }); }
+    if (p === '/repos/cats/shrincs.review/git/trees') { assert.deepEqual(body.tree.map((x) => [x.path, x.sha]), [['graveyard/GRV-000412.md', 'b2'], ['graveyard/GRV-999999.md', null]]); return ok({ sha: 'tree2' }); }
+    if (p === '/repos/cats/shrincs.review/git/commits') { assert.deepEqual(body.parents, ['base1'], 'replaces the commit: still one commit'); assert.match(body.message, /^GRV-000412 null result\n\nAgent: shrincsbook-lab\/claude-opus-5-5\nTask: TASK-020031\nSigned-off-by:/); return ok({ sha: 'c2' }); }
+    if (p === '/repos/cats/shrincs.review/git/refs/heads/t/TASK-020031/x') { assert.deepEqual(body, { sha: 'c2', force: true }); return ok({}); }
+    if (p === '/repos/shrincsnet/shrincs.review/pulls/6318' && method === 'PATCH') { assert.equal(body.title, 'GRV-000412 null result for TASK-020031'); assert.equal(body.body, `### Record\n- graveyard: GRV-000412\n${review.ORG_TICK}`); return ok({}); }
+    return ok({ message: 'unexpected ' + p }, 404);
+  };
+  try {
+    const r = await review.repairPr(6318);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.fixed, ['GRV-999999 -> GRV-000412 (reserved)', 'F4 box ticked in the body']);
+    assert.ok(calls.some(([m, p]) => m === 'PATCH' && p === '/repos/shrincsnet/shrincs.review/pulls/6318'));
+    assert.ok(!calls.some(([m, p, b]) => m === 'PATCH' && b?.state === 'closed'), 'never closed');
+    assert.equal((await review.repairPr(6318).catch((e) => ({ why: e.message }))).ok, false, 'not repaired twice for the same failing commit');
+  } finally { globalThis.fetch = mock; }
 });
 
 test('the watcher: which new tasks the Lab may claim', () => {
