@@ -6,6 +6,7 @@ process.env.ANTHROPIC_API_KEY = 'test-key';
 process.env.REVIEW_GITHUB_TOKEN = 'github_pat_SECRET_never_shown';
 process.env.REVIEW_GIT_NAME = 'cats';
 process.env.REVIEW_GIT_EMAIL = '12345+cats@users.noreply.github.com';
+process.env.REVIEW_MIN_READS = '1';
 const review = await import('../src/review.js');
 const { cfg } = await import('../src/config.js');
 

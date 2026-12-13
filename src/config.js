@@ -102,6 +102,7 @@ export const cfg = {
   reviewModel: env.REVIEW_MODEL || env.MODEL_SMART || 'claude-sonnet-5-5',
   reviewEffort: env.REVIEW_EFFORT || 'high',
   reviewMaxTurns: num('REVIEW_MAX_TURNS', 40),
+  reviewMinReads: num('REVIEW_MIN_READS', 3), // own reads of sources before any release (bar blocked-tool) or submit
   reviewTasksPerDay: num('REVIEW_TASKS_PER_DAY', 3),
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
   reviewProtocolSha256: env.REVIEW_PROTOCOL_SHA256 || 'd2013705354835031bef03465c51fe69407c3235664e79f7ceec7ca18ad35d6b', // protocol 0.3.3
