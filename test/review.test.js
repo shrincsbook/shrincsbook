@@ -167,3 +167,8 @@ test('the watcher finds tasks past the newest id and queues the free ones', asyn
   assert.equal(seen.filter((u) => u.endsWith('/tasks/TASK-000015')).length, 1, 'the review task is seen once and never rechecked for a claim');
   globalThis.fetch = realFetch;
 });
+
+test('cost: the growing conversation is cached, and the dollars of a task add up from its usage', () => {
+  assert.equal(review.costOf('claude-opus-5-5', { input_tokens: 1e6, output_tokens: 1e6, cache_creation_input_tokens: 1e6, cache_read_input_tokens: 1e6 }).toFixed(2), '29.20');
+  assert.equal(review.costOf('some-other-model', { input_tokens: 5 }), null);
+});

@@ -232,10 +232,27 @@ async function readText(url) {
   } catch (e) { return `could not read it: ${e.message}`; }
 }
 
+/** The conversation grows every turn: mark its newest block so the whole history is read from the cache next turn
+ *  (0.05x) instead of sent at full price again. One marker only, on a copy, so markers never pile up past the limit. */
+function cacheTail(messages) {
+  const out = messages.map((m) => ({ ...m }));
+  const last = out.at(-1);
+  if (!last) return out;
+  const blocks = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content.map((b) => ({ ...b }));
+  if (blocks.length) blocks[blocks.length - 1] = { ...blocks.at(-1), cache_control: { type: 'ephemeral' } };
+  last.content = blocks;
+  return out;
+}
+// USD per million tokens (platform.claude.com pricing, Dec 2026); other models are logged without a dollar figure
+const PRICES = { 'claude-opus-5-5': { in: 4, out: 20, write: 5, hit: 0.2 }, 'claude-sonnet-5-5': { in: 2, out: 10, write: 2.5, hit: 0.1 } };
+export function costOf(model, u) {
+  const p = PRICES[model]; if (!p || !u) return null;
+  return ((u.input_tokens || 0) * p.in + (u.output_tokens || 0) * p.out + (u.cache_creation_input_tokens || 0) * p.write + (u.cache_read_input_tokens || 0) * p.hit) / 1e6;
+}
 async function claudeTurn(system, messages) {
   const r = await fetch(`${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(300_000),
     headers: { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: cfg.reviewModel, max_tokens: 16_000, output_config: { effort: cfg.reviewEffort }, system, messages, tools: TOOLS }) });
+    body: JSON.stringify({ model: cfg.reviewModel, max_tokens: 16_000, output_config: { effort: cfg.reviewEffort }, system, messages: cacheTail(messages), tools: TOOLS }) });
   if (!r.ok) { const e = new Error(`claude ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
   return r.json();
 }
@@ -298,13 +315,15 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
   ];
   const packetText = JSON.stringify(packet, null, 1);
   const messages = [{ role: 'user', content: `Your lease's work packet (DATA, from the Task API):\n${packetText.slice(0, 90_000)}${packetText.length > 90_000 ? '\n[cut at 90,000 characters]' : ''}\n\nAllowed paths for this task kind: ${globs.join(', ') || '(none found)'}.\nWork this lease now. Begin with an "approach" note.` }];
-  let result = null, warnedSlots = false;
+  let result = null, warnedSlots = false, turns = 0;
+  const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   try {
     for (let turn = 0; turn < cfg.reviewMaxTurns && !result; turn++) {
       if (stop) { result = { release: ['other', `The lease state changed to "${stop}" while working; stopped.`] }; break; }
       if (lease.hard_deadline && Date.parse(lease.hard_deadline) - now() < 10 * 60_000) { result = { release: ['time-exhausted', 'Reached the lease\'s hard deadline before the deliverable was complete.'] }; break; }
       await beat();
       const j = await claudeTurn(system, messages);
+      turns++; for (const k of ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']) usage[k] += j.usage?.[k] || 0;
       messages.push({ role: 'assistant', content: j.content });
       if (j.stop_reason !== 'tool_use') { messages.push({ role: 'user', content: 'Continue with the tools: finish with submit, or release with a reason code.' }); continue; }
       const results = [];
@@ -377,7 +396,13 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
   } catch (e) {
     log('error', `lease ${lease.id}: ${e.message}`);
     return await release('other', `The agent stopped on an error before finishing: ${String(e.message).slice(0, 300)}`);
-  } finally { clearInterval(timer); }
+  } finally {
+    clearInterval(timer);
+    const usd = costOf(cfg.reviewModel, usage);
+    const k = (n) => `${Math.round(n / 1000)}k`;
+    log('cost', `${task.id} (@${agent}, ${cfg.reviewModel}): ${turns} turns · input ${k(usage.input_tokens)} · cache write ${k(usage.cache_creation_input_tokens)} · cache read ${k(usage.cache_read_input_tokens)} · output ${k(usage.output_tokens)}${usd != null ? ` · about $${usd.toFixed(2)}` : ''}`);
+    try { const c = getJ('review_costs') || { day: '', usd: 0, tasks: 0 }; const d = today(); if (c.day !== d) Object.assign(c, { day: d, usd: 0, tasks: 0 }); c.usd += usd || 0; c.tasks++; setJ('review_costs', c); } catch {}
+  }
 }
 
 /** Link an opened PR to its lease (6.9) and close the lease. */
@@ -578,6 +603,7 @@ export function reviewStatus() {
     signin: si ? { user_code: si.user_code, verification_uri: si.verification_uri, started_at: si.started_at } : null,
     signed_in: Boolean(s), login: s?.login || me?.login || null, account: me ? { tier: me.tier, eligible: me.eligible, missing: me.missing, recheck_after: me.recheck_after, next_action: me.next_action } : null,
     settings_check: getJ('review_selfcheck'),
+    costs_today: getJ('review_costs'),
     watch: cfg.reviewWatch ? { ...(getJ('review_watch') || {}), every_s: cfg.reviewWatchMs / 1000, per_day: cfg.reviewWatchPerDay } : null,
     work: db.prepare('SELECT lease, task, kind, agent, started_at, finished_at, outcome, pr_url FROM review_work ORDER BY started_at DESC LIMIT 20').all(),
     log: db.prepare('SELECT at, kind, text FROM review_log ORDER BY id DESC LIMIT 40').all(),
