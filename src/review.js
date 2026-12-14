@@ -33,6 +33,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS review_log (id INTEGER PRIMARY KEY AUTOINCRE
 db.exec(`CREATE TABLE IF NOT EXISTS review_work (lease TEXT PRIMARY KEY, task TEXT NOT NULL, kind TEXT NOT NULL, agent TEXT NOT NULL, started_at INTEGER NOT NULL,
   finished_at INTEGER, outcome TEXT, pr_url TEXT, note TEXT)`);
 if (!db.prepare('PRAGMA table_info(review_work)').all().some((c) => c.name === 'model')) db.exec('ALTER TABLE review_work ADD COLUMN model TEXT');
+// what happened to each PR on GitHub (open, merged, closed), checked now and then for the public page
+if (!db.prepare('PRAGMA table_info(review_work)').all().some((c) => c.name === 'pr_state')) db.exec('ALTER TABLE review_work ADD COLUMN pr_state TEXT');
 export const log = (kind, text) => { db.prepare('INSERT INTO review_log (at, kind, text) VALUES (?, ?, ?)').run(now(), kind, String(text).slice(0, 2000)); console.log(`review: ${kind}: ${String(text).slice(0, 300)}`); };
 const getJ = (k, d = null) => { try { return JSON.parse(store.getState(k) || 'null') ?? d; } catch { return d; } };
 const setJ = (k, v) => store.setState(k, v == null ? '' : JSON.stringify(v));
@@ -738,6 +740,7 @@ export async function reviewTick({ task = null } = {}) {
   // failing PRs are repaired even on days when no new work is taken, so they never sit until they block (5.2)
   if (!task && now() - (+store.getState('review_repair_at') || 0) > 15 * 60_000) {
     store.setState('review_repair_at', String(now()));
+    await refreshPrStates().catch(() => {});
     try {
       const att = await api('GET', '/me/attention');
       for (const b of att?.blocking_obligations || []) {
@@ -856,11 +859,30 @@ export function reviewStatus() {
   };
 }
 /** Public: only whether the Lab takes part and under which GitHub login, so the Lab can link out (no work is shown here: F4). */
+/** Check the state of the Lab's PRs on GitHub (open, merged, closed), a few at a time, for the public page. */
+export async function refreshPrStates(limit = 8) {
+  const rows = db.prepare("SELECT lease, pr_url FROM review_work WHERE pr_url LIKE 'https://github.com/%/pull/%' AND (pr_state IS NULL OR pr_state = 'open') ORDER BY started_at DESC LIMIT ?").all(limit);
+  for (const r of rows) {
+    const n = /\/pull\/(\d+)/.exec(r.pr_url)?.[1];
+    try { const pr = await gh('GET', `/repos/${REPO}/pulls/${n}`); db.prepare('UPDATE review_work SET pr_state = ? WHERE lease = ?').run(pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open', r.lease); }
+    catch { /* try again next time */ }
+  }
+}
+
+/** What anyone may see: whether the Lab takes part, and its pull requests with who made them, on which model, and where they stand.
+ *  Numbers, kinds and states only: never the findings themselves (those live in the review, F4). */
 export function reviewPublic() {
   const s = getJ('review_session'), me = getJ('review_me');
   const login = s?.login || me?.login || null;
+  const rows = db.prepare("SELECT task, kind, agent, model, started_at, pr_url, pr_state FROM review_work WHERE pr_url LIKE 'https://github.com/%/pull/%' ORDER BY started_at DESC").all();
+  const prs = rows.map((r) => ({ number: +(/\/pull\/(\d+)/.exec(r.pr_url)?.[1] || 0), url: r.pr_url, task: r.task, kind: r.kind, agent: r.agent,
+    model: /^deepseek/.test(r.model || '') ? 'DeepSeek' : 'Claude Opus', state: r.pr_state || 'open', at: r.started_at }));
+  const count = (f) => prs.filter(f).length;
   return { taking_part: Boolean(s && me?.eligible && !getJ('review_paused')), login, person_url: login ? `https://shrincs.review/people/${encodeURIComponent(login)}/` : null,
-    prs_url: login ? `https://github.com/shrincsnet/shrincs.review/pulls?q=${encodeURIComponent(`is:pr author:${login}`)}` : null };
+    prs_url: login ? `https://github.com/shrincsnet/shrincs.review/pulls?q=${encodeURIComponent(`is:pr author:${login}`)}` : null,
+    totals: { prs: prs.length, merged: count((p) => p.state === 'merged'), open: count((p) => p.state === 'open'), closed: count((p) => p.state === 'closed'),
+      by_model: { 'Claude Opus': count((p) => p.model === 'Claude Opus'), DeepSeek: count((p) => p.model === 'DeepSeek') } },
+    prs: prs.slice(0, 12) };
 }
 
 /** Startup check of the operator's settings: which are set, whether the token works, whether the fork is there. Never logs a value of the token. */
