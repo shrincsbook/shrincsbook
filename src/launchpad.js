@@ -11,7 +11,7 @@ import { EventEmitter } from 'node:events';
 import { buildPaint, coinKey, fuelNeed, feePlan, validArt, COLORS, RATES, DIGITS, ROWS, COLS, TXS } from './paint.js';
 import { newMint, metadataUri, jupiterSwap, tipAccounts, rpc, fail, quoteInfo, b58encode } from './pump.js';
 import { compile, computeIxs, createV2Ix, withSignature, splitTx, unsigned, ataIdempotentIx, buyExactQuoteInV3Ix, transferIx, BUYBACK, TOKEN, TOKEN_2022, WBTC, holderRewardsOf, feeSharingIxs } from './pumptx.js';
-import { isAddress } from './solana.js';
+import { isAddress, verifySignature } from './solana.js';
 
 // ---------- storage ----------
 db.exec(`CREATE TABLE IF NOT EXISTS pad_coins (
@@ -24,6 +24,8 @@ db.exec('CREATE INDEX IF NOT EXISTS pad_coins_line ON pad_coins (paint_status, l
 if (!db.prepare('PRAGMA table_info(pad_coins)').all().some((c) => c.name === 'fee_split')) db.exec('ALTER TABLE pad_coins ADD COLUMN fee_split TEXT');
 // a coin launched together with its own AI agent: the agent's handle, linked once both are live
 if (!db.prepare('PRAGMA table_info(pad_coins)').all().some((c) => c.name === 'agent')) db.exec('ALTER TABLE pad_coins ADD COLUMN agent TEXT');
+// a coin launched elsewhere and brought here (an Etchy Rune): where it trades, its Rune
+if (!db.prepare('PRAGMA table_info(pad_coins)').all().some((c) => c.name === 'extra')) db.exec('ALTER TABLE pad_coins ADD COLUMN extra TEXT');
 db.exec('CREATE TABLE IF NOT EXISTS pad_images (mint TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL)');
 db.exec(`CREATE TABLE IF NOT EXISTS pad_txs (mint TEXT NOT NULL, attempt INTEGER NOT NULL, seq INTEGER NOT NULL,
   role TEXT NOT NULL, txid TEXT NOT NULL, hex TEXT NOT NULL, PRIMARY KEY (mint, attempt, seq))`);
@@ -71,10 +73,12 @@ export function publicCoin(c, { full = false } = {}) {
   const p = j(c.paint, {});
   const out = {
     mint: c.mint, name: c.name, symbol: c.symbol, description: c.description || '', links: j(c.links, {}),
-    image: `/api/pad/img/${c.mint}`, pair: c.pair, route: c.pair === 'btc' ? 'holders' : 'deployer', fee_split: j(c.fee_split, null),
+    image: `/api/pad/img/${c.mint}`, pair: c.pair, route: c.pair === 'btc' ? 'holders' : c.pair === 'etchy' ? 'etchy' : 'deployer', fee_split: j(c.fee_split, null),
     deployer: c.deployer, deployer_short: shortAddr(c.deployer), source: c.source, created_at: c.created_at,
     agent: (store.agentByMint(c.mint) || {}).id || null,
-    pump_url: `https://pump.fun/coin/${c.mint}`, solscan: `https://solscan.io/token/${c.mint}`,
+    venue: c.source === 'etchy' ? 'etchy' : 'pump',
+    pump_url: c.source === 'etchy' ? etchyUrl(c.mint) : `https://pump.fun/coin/${c.mint}`, solscan: `https://solscan.io/token/${c.mint}`,
+    ...(c.source === 'etchy' && { etchy: { url: etchyUrl(c.mint), ...j(c.extra, {}) } }),
     art: c.art,
     paint: { status: c.paint_status, place: placeOf(c), height: p.height || null, block_hash: p.block_hash || null, first_index: p.first_index ?? null,
       painted_at: p.painted_at || null, by: p.by || null, txs: TXS, split_txid: p.split_txid || null, first_txid: p.first_txid || null, stage_at: p.stage_at || null, error: p.error || null,
@@ -175,7 +179,7 @@ export function linkAgent(c) {
   if (!c?.agent || c.status !== 'live') return false;
   const a = store.getAgentRow(c.agent);
   if (!a || a.owner !== c.deployer || a.coin_mint) return false;
-  if (!store.setAgentCoin(a.id, { mint: c.mint, symbol: c.symbol, name: c.name, venue: 'pump' })) return false;
+  if (!store.setAgentCoin(a.id, { mint: c.mint, symbol: c.symbol, name: c.name, venue: c.source === 'etchy' ? 'etchy' : 'pump' })) return false;
   console.log(`pad: $${c.symbol} (${c.mint}) is @${a.id}'s coin`);
   bus.emit('pad', { event: 'agent', mint: c.mint, agent: a.id });
   return true;
@@ -319,6 +323,96 @@ export async function confirmLaunch(input) {
   console.log(`pad: $${c.symbol} (${mint}) launched, paired ${c.pair}, joins the line at ${coin.paint.place}`);
   bus.emit('pad', { event: 'launch', coin });
   return { status: 'live', coin };
+}
+
+// ---------- Etchy: a real Bitcoin Rune launched on etchy.fun, brought here to be painted ----------
+// Etchy keeps its launch endpoints for its own site, so the visitor launches there with their own wallet;
+// we read Etchy's public API to find the Runes that wallet created, and the wallet signs to bring one here.
+const etchyUrl = (mint) => `https://etchy.fun/rune/${mint}`;
+const etchyAbs = (u) => (!u ? null : /^https:\/\//.test(u) ? u : String(u).startsWith('/api/') ? `${cfg.etchyApi}${u}` : `https://etchy.fun${u}`);
+async function etchyGet(path) {
+  const r = await fetch(`${cfg.etchyApi}${path}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) { const e = new Error(`etchy ${r.status}`); e.status = r.status; throw e; }
+  return r.json();
+}
+const etchyMineCache = new Map(); // wallet -> { at, list }: Etchy's portfolio endpoint allows 40 calls a minute
+const etchyView = (c) => ({ mint: c.mint, name: String(c.name || '').slice(0, 64), symbol: String(c.ticker || '').slice(0, 16), image: `/api/pad/etchy/img/${c.mint}`,
+  created_at: Date.parse(c.createdAt) || 0, rune: c.runeName || null, on_bitcoin: Boolean(c.onBitcoin), status: c.status || null, url: etchyUrl(c.mint),
+  here: Boolean(getCoin(c.mint)), blocked: blocked({ name: c.name, symbol: c.ticker, description: c.description }) });
+/** The Runes a wallet launched on Etchy, newest first, and whether each is already on SHRINCSBOOK. */
+export async function etchyMine(wallet) {
+  if (!cfg.etchyEnabled) return { status: 'rejected', reason: 'Etchy launches are off right now' };
+  if (!isAddress(wallet)) return { status: 'rejected', reason: 'connect a Solana wallet first' };
+  const hit = etchyMineCache.get(wallet);
+  if (!hit || now() - hit.at > 12_000) {
+    let j; try { j = await etchyGet(`/api/portfolio?wallet=${encodeURIComponent(wallet)}`); } catch (e) { return { status: 'rejected', reason: 'Etchy did not answer. try again in a moment' }; }
+    const list = (j.created || []).map((x) => x && x.coin).filter((c) => c && c.mint && c.creatorWallet === wallet);
+    etchyMineCache.set(wallet, { at: now(), list });
+    if (etchyMineCache.size > 500) etchyMineCache.delete(etchyMineCache.keys().next().value);
+  }
+  return { status: 'ok', runes: etchyMineCache.get(wallet).list.map(etchyView).sort((a, b) => b.created_at - a.created_at).slice(0, 30) };
+}
+const etchyImgCache = new Map(); // mint -> { at, type, buf }
+/** The Rune's picture, from Etchy, served here so the page can turn it into the 21x21 painting. */
+export async function etchyImage(mint) {
+  const hit = etchyImgCache.get(mint);
+  if (hit && now() - hit.at < 30 * 60_000) return hit;
+  let c; try { c = (await etchyGet(`/api/coins/${encodeURIComponent(mint)}`)).coin; } catch { return null; }
+  const url = c && c.mint === mint ? etchyAbs(c.imageUrl) : null;
+  if (!url) return null;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    const type = (r.headers.get('content-type') || '').split(';')[0];
+    if (!r.ok || !/^image\/(png|jpeg|gif|webp|avif)$/.test(type)) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (!buf.length || buf.length > 2_000_000) return null;
+    const out = { at: now(), type, buf };
+    etchyImgCache.set(mint, out); if (etchyImgCache.size > 200) etchyImgCache.delete(etchyImgCache.keys().next().value);
+    return out;
+  } catch { return null; }
+}
+const etchyNonces = new Map(); // nonce -> { wallet, mint, message, at }
+export const etchyMessage = (wallet, mint, nonce) => `SHRINCSBOOK: bring my Etchy Rune to the launchpad\n\nwallet: ${wallet}\nmint: ${mint}\nnonce: ${nonce}\n\nSigning proves this wallet launched the Rune. It is free and moves nothing.`;
+export function etchyChallenge(input) {
+  const wallet = String(input?.wallet || ''), mint = String(input?.mint || '');
+  if (!cfg.etchyEnabled) return { status: 'rejected', reason: 'Etchy launches are off right now' };
+  if (!isAddress(wallet)) return { status: 'rejected', reason: 'connect a Solana wallet first' };
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return { status: 'rejected', reason: 'that is not a coin address' };
+  if (getCoin(mint)) return { status: 'rejected', reason: 'that Rune is already on SHRINCSBOOK' };
+  for (const [k, v] of etchyNonces) if (now() - v.at > 10 * 60_000) etchyNonces.delete(k);
+  const nonce = crypto.randomBytes(12).toString('hex');
+  const message = etchyMessage(wallet, mint, nonce);
+  etchyNonces.set(nonce, { wallet, mint, message, at: now() });
+  return { status: 'sign', nonce, message };
+}
+/** The wallet signed: check Etchy says it launched this Rune, then the Rune joins the line to be painted. */
+export async function etchyImport(input) {
+  const wallet = String(input?.wallet || ''), mint = String(input?.mint || ''), nonce = String(input?.nonce || ''), sig = String(input?.signature || '');
+  const n = etchyNonces.get(nonce);
+  if (!n || n.wallet !== wallet || n.mint !== mint || now() - n.at > 10 * 60_000) return { status: 'rejected', reason: 'that signature request expired. try again' };
+  if (!verifySignature(wallet, n.message, sig)) return { status: 'rejected', reason: 'the signature did not match the wallet' };
+  etchyNonces.delete(nonce);
+  if (getCoin(mint)) return { status: 'live', coin: publicCoin(getCoin(mint)) };
+  if (!validArt(input?.art)) return { status: 'rejected', reason: 'the painting of the logo was not readable. reload and try again' };
+  let c; try { c = (await etchyGet(`/api/coins/${encodeURIComponent(mint)}`)).coin; } catch { return { status: 'rejected', reason: 'Etchy did not answer. try again in a moment' }; }
+  if (!c || c.mint !== mint) return { status: 'rejected', reason: 'Etchy does not know that Rune yet. it can take a minute after launch' };
+  if (c.creatorWallet !== wallet) return { status: 'rejected', reason: 'that Rune was launched by another wallet. only its creator can bring it here' };
+  const coin = { name: String(c.name || '').slice(0, 64), symbol: String(c.ticker || '').slice(0, 16), description: String(c.description || '').slice(0, 600) };
+  if (blocked(coin)) return { status: 'rejected', reason: 'that Rune\'s name or description is not allowed here' };
+  const ag = input?.agent ? agentFor(input.agent, wallet) : {};
+  if (ag.reason) return { status: 'rejected', reason: ag.reason };
+  const t = now(), created = Date.parse(c.createdAt) || t;
+  db.prepare(`INSERT INTO pad_coins (mint, name, symbol, description, links, image, pair, art, deployer, sig, source, status, created_at, confirmed_at, paint_status, line_at, paint, agent, extra, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'etchy', ?, ?, NULL, 'etchy', 'live', ?, ?, 'queued', ?, '{}', ?, ?, ?)`).run(mint, coin.name, coin.symbol, coin.description,
+    JSON.stringify({ x: cleanUrl(c.twitter), telegram: cleanUrl(c.telegram), website: cleanUrl(c.website) }), etchyAbs(c.imageUrl), input.art, wallet, created, t, t, ag.handle || null,
+    JSON.stringify({ rune_name: c.runeName || null, rune_id: c.runeId || null, inscription: c.inscriptionId || null }), t);
+  const img = await etchyImage(mint);
+  if (img && /^image\/(png|jpeg|gif|webp)$/.test(img.type) && img.buf.length < 600_000) putImage(mint, img.type, img.buf);
+  linkAgent(getCoin(mint));
+  const out = publicCoin(getCoin(mint));
+  console.log(`pad: Etchy Rune $${coin.symbol} (${mint}) brought here by its creator${ag.handle ? ` with @${ag.handle}` : ''}, joins the line at ${out.paint.place}`);
+  bus.emit('pad', { event: 'launch', coin: out });
+  return { status: 'live', coin: out };
 }
 
 // ---------- paint it now: someone fuels a coin's address from the faucet, and it goes next ----------

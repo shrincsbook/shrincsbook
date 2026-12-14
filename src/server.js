@@ -127,6 +127,15 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/pad' && req.method === 'GET') return json(res, 200, pad.padInfo());
     if (url.pathname === '/api/pad/coins' && req.method === 'GET')
       return json(res, 200, { coins: pad.listCoins({ sort: url.searchParams.get('sort') || 'newest', q: (url.searchParams.get('q') || '').slice(0, 64), limit: Number(url.searchParams.get('limit')) || 60, offset: Number(url.searchParams.get('offset')) || 0 }) });
+    // ---- Etchy Runes brought to the launchpad ----
+    if (url.pathname === '/api/pad/etchy/mine' && req.method === 'GET') return json(res, 200, await pad.etchyMine(url.searchParams.get('wallet') || ''));
+    const etImg = /^\/api\/pad\/etchy\/img\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(url.pathname);
+    if (etImg) { const im = await pad.etchyImage(etImg[1]); if (!im) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': im.type, 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' }); return res.end(im.buf); }
+    if ((url.pathname === '/api/pad/etchy/challenge' || url.pathname === '/api/pad/etchy/import') && req.method === 'POST') {
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 8000) break; }
+      let input = {}; try { input = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
+      return json(res, 200, url.pathname.endsWith('challenge') ? pad.etchyChallenge(input) : await pad.etchyImport(input));
+    }
     const padCoin = /^\/api\/pad\/coin\/([1-9A-HJ-NP-Za-km-z]{32,44})(\/fuel|\/retry)?$/.exec(url.pathname);
     if (padCoin && req.method === 'GET' && !padCoin[2]) { const c = pad.coinFull(padCoin[1]); return c ? json(res, 200, c) : json(res, 404, { error: 'no such coin' }); }
     if (padCoin && req.method === 'POST' && padCoin[2] === '/fuel') return json(res, 200, pad.fuelInfo(padCoin[1]));

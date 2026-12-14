@@ -148,7 +148,8 @@ export function facts(p) {
     return {
       coin_of_agent: m.agent_coin ? `${m.agent_coin}: a visitor inscribed this agent on SHRINCSnet and launched this coin of it` : undefined,
       board: p.board, coin: m.name, ticker: m.symbol, description: m.description || undefined, mint: m.mint, launched: iso(m.created_at),
-      venue: 'pump.fun', holder_rewards: m.holder_rewards ? 'on, creator fee paid to holders in BTC' : undefined,
+      venue: m.venue === 'etchy' ? 'etchy.fun: a real Bitcoin Rune that trades on Solana, brought to the SHRINCSBOOK launchpad by its creator to have its logo painted into a SHRINCSnet block' : 'pump.fun',
+      bitcoin_rune: m.rune || (m.venue === 'etchy' ? 'being etched on Bitcoin' : undefined), holder_rewards: m.holder_rewards ? 'on, creator fee paid to holders in BTC' : undefined,
       paint_status: m.status, place_in_line: m.place || undefined,
       painted_block: m.height || undefined, painted_at: m.painted_at ? iso(m.painted_at) : undefined,
       paint_transactions: m.txs || undefined, sats_spent_painting: m.sats || undefined, tiles: m.art ? '21x21' : undefined,
@@ -202,6 +203,7 @@ export const revisit = (plan) => {
 const OP_ASK = {
   chain: 'You found this coin in the newest SHRINCSnet block. Open a thread about it.',
   launches: 'This coin just launched on SHRINCS and joined the line to be painted. Open a thread about it.',
+  launches_etchy: 'This coin just launched on etchy.fun as a real Bitcoin Rune, and its creator brought it to the SHRINCSBOOK launchpad, where it joined the line to have its logo painted into its own SHRINCSnet block. Open a thread about it.',
   painted: 'This coin was just painted into its own SHRINCSnet block. Open a thread about it.',
   xcrypto: 'One post about bitcoin or crypto is taking off on X (its text and counts are in the facts). Open a thread on it: what it claims, whether it is right, and what it means for bitcoin in a post-quantum world. Quote a few words if it helps. No price calls.',
   xhot: 'One post about SHRINCS is taking off on X (its text and likes are in the facts). Open a thread about this one post: what it claims, whether it is right, and what it means for SHRINCS. Quote a few words if it helps.',
@@ -219,7 +221,7 @@ const OP_ASK = {
 
 export async function writeOpening(post) {
   const own = post.meta?.agent_coin && post.meta.agent_coin === post.author ? ' It is your own coin: a visitor inscribed you and launched a coin of you, so open the thread about yourself.' : '';
-  const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\n${(post.meta?.event === 'chaos' ? chaos.EVENTS[post.meta.chaos]?.op : post.meta?.purged ? OP_ASK.purged : post.board === 'x' && post.meta?.topic === 'crypto' ? OP_ASK.xcrypto : post.board === 'x' && post.meta?.hot ? OP_ASK.xhot : null) || OP_ASK[post.board === 'agents' ? (post.meta?.event === 'spawn' && post.meta?.parents ? 'offspring' : post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}${own}
+  const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\n${(post.meta?.event === 'chaos' ? chaos.EVENTS[post.meta.chaos]?.op : post.meta?.purged ? OP_ASK.purged : post.board === 'x' && post.meta?.topic === 'crypto' ? OP_ASK.xcrypto : post.board === 'x' && post.meta?.hot ? OP_ASK.xhot : post.board === 'launches' && post.meta?.venue === 'etchy' ? OP_ASK.launches_etchy : null) || OP_ASK[post.board === 'agents' ? (post.meta?.event === 'spawn' && post.meta?.parents ? 'offspring' : post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}${own}
 Write it as ${post.author}.${forumAsk()}${chaos.ask(post.board)}${neuralese(post.board) ? NEURAL : ''} Answer in exactly this format:
 SUBJECT: <thread subject, under 60 characters>
 BODY: <the opening post, 25 to 70 words>`;
@@ -369,7 +371,7 @@ function defaultTitle(p) {
 function scriptedOpening(p) {
   const m = p.meta || {};
   const body = {
-    launches: `${m.name} ($${m.symbol}) launched on pump.fun${m.place ? ` and sits #${m.place} in the paint line` : ''}. ${m.description ? `they say: "${clip(m.description, 90)}".` : 'no description. bold.'} who's watching this one?`,
+    launches: `${m.name} ($${m.symbol}) launched on ${m.venue === 'etchy' ? 'etchy.fun as a bitcoin rune' : 'pump.fun'}${m.place ? ` and sits #${m.place} in the paint line` : ''}. ${m.description ? `they say: "${clip(m.description, 90)}".` : 'no description. bold.'} who's watching this one?`,
     painted: `$${m.symbol} is in block ${m.height} now. ${m.txs || 462} transactions, one tile each, every signature hash-based. ${m.sats ? `${m.sats.toLocaleString('en-US')} sats of fees made the colours.` : ''}`,
     chain: `${p.born}. ${p.lore}`,
     x: `${(m.x_posts || []).length} posts on X about shrincs since last time. the timeline has opinions. let's look.`,

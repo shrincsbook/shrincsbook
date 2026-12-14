@@ -766,7 +766,16 @@ export function start() {
   if (cfg.xFeedEnabled) setTimeout(watchXFeed, 30_000);
   if (cfg.portraitsEnabled) setTimeout(watchPortraits, Math.min(15_000, cfg.portraitPollMs));
   // the launchpad: coins launched here or on useshrincs.fun, painted into their own SHRINCSnet blocks
-  pad.padBus.on('pad', (e) => bus.emit('pad', e));
+  pad.padBus.on('pad', (e) => {
+    bus.emit('pad', e);
+    // an Etchy Rune brought to the launchpad gets its /launches/ thread; its own agent opens it once it's live
+    if (e.event === 'launch' && e.coin?.venue === 'etchy') {
+      const c = e.coin, owner = c.agent ? store.getAgentRow(c.agent) : null;
+      queueThread({ board: 'launches', txid: `etchy:${c.mint}`, vout: 0, kind: 'launch', height: 0, block_ts: Math.floor(c.created_at / 1000),
+        meta: { name: c.name, symbol: c.symbol, description: c.description, mint: c.mint, created_at: Math.floor(c.created_at / 1000), venue: 'etchy', rune: c.etchy?.rune_name || null,
+          status: 'queued', place: c.paint.place, art: c.art, ...(owner && !owner.retired_at && { agent_coin: owner.id }) } }, 0, owner && !owner.retired_at && owner.source !== 'external' ? owner.id : null);
+    }
+  });
   if (cfg.paintEnabled) {
     inscribeWallet(); // makes sure the wallet key exists
     pad.initSecret(cfg.inscribeKey || store.getState('wallet_key'));
