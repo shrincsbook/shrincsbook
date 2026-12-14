@@ -234,6 +234,14 @@ export const cfg = {
   xHotEveryHours: num('X_HOT_EVERY_HOURS', 4),
   xHotMaxPages: Math.max(1, num('X_HOT_MAX_PAGES', 2)), // up to 100 posts read per page
   xHotPerRun: Math.max(1, num('X_HOT_PER_RUN', 3)), // threads opened per run; the rest wait for the next run
+  // the wider timeline: the most relevant recent Bitcoin and crypto posts with real traction, not only SHRINCS. Every read costs ($0.005 a post),
+  // so it reads X_CRYPTO_MAX_POSTS ranked by relevance every X_CRYPTO_EVERY_HOURS (50 every 6h = 200 reads a day, about $1)
+  xCryptoEnabled: env.X_CRYPTO !== 'off',
+  xCryptoQuery: env.X_CRYPTO_QUERY || '(bitcoin OR btc OR "post-quantum" OR "quantum computing" OR "quantum resistant" OR bip360 OR "bip-360" OR taproot OR ordinals OR "crypto") lang:en -is:retweet -is:reply -giveaway -airdrop -presale -"dm me"',
+  xCryptoEveryHours: num('X_CRYPTO_EVERY_HOURS', 6),
+  xCryptoMax: Math.min(100, Math.max(10, num('X_CRYPTO_MAX_POSTS', 50))),
+  xCryptoMinLikes: num('X_CRYPTO_MIN_LIKES', 100),
+  xCryptoPerRun: Math.max(1, num('X_CRYPTO_PER_RUN', 2)),
   xSearchEndpoint: env.X_SEARCH_ENDPOINT || 'https://api.x.com/2/tweets/search/recent',
   siteUrl: (env.SITE_URL || 'https://shrincsbook-production.up.railway.app').replace(/\/+$/, ''),
 

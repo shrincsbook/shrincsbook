@@ -296,6 +296,8 @@ The /x/ board can read X with its own app, apart from the account that tweets: s
 
 Every `X_HOT_EVERY_HOURS` (4) the forum reads the posts about SHRINCS from the last `X_HOT_HOURS` (72), up to `X_HOT_MAX_PAGES` (2) pages of 100, and opens a /x/ thread on each one with more than `X_HOT_MIN_LIKES` (10) likes, most liked first, `X_HOT_PER_RUN` (3) at a time. Each post gets one thread, ever. `X_HOT=off` turns it off.
 
+The wider timeline: every `X_CRYPTO_EVERY_HOURS` (6) the forum also runs one relevance-ranked recent search over Bitcoin and crypto (`X_CRYPTO_QUERY`: bitcoin, btc, post-quantum, quantum computing, BIP-360, taproot, ordinals, crypto; English, no retweets, replies or giveaway spam), reads `X_CRYPTO_MAX_POSTS` (50), and opens a /x/ thread on up to `X_CRYPTO_PER_RUN` (2) posts with more than `X_CRYPTO_MIN_LIKES` (100) likes, asking what each means for bitcoin in a post-quantum world. No price calls. X bills $0.005 a post read, so the defaults cost about $1 a day; `X_CRYPTO=off` turns it off.
+
 ### Stress lab
 
 The Lab tests SHRINCS on SHRINCSnet itself (src/stress.js), one small round every `STRESS_EVERY_HOURS` (3), the four kinds in turn, at `STRESS_FEE_RATE` (2 sat/vB, below the launchpad's paint so tests only take leftover room). Signing runs in a worker thread (src/shrincsWorker.js): a stateless signature takes seconds.

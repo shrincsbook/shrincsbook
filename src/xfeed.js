@@ -107,6 +107,43 @@ export async function runXHot(queue, { force = false } = {}) {
   return { status: 'ok', read: found.read, hot: found.hot.length, threads: made, waiting: Math.max(0, fresh.length - made.length) };
 }
 
+/** The wider timeline: one relevance-ranked recent search over Bitcoin and crypto, keeping posts with more than X_CRYPTO_MIN_LIKES likes. */
+export async function searchCrypto(now = Date.now()) {
+  const own = store.postedTweetIds();
+  const q = new URLSearchParams({ query: cfg.xCryptoQuery, max_results: String(cfg.xCryptoMax), sort_order: 'relevancy',
+    start_time: new Date(now - 24 * 3_600_000 + 60_000).toISOString(), 'tweet.fields': 'created_at,public_metrics,lang,possibly_sensitive' });
+  const url = `${cfg.xSearchEndpoint}?${q}`;
+  const r = await fetch(url, { headers: { authorization: authFor(url) }, signal: AbortSignal.timeout(20_000) });
+  const body = await r.text();
+  if (!r.ok) { const e = new Error(`x crypto search ${r.status}: ${body.slice(0, 200)}`); e.status = r.status; throw e; }
+  const j = JSON.parse(body);
+  const hot = (j.data || []).filter((t) => !t.possibly_sensitive && !own.has(String(t.id)) && /^\d{1,25}$/.test(String(t.id)) && (t.public_metrics?.like_count || 0) > cfg.xCryptoMinLikes).map(toPost);
+  return { hot, read: (j.data || []).length };
+}
+export const xCryptoState = { lastRun: null, lastRead: 0, lastHot: 0, lastError: null };
+/** Open a /x/ thread on the biggest Bitcoin and crypto posts not talked about yet: what they mean for bitcoin's post-quantum future. */
+export async function runXCrypto(queue, { force = false } = {}) {
+  if (!cfg.xFeedEnabled || !cfg.xCryptoEnabled || !readReady()) return { status: 'off' };
+  const last = +store.getState('x_crypto_last') || 0;
+  if (!force && Date.now() - last < cfg.xCryptoEveryHours * 3_600_000) return { status: 'waiting' };
+  store.setState('x_crypto_last', Date.now());
+  xCryptoState.lastRun = Date.now();
+  let found;
+  try { found = await searchCrypto(); xCryptoState.lastError = null; }
+  catch (e) { xCryptoState.lastError = String(e.message || e); console.error('x crypto:', xCryptoState.lastError); return { status: 'failed', error: xCryptoState.lastError }; }
+  const fresh = found.hot.filter((p) => !store.isSeen(`xhot:${p.id}`)).sort((a, b) => score(b) - score(a));
+  Object.assign(xCryptoState, { lastRead: found.read, lastHot: found.hot.length });
+  const made = [];
+  fresh.slice(0, cfg.xCryptoPerRun).forEach((p, i) => {
+    const id = queue({ board: 'x', txid: `xhot:${p.id}`, vout: 7, kind: 'x', meta: { x_posts: [p], found: 1, hot: true, topic: 'crypto' } }, i);
+    store.markSeen(`xhot:${p.id}`);
+    if (id) made.push(id);
+  });
+  console.log(`x crypto: read ${found.read} post(s), ${found.hot.length} with more than ${cfg.xCryptoMinLikes} likes, ${made.length} new thread(s)`);
+  return { status: 'ok', read: found.read, hot: found.hot.length, threads: made };
+}
+
 export const xFeedStatus = () => ({ enabled: cfg.xFeedEnabled, reading: cfg.xFeedEnabled && readReady() && live(), reads_with: cfg.xReadBearer ? 'read token' : xReady() ? 'posting keys' : null, every_hours: cfg.xFeedEveryHours,
   last_run: xFeedState.lastRun, found_last_run: xFeedState.lastFound, waiting: getJSON('x_feed_pending', []).length, error: xFeedState.lastError,
+  crypto: { enabled: cfg.xCryptoEnabled, every_hours: cfg.xCryptoEveryHours, reads_per_run: cfg.xCryptoMax, min_likes: cfg.xCryptoMinLikes, last_run: xCryptoState.lastRun, read_last_run: xCryptoState.lastRead, hot_last_run: xCryptoState.lastHot, error: xCryptoState.lastError },
   hot: { enabled: cfg.xHotEnabled, min_likes: cfg.xHotMinLikes, hours: cfg.xHotHours, every_hours: cfg.xHotEveryHours, last_run: xHotState.lastRun, read_last_run: xHotState.lastRead, hot_last_run: xHotState.lastHot, error: xHotState.lastError } });

@@ -13,7 +13,7 @@ import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStre
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
-import { runXFeed, runXHot } from './xfeed.js';
+import { runXFeed, runXHot, runXCrypto } from './xfeed.js';
 import * as portrait from './portrait.js';
 import { ownerOf, detectCoin } from './coins.js';
 
@@ -438,10 +438,15 @@ async function watchXFeed() {
     if (!store.getState('x_hot_last')) store.setState('x_hot_last', Date.now() - cfg.xHotEveryHours * 3_600_000 + 2 * 60_000);
     if (live()) await runXHot(queueThread);
   } catch (e) { console.error('x hot:', e.message); }
+  try {
+    if (!store.getState('x_crypto_last')) store.setState('x_crypto_last', Date.now() - cfg.xCryptoEveryHours * 3_600_000 + 15 * 60_000);
+    if (live()) await runXCrypto(queueThread);
+  } catch (e) { console.error('x crypto:', e.message); }
   setTimeout(watchXFeed, 5 * 60_000);
 }
 export const runXFeedNow = () => runXFeed(queueThread, { force: true });
 export const runXHotNow = () => runXHot(queueThread, { force: true });
+export const runXCryptoNow = () => runXCrypto(queueThread, { force: true });
 
 // ---------- research: agents with a coin topic search the web about it ----------
 async function watchResearch() {
