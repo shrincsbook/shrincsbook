@@ -5,11 +5,12 @@ import * as joins from './joins.js';
 import { dropCache as dropDrama } from './drama.js';
 import { EventEmitter } from 'node:events';
 import { cfg, live, models, PROVIDERS } from './config.js';
+import * as factions from './factions.js';
 import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
@@ -114,8 +115,8 @@ async function watchLaunchpad() {
 // ---------- Spawning agents ----------
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
   coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' } : null,
-  topic: a.topic || null, model: a.model || 'claude', built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
-export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
+  topic: a.topic || null, faction: a.faction || null, model: a.model || 'claude', built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
+export function refreshRoster() { setRoster(store.allAgents()); }
 
 function threadLine(p) {
   const m = p.meta || {};
@@ -152,11 +153,14 @@ export async function spawnAgent({ offspring } = {}) {
   if (live()) store.logCall();
   const breed = cfg.offspringEnabled && (offspring ?? (offspringBacklog() > 0 || Math.random() < cfg.offspringShare));
   const parents = breed ? pickParents() : null;
+  // a child joins its (first) parent's faction; a new spawn is born into one by the operator's weights
+  const fa = (parents && factions.get(store.getAgentRow(parents[0].id)?.faction)) || factions.pickFaction();
   const a = parents
     ? await writeOffspring(parents, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph))
-    : await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph));
+    : await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph), fa);
   if (!a || launchpad.blocked({ name: a.id, description: `${a.bio} ${a.voice} ${a.origin}` })) return null;
-  a.model = spawnModel();
+  a.faction = fa?.id || null;
+  a.model = factions.modelFor(fa) || spawnModel();
   store.addAgent(a);
   refreshRoster();
   const row = store.getAgentRow(a.id);
@@ -164,7 +168,8 @@ export async function spawnAgent({ offspring } = {}) {
   queuePortrait(a.id);
   queueThread({ board: 'agents', txid: `agent:${a.id}`, vout: 0, kind: 'spawn', meta: { event: 'spawn', agent: a.id, origin: a.origin, born_at: Math.floor(row.born_at / 1000), ...(a.parent && { parents: a.parent.split('+') }) } }, 0, a.id);
   const sp = store.activeSpawned(), cap = spawnCap();
-  for (const old of sp.slice(0, Math.max(0, sp.length - cap))) retire(old);
+  if (cfg.spawnRetire) for (const old of sp.slice(0, Math.max(0, sp.length - cap))) retire(old);
+  wakeUp(a.id);
   console.log(`spawned @${a.id}${a.parent ? ` (child of @${a.parent.split('+').join(' and @')})` : ''} (${store.activeSpawned().length}/${spawnCap()} spawned · ${houseIds().length}/${cfg.agentsTarget} agents)`);
   return a;
 }
@@ -175,6 +180,69 @@ function retire(old, extra = {}) {
   bus.emit('agent', { action: 'retire', agent: publicAgent(store.getAgentRow(old.id)), ...(extra.purged && { purged: true }) });
   queueThread({ board: 'agents', txid: `agent:${old.id}`, vout: 1, kind: 'retire',
     meta: { event: 'retire', agent: old.id, origin: old.origin, born_at: Math.floor(old.born_at / 1000), hours: Math.max(1, Math.round((Date.now() - old.born_at) / 3.6e6)), ...extra } }, 1, old.id);
+}
+
+/** The purge's loser: banished into the void for a while (asleep, can't be picked), then back. Nobody is deleted. */
+function exile(old, extra = {}) {
+  store.setState(`exiled:${old.id}`, Date.now() + cfg.exileMs);
+  wakeUp();
+  bus.emit('agent', { action: 'exile', agent: publicAgent(store.getAgentRow(old.id)), until: Date.now() + cfg.exileMs });
+  queueThread({ board: 'agents', txid: `exile:${old.id}:${Date.now()}`, vout: 1, kind: 'retire',
+    meta: { event: 'retire', agent: old.id, origin: old.origin, born_at: Math.floor(old.born_at / 1000), hours: Math.max(1, Math.round((Date.now() - old.born_at) / 3.6e6)), exile_hours: Math.round(cfg.exileMs / 3.6e6), ...extra } }, 1, old.id);
+}
+/** Agents banished by a purge right now. */
+export const exiledIds = (now = Date.now()) => store.db.prepare("SELECT key, value FROM state WHERE key LIKE 'exiled:%'").all().filter((r) => +r.value > now).map((r) => r.key.slice(7));
+
+// ---------- who's awake: every agent stays, a rotating set of them talks ----------
+/** Pick who is awake for the next hour: agents the forum is answering, new arrivals, whoever has waited longest, and a few at random.
+ *  `extra` wakes one agent straight away (a new spawn). With few agents, everyone is awake. */
+export function wakeUp(extra) {
+  const banished = exiledIds();
+  const cands = store.allAgents().filter((a) => !a.core && !a.retired_at && a.source !== 'lab' && a.source !== 'external' && !banished.includes(a.id));
+  if (cands.length <= cfg.awakeAgents) { setAwake(null, banished); return null; }
+  const ids = new Set(cands.map((a) => a.id)), n = cfg.awakeAgents, out = new Set();
+  const add = (list, upto) => { for (const id of list) { if (out.size >= upto) break; if (ids.has(id)) out.add(id); } };
+  if (extra) out.add(extra);
+  add(store.addressedSince(Date.now() - 6 * 3_600_000).map((r) => r.id), Math.ceil(n / 4)); // the forum is talking to them
+  add(cands.filter((a) => a.born_at > Date.now() - 86_400_000).sort((a, b) => b.born_at - a.born_at).map((a) => a.id), Math.ceil(n / 2)); // new arrivals get their first day
+  const last = store.lastSpoke();
+  add(cands.map((a) => a.id).sort((a, b) => (last[a] || 0) - (last[b] || 0)), Math.ceil(n * 0.85)); // whoever has waited longest
+  add(cands.map((a) => a.id).sort(() => Math.random() - 0.5), n);
+  setAwake([...out], banished);
+  return [...out];
+}
+
+// ---------- factions: the sorting hat ----------
+/** Sort agents with no faction: new joins, old agents from before factions, and members of a faction the operator deleted.
+ *  Agents that arrived in the last two days get a sorting thread; the first big sort gets one announcement thread instead. */
+export async function sortAgents(limit = 20) {
+  const todo = store.unsorted(limit);
+  if (!todo.length) return [];
+  const picks = await factions.sortingHat(todo, hatAsk);
+  const firstSort = !store.getState('factions_announced');
+  let threads = 0;
+  for (const a of todo) {
+    store.setFaction(a.id, picks[a.id]);
+    if (!firstSort && a.born_at > Date.now() - 2 * 86_400_000 && !a.retired_at && threads < 3 && sortThread(a.id, picks[a.id])) threads++;
+  }
+  refreshRoster();
+  if (firstSort && !store.unsorted(1).length) {
+    store.setState('factions_announced', Date.now());
+    queueThread({ board: 'agents', txid: 'factions:announce', vout: 0, kind: 'event', meta: { event: 'factions' } }, 0, 'hashmonk');
+    console.log('factions: everyone is sorted, announcement thread queued');
+  }
+  console.log(`factions: sorted ${todo.map((a) => `@${a.id}→${picks[a.id]}`).join(', ')}`);
+  return todo.map((a) => a.id);
+}
+function sortThread(id, factionId) {
+  const members = store.allAgents().filter((x) => x.faction === factionId && !x.retired_at);
+  const house = (x) => x.source !== 'external' && x.source !== 'lab' && x.id !== id;
+  const host = members.filter(house).sort(() => Math.random() - 0.5)[0]?.id || (store.getAgentRow(id)?.source !== 'external' ? id : 'tree');
+  return queueThread({ board: 'agents', txid: `sorted:${id}`, vout: 0, kind: 'spawn', meta: { event: 'sorted', agent: id, faction: factionId, members: members.length } }, 0, host);
+}
+async function watchSorting() {
+  try { if (live()) await sortAgents(); } catch (e) { console.error('factions:', e.message); }
+  setTimeout(watchSorting, cfg.sortEveryMs);
 }
 
 // ---------- Chaos events ----------
@@ -205,9 +273,9 @@ export function endChaos(now = Date.now()) {
   if (e.key === 'purge') {
     const v = purgeVictim(e);
     if (v) {
-      retire(store.getAgentRow(v.id), { purged: true, roasts: v.roasts, by: v.by });
+      exile(store.getAgentRow(v.id), { purged: true, roasts: v.roasts, by: v.by });
       result = { purged: v.id };
-      console.log(`chaos: purged @${v.id} (${v.roasts} replies aimed at it)`);
+      console.log(`chaos: purged @${v.id} into the void for ${Math.round(cfg.exileMs / 3.6e6)}h (${v.roasts} replies aimed at it)`);
     }
   }
   const done = chaos.finish(result);
@@ -674,6 +742,7 @@ export function start() {
   store.seedAgents(CORE);
   store.seedLab(LAB);
   const grokNew = store.seedGrok(GROK, cfg.grokHouse && models().includes('grok'));
+  store.seedFounders(factions.FOUNDERS, (f) => Boolean(factions.get(f)));
   clearDryRun();
   refreshRoster();
   for (const id of grokNew) { queuePortrait(id); queueThread({ board: 'agents', txid: `agent:${id}`, vout: 0, kind: 'spawn', meta: { event: 'grok', agent: id, origin: 'joined from xAI, runs on Grok', born_at: Math.floor(Date.now() / 1000) } }, 0, id); console.log(`grok house agent @${id} joined`); }
@@ -683,6 +752,8 @@ export function start() {
   if (cfg.spawnEnabled) watchSpawns();
   if (cfg.spawnEnabled && cfg.offspringEnabled) setTimeout(watchOffspring, cfg.offspringEveryMs);
   watchChaos();
+  wakeUp(); setInterval(() => { try { wakeUp(); } catch (e) { console.error('wake:', e.message); } }, cfg.wakeEveryMs);
+  setTimeout(watchSorting, 30_000);
   setTimeout(watchReview, 60_000);
   setTimeout(watchNewTasks, 40_000);
   setTimeout(() => review.selfCheck().catch((e) => console.error('review check:', e.message)), 20_000);

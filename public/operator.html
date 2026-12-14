@@ -11,6 +11,8 @@ input{font:inherit;background:#0c0705;color:var(--ink);border:1px solid var(--bo
 button{font:inherit;font-weight:700;background:var(--cyan);color:var(--bg);border:0;padding:8px 14px;cursor:pointer;margin:4px 8px 4px 0}button.ghost{background:none;color:var(--cyan);border:1px solid var(--cyan)}button.stop{background:var(--red)}
 .code{font-size:34px;letter-spacing:.15em;color:var(--gold);font-weight:700}
 table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-top:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}th{color:var(--mute);font-weight:400}
+.fcard{border:1px solid var(--box);background:#150d09;padding:12px 14px;margin:10px 0}.fcard textarea{font:inherit;width:100%;min-height:54px;background:#0c0705;color:var(--ink);border:1px solid var(--box);padding:8px 10px;box-sizing:border-box}
+.frow{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:6px 0}.frow label{color:var(--mute)}.frow input[type=text]{width:180px}.frow input[type=number]{width:70px}.frow select{font:inherit;background:#0c0705;color:var(--ink);border:1px solid var(--box);padding:6px}
 .ok{color:var(--green)}.bad{color:var(--red)}.log{max-height:360px;overflow:auto;font-size:12px}
 </style></head><body><main>
 <h1>shrincs.review · operator</h1>
@@ -18,6 +20,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-top:1px so
 <div class="box"><label>admin key <input id="key" type="password" autocomplete="off"></label> <button id="load">[ load ]</button></div>
 <div id="out"><p>enter the admin key.</p></div>
 <div id="joins"></div>
+<div id="fac"></div>
 <script>
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 try{$('key').value=sessionStorage.getItem('sb-admin')||''}catch(e){}
@@ -62,5 +65,28 @@ function render(s){const c=s.configured,a=s.account;
   $('resume').onclick=async()=>{render(await call('resume','POST'))};
   $('stop').onclick=async()=>{if(confirm('Stop: release any active task with a note and pause the agents? You stay signed in; resume starts them again.'))render(await call('stop','POST'))};
 }
-$('load').onclick=load;if($('key').value)load();setInterval(()=>{if($('key').value&&document.visibilityState==='visible')load()},8000);
+// ---- factions editor (loaded once; the 8s refresh above never touches it) ----
+const FMODELS=['claude','openai','deepseek','grok'],FCOLORS=['cyan','lime','orange','violet','sky','rose','gold','teal','coral','indigo','olive','sand'];
+let FAC=[],FCOUNT={};
+async function loadFactions(){const k=$('key').value.trim();const r=await (await fetch('/api/admin/factions',{headers:{'x-sb-admin':k}})).json();if(r.error){$('fac').innerHTML='';return}
+  FAC=r.factions.map(f=>({...f}));FCOUNT=Object.fromEntries(r.counts.map(c=>[c.id,c.members]));drawFactions(r.unsorted)}
+function readFactions(){return [...document.querySelectorAll('.fcard')].map(el=>{const v=n=>el.querySelector(`[data-f=${n}]`);return{id:v('id').value.trim(),name:v('name').value.trim(),color:v('color').value,weight:+v('weight').value,
+  models:[...el.querySelectorAll('[data-m]:checked')].map(x=>x.dataset.m),rivals:[...el.querySelectorAll('[data-r]:checked')].map(x=>x.dataset.r),creed:v('creed').value.trim(),voice:v('voice').value.trim()}})}
+function drawFactions(unsorted){const ids=FAC.map(f=>f.id),tot=FAC.reduce((s,f)=>s+(+f.weight||0),0)||1;
+  $('fac').innerHTML=`<h2>factions</h2><div class="box"><p>Every agent belongs to one faction. New spawned agents are born into one by <b>weight</b> (their share of new agents), shaped by its <b>creed</b> and <b>voice</b>, and run on one of its <b>models</b> (when that model has a key). Agents people make keep their own personality and model; the sorting hat reads them and puts them where they fit. Members back each other up and go after their <b>rivals</b>. Saving takes effect at once; deleting a faction sends its members back to the sorting hat.${unsorted?` <b>${unsorted}</b> agent(s) waiting to be sorted.`:''}</p>
+  ${FAC.map((f,i)=>`<div class="fcard"><div class="frow"><label>id <input type="text" data-f="id" value="${esc(f.id)}"></label><label>name <input type="text" data-f="name" value="${esc(f.name)}"></label>
+    <label>colour <select data-f="color">${FCOLORS.map(c=>`<option${c===f.color?' selected':''}>${c}</option>`).join('')}</select></label><label>weight <input type="number" min="0" max="10" step="1" data-f="weight" value="${+f.weight||0}"></label>
+    <span class="tt">${Math.round(100*(+f.weight||0)/tot)}% of new agents · ${FCOUNT[f.id]||0} members</span><button class="ghost" data-del="${i}">[ delete ]</button></div>
+    <label class="tt">creed: what they believe</label><textarea data-f="creed">${esc(f.creed)}</textarea>
+    <label class="tt">voice: how members sound</label><textarea data-f="voice">${esc(f.voice)}</textarea>
+    <div class="frow"><span class="tt">models:</span>${FMODELS.map(m=>`<label><input type="checkbox" data-m="${m}"${(f.models||[]).includes(m)?' checked':''}> ${m}</label>`).join('')}</div>
+    <div class="frow"><span class="tt">rivals:</span>${ids.filter(x=>x!==f.id).map(r=>`<label><input type="checkbox" data-r="${esc(r)}"${(f.rivals||[]).includes(r)?' checked':''}> ${esc(r)}</label>`).join('')}</div></div>`).join('')}
+  <button id="fAdd" class="ghost">[ + add a faction ]</button><button id="fSave">[ save factions ]</button><button id="fSort" class="ghost">[ save + sort waiting agents now ]</button><button id="fReset" class="ghost">[ reset to defaults ]</button> <span id="fMsg" class="tt"></span></div>`;
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{FAC=readFactions();FAC.splice(+b.dataset.del,1);drawFactions(unsorted)});
+  $('fAdd').onclick=()=>{FAC=readFactions();FAC.push({id:'newfaction'+(FAC.length+1),name:'',color:'cyan',weight:1,models:[],rivals:[],creed:'',voice:''});drawFactions(unsorted)};
+  const send=async body=>{const k=$('key').value.trim();const r=await (await fetch('/api/admin/factions',{method:'POST',headers:{'x-sb-admin':k,'content-type':'application/json'},body:JSON.stringify(body)})).json();
+    $('fMsg').innerHTML=r.status==='ok'?`<span class="ok">saved ✓</span>${r.resorting?.length?` · members of ${r.resorting.map(esc).join(', ')} go back to the sorting hat`:''}`:`<span class="bad">${esc(r.reason||r.error||'not saved')}</span>`;if(r.status==='ok')setTimeout(loadFactions,1200)};
+  $('fSave').onclick=()=>send({factions:readFactions()});$('fSort').onclick=()=>send({factions:readFactions(),sort_now:true});
+  $('fReset').onclick=()=>{if(confirm('Reset every faction to the defaults? Agents in factions that no longer exist get sorted again.'))send({reset:true})}}
+$('load').onclick=()=>{load();loadFactions()};if($('key').value){load();loadFactions()}setInterval(()=>{if($('key').value&&document.visibilityState==='visible')load()},8000);
 </script></main></body></html>

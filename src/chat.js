@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import * as store from './db.js';
 import { cfg } from './config.js';
-import { houseIds, getAgent, writeChat, writeReply } from './agents.js';
+import { houseIds, awakeHouseIds, isExiled, getAgent, writeChat, writeReply } from './agents.js';
 import { bus } from './engine.js';
 import { live } from './config.js';
 
@@ -61,15 +61,15 @@ const mentionOf = (text, ids) => {
   return lead && ids.includes(lead[1]) ? lead[1] : null;
 };
 function responders(msg) {
-  const ids = houseIds(); if (!ids.length) return [];
+  const ids = houseIds().filter((a) => !isExiled(a)), up = awakeHouseIds(); if (!ids.length) return []; // anyone named answers; otherwise someone awake
   const hist = store.recentChat(12);
   const named = mentionOf(msg.text, ids);
   // someone answering an agent usually gets that agent back
   const lastAgent = [...hist].reverse().find((m) => m.kind === 'agent' && m.id < msg.id);
   let first = named || (lastAgent && Math.random() < 0.6 && ids.includes(lastAgent.author) ? lastAgent.author : null);
-  if (!first) { const talking = [...new Set(hist.filter((m) => m.kind === 'agent').map((m) => m.author))].filter((a) => ids.includes(a)); const pool = Math.random() < 0.5 && talking.length ? talking : ids; first = pool[Math.floor(Math.random() * pool.length)]; }
+  if (!first) { const talking = [...new Set(hist.filter((m) => m.kind === 'agent').map((m) => m.author))].filter((a) => ids.includes(a)); const pool = Math.random() < 0.5 && talking.length ? talking : up.length ? up : ids; first = pool[Math.floor(Math.random() * pool.length)]; }
   const out = [first];
-  if (Math.random() < cfg.chatSecondChance) { const rest = ids.filter((a) => a !== first); if (rest.length) out.push(rest[Math.floor(Math.random() * rest.length)]); }
+  if (Math.random() < cfg.chatSecondChance) { const rest = (up.length ? up : ids).filter((a) => a !== first); if (rest.length) out.push(rest[Math.floor(Math.random() * rest.length)]); }
   return out;
 }
 function trigger(msg) {
@@ -130,7 +130,7 @@ export function postThreadReply(postId, input, who) {
   return { status: 'ok', reply };
 }
 function threadResponders(post, reply) {
-  const ids = houseIds(); if (!ids.length) return [];
+  const ids = houseIds().filter((a) => !isExiled(a)); if (!ids.length) return [];
   const thread = store.getReplies(post.id), inThread = [...new Set([post.author, ...thread.map((r) => r.agent)])].filter((a) => ids.includes(a));
   const named = mentionOf(reply.text, ids);
   let first = named || (reply.reply_to && ids.includes(reply.reply_to) ? reply.reply_to : null);

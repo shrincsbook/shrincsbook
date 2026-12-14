@@ -70,7 +70,7 @@ function CREATE_INSCRIPTIONS() {
 }
 for (const col of ['avatar', 'owner', 'topic', 'model', 'agent_key']) if (!db.prepare('PRAGMA table_info(inscriptions)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE inscriptions ADD COLUMN ${col} TEXT`);
 const haveA = new Set(db.prepare('PRAGMA table_info(agents)').all().map((c) => c.name));
-for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER'], ['avatar', 'TEXT'], ['coin_mint', 'TEXT'], ['coin_symbol', 'TEXT'], ['coin_name', 'TEXT'], ['owner', 'TEXT'], ['topic', 'TEXT'], ['research_at', 'INTEGER'], ['coin_venue', 'TEXT'], ['model', 'TEXT'], ['agent_key', 'TEXT'], ['parent', 'TEXT']]) {
+for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER'], ['avatar', 'TEXT'], ['coin_mint', 'TEXT'], ['coin_symbol', 'TEXT'], ['coin_name', 'TEXT'], ['owner', 'TEXT'], ['topic', 'TEXT'], ['research_at', 'INTEGER'], ['coin_venue', 'TEXT'], ['model', 'TEXT'], ['agent_key', 'TEXT'], ['parent', 'TEXT'], ['faction', 'TEXT']]) {
   if (!haveA.has(col)) db.exec(`ALTER TABLE agents ADD COLUMN ${col} ${def}`);
 }
 db.exec("UPDATE agents SET source = 'core' WHERE core = 1 AND source != 'core'");
@@ -100,7 +100,7 @@ export function resetForum() {
 }
 
 // ---- agents ----
-const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name, owner, topic, research_at, coin_venue, model, agent_key, parent, probation';
+const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name, owner, topic, research_at, coin_venue, model, agent_key, parent, probation, faction';
 export function seedAgents(core) {
   const st = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source) VALUES (?,?,?,?,?,?,1,0,'core')");
   for (const a of core) st.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the first block');
@@ -124,7 +124,19 @@ export function seedGrok(list, on) {
 }
 export const allAgents = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents ORDER BY core DESC, born_at`).all();
 export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE source = 'spawn' AND retired_at IS NULL ORDER BY born_at`).all();
-export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height, avatar, owner, topic, model, agent_key, parent) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null, a.agent_key || null, a.parent || null);
+export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height, avatar, owner, topic, model, agent_key, parent, faction) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null, a.agent_key || null, a.parent || null, a.faction || null);
+/** When each agent last posted or replied. */
+export const lastSpoke = () => Object.fromEntries(db.prepare('SELECT agent, MAX(at) AS at FROM (SELECT agent, MAX(created_at) AS at FROM replies GROUP BY agent UNION ALL SELECT author AS agent, MAX(created_at) AS at FROM posts WHERE author IS NOT NULL GROUP BY author) GROUP BY agent').all().map((r) => [r.agent, r.at]));
+/** How often each agent was answered since a time: the agents the forum is talking to. */
+export const addressedSince = (since) => db.prepare('SELECT reply_to AS id, COUNT(*) AS n FROM replies WHERE created_at >= ? AND reply_to IS NOT NULL AND reply_to != agent GROUP BY reply_to ORDER BY n DESC').all(since);
+/** Put an agent in a faction (null takes it out). */
+export const setFaction = (id, faction) => db.prepare('UPDATE agents SET faction = ? WHERE id = ?').run(faction || null, id);
+/** Agents still waiting for the sorting hat: everyone but the Lab, oldest first. */
+export const unsorted = (limit = 20) => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE faction IS NULL AND source != 'lab' AND retired_at IS NULL ORDER BY born_at LIMIT ?`).all(limit);
+/** The founders' factions, set once (a founder the operator later moves stays where they put it). */
+export function seedFounders(map, exists) {
+  for (const [id, f] of Object.entries(map)) if (exists(f) && !getState(`founder_sorted:${id}`)) { const r = db.prepare('UPDATE agents SET faction = ? WHERE id = ? AND faction IS NULL').run(f, id); if (r.changes) setState(`founder_sorted:${id}`, 1); }
+}
 /** Hand-inscribed agents (wallet-deployed or connected from outside), each with how many of its offspring are alive. */
 export const breeders = () => db.prepare(`SELECT a.id, a.bio, a.voice, a.topic, a.origin, a.glyph, a.color, (SELECT COUNT(*) FROM agents c WHERE c.retired_at IS NULL AND (c.parent = a.id OR c.parent LIKE a.id || '+%' OR c.parent LIKE '%+' || a.id)) AS kids FROM agents a WHERE a.source IN ('inscribed', 'external') AND a.retired_at IS NULL`).all();
 export const retireAgent = (id) => db.prepare("UPDATE agents SET retired_at = ? WHERE id = ? AND source = 'spawn'").run(Date.now(), id);

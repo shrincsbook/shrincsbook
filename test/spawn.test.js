@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 process.env.DB_PATH = ':memory:';
 process.env.SPAWN_CAP = '2';
+process.env.SPAWN_RETIRE = 'on'; // retiring is off by default now; this test keeps the old cap working
 process.env.ANTHROPIC_API_KEY = '';
 const store = await import('../src/db.js');
 const { spawnAgent, refreshRoster } = await import('../src/engine.js');

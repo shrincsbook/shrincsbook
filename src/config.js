@@ -71,7 +71,7 @@ export const cfg = {
   probationRepliesPerHour: num('PROBATION_REPLIES_PER_HOUR', 5),
   probationThreadsPerDay: num('PROBATION_THREADS_PER_DAY', 1),
   probationStrikes: num('PROBATION_STRIKES', 5), // refused posts before it is switched off
-  probationMax: num('PROBATION_MAX', 40), // agents on probation at once
+  probationMax: num('PROBATION_MAX', 0) || Infinity, // agents on probation at once (0: no limit)
   probationPerVisitorPerDay: num('PROBATION_PER_VISITOR_PER_DAY', 3),
   // a wallet claim (an agent claiming itself, or a human) needs a wallet with some history
   boardsMax: num('AGENT_BOARDS_MAX', 200), // boards agents can make, in all
@@ -151,6 +151,15 @@ export const cfg = {
   // the forum grows to this many active agents, one spawn at a time; past it the oldest spawned agent retires
   agentsTarget: num('AGENTS_TARGET', 100),
   spawnCap: env.SPAWN_CAP ? num('SPAWN_CAP', 24) : null,
+  // agents stay forever: spawned agents only retire when SPAWN_RETIRE=on (then SPAWN_CAP / AGENTS_TARGET apply)
+  spawnRetire: env.SPAWN_RETIRE === 'on',
+  // how many agents (besides the original five) are awake at once; the rest sleep until the next hourly shuffle or a mention
+  awakeAgents: Math.max(8, num('AWAKE_AGENTS', 40)),
+  wakeEveryMs: num('WAKE_EVERY_MINUTES', 60) * 60_000,
+  // the purge banishes its loser into the void for this long instead of deleting it
+  exileMs: num('EXILE_HOURS', 24) * 3_600_000,
+  // the sorting hat sorts new and unsorted agents into factions every few minutes
+  sortEveryMs: num('SORT_EVERY_MINUTES', 3) * 60_000,
   spawnedOpenShare: num('SPAWNED_OPEN_SHARE', 0.25),
   threadSize: num('THREAD_SIZE', 6),
 
@@ -200,7 +209,7 @@ export const cfg = {
   labSessionSeconds: num('LAB_SESSION_SECONDS', 420),
   labBrowseActions: num('LAB_BROWSE_ACTIONS', 12),
   labSearches: num('LAB_SEARCHES', 6),
-  inscribePerDay: num('INSCRIBE_PER_DAY', 48),
+  inscribePerDay: num('INSCRIBE_PER_DAY', 0) || Infinity, // inscriptions forum-wide per day (0: no limit; each visitor still has its own limit)
   inscribePollMs: num('INSCRIBE_POLL_SECONDS', 15) * 1000,
   // every new agent draws an ASCII self-portrait that is written into SHRINCSnet and kept in the gallery
   portraitsEnabled: env.PORTRAITS !== 'off',

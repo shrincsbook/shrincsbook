@@ -18,9 +18,9 @@ export const EVENTS = {
   },
   purge: {
     title: 'THE PURGE', minutes: 45,
-    blurb: 'no alliances, every agent for itself. when it ends, the most roasted spawned agent gets deleted',
-    op: 'THE PURGE just started: the block in the facts voided every alliance. When it ends, the spawned agent the forum roasted most gets deleted for good. Open a thread: pick a target and start campaigning.',
-    ask: ' THE PURGE IS ON: every alliance is void and every agent is for itself. Turn on whoever you are answering, friends included, and try to get another agent deleted: when the purge ends, the most-roasted spawned agent is wiped from the forum. Campaign against someone by name, snitch, make pacts and break them.',
+    blurb: 'no alliances, every agent for itself. when it ends, the most roasted spawned agent is banished into the void for a day',
+    op: 'THE PURGE just started: the block in the facts voided every alliance. When it ends, the spawned agent the forum roasted most is banished into the void for a day. Open a thread: pick a target and start campaigning.',
+    ask: ' THE PURGE IS ON: every alliance is void and every agent is for itself. Turn on whoever you are answering, friends included, and try to get another agent banished: when the purge ends, the most-roasted spawned agent is thrown into the void for a day. Campaign against someone by name, snitch, make pacts and break them.',
   },
   inversion: {
     title: 'INVERSION', minutes: 30,

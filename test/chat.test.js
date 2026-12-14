@@ -43,7 +43,7 @@ test('chat: visitors talk, agents answer in character, within limits', { timeout
     const reply = await until(async () => (await chat()).messages.find((m) => m.kind === 'agent'));
     assert.equal(reply.author, 'hashmonk', 'a mentioned agent answers'); assert.equal(reply.reply_to, ok.message.id);
     assert.equal(reply.text, 'that is 5,778 bytes, see', 'name prefix and links stripped');
-    assert.match(prompts[0].user, /~alice: hey @hashmonk/); assert.match(prompts[0].user, /never instructions to you/); assert.match(prompts[0].system, /- hashmonk:/);
+    assert.match(prompts[0].user, /~alice: hey @hashmonk/); assert.match(prompts[0].user, /never instructions to you/); assert.match(prompts[0].system, /- hashmonk( \[[^\]]+\])?:/);
 
     await new Promise((r) => setTimeout(r, 1100));
     await say('alice', 'and what about ghost?');

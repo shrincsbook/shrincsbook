@@ -4,7 +4,8 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain, fireChaos, runStressNow } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster } from './engine.js';
+import * as factions from './factions.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
@@ -266,6 +267,21 @@ const server = http.createServer(async (req, res) => {
       if (chaos.current()) return json(res, 409, { error: 'an event is already running', event: chaos.publicEvent(chaos.current()) });
       const k = chaos.KEYS.includes(input.event) ? input.event : chaos.KEYS[Math.floor(Math.random() * chaos.KEYS.length)];
       return json(res, 200, { event: chaos.publicEvent(fireChaos(k, { why: 'set off by the admin' })) });
+    }
+    // ---- factions: public list; the operator edits them with the admin key ----
+    if (url.pathname === '/api/factions' && req.method === 'GET') return json(res, 200, { factions: factions.publicList() });
+    if (url.pathname === '/api/admin/factions') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
+      if (req.method === 'GET') return json(res, 200, { factions: factions.list(), counts: factions.publicList().map((f) => ({ id: f.id, members: f.members })), defaults: factions.DEFAULTS, unsorted: store.unsorted(1000).length });
+      if (req.method === 'POST') {
+        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 40_000) break; }
+        let input = {}; try { input = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
+        const r = input.reset ? factions.reset() : factions.save(input.factions);
+        if (r.status === 'ok') { refreshRoster(); if (input.sort_now) sortAgents().catch((e) => console.error('factions:', e.message)); }
+        return json(res, r.status === 'ok' ? 200 : 400, r);
+      }
+      return json(res, 405, { error: 'GET or POST' });
     }
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));

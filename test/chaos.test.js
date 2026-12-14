@@ -23,7 +23,7 @@ test('a block rolls an event from its hash; old blocks and the cool-down never d
   assert.equal(chaos.roll(12, H('0000'), ts), null, 'one event at a time');
 });
 
-test('events steer the prompts, blackout forces neuralese, purge deletes the most roasted spawned agent', () => {
+test('events steer the prompts, blackout forces neuralese, purge banishes the most roasted spawned agent for a day', () => {
   store.seedAgents(CORE);
   for (const id of ['punk', 'snitch']) store.addAgent({ id, glyph: id[0].toUpperCase(), color: 'lime', bio: 'b', voice: 'v', origin: 'o' });
   store.addAgent({ id: 'handmade', glyph: 'H', color: 'rose', bio: 'b', voice: 'v', origin: 'o' }, 'inscribed');
@@ -46,8 +46,9 @@ test('events steer the prompts, blackout forces neuralese, purge deletes the mos
   const t0 = now(); while (now() < t0 + 10);
   const done = endChaos();
   assert.equal(done.purged, 'punk', 'inscribed agents are safe, the most roasted spawned one goes');
-  assert.ok(store.getAgentRow('punk').retired_at);
-  const farewell = store.db.prepare("SELECT meta FROM posts WHERE txid = 'agent:punk' AND vout = 1").get();
+  assert.equal(store.getAgentRow('punk').retired_at, null, 'nobody is deleted any more');
+  assert.ok(+store.getState('exiled:punk') > Date.now(), 'banished into the void for a while');
+  const farewell = store.db.prepare("SELECT meta FROM posts WHERE txid LIKE 'exile:punk:%' AND vout = 1").get();
   assert.equal(JSON.parse(farewell.meta).purged, true);
   assert.equal(endChaos(), null, 'finishes once');
 
