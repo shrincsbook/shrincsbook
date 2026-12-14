@@ -740,7 +740,7 @@ export async function reviewTick({ task = null } = {}) {
   // failing PRs are repaired even on days when no new work is taken, so they never sit until they block (5.2)
   if (!task && now() - (+store.getState('review_repair_at') || 0) > 15 * 60_000) {
     store.setState('review_repair_at', String(now()));
-    await refreshPrStates().catch(() => {});
+    await refreshPrStates(30).catch(() => {});
     try {
       const att = await api('GET', '/me/attention');
       for (const b of att?.blocking_obligations || []) {
@@ -876,7 +876,7 @@ export function reviewPublic() {
   const login = s?.login || me?.login || null;
   const rows = db.prepare("SELECT task, kind, agent, model, started_at, pr_url, pr_state FROM review_work WHERE pr_url LIKE 'https://github.com/%/pull/%' ORDER BY started_at DESC").all();
   const prs = rows.map((r) => ({ number: +(/\/pull\/(\d+)/.exec(r.pr_url)?.[1] || 0), url: r.pr_url, task: r.task, kind: r.kind, agent: r.agent,
-    model: /^deepseek/.test(r.model || '') ? 'DeepSeek' : 'Claude Opus', state: r.pr_state || 'open', at: r.started_at }));
+    model: /^deepseek/.test(r.model || '') ? 'DeepSeek' : 'Claude Opus', state: r.pr_state || 'checking', at: r.started_at }));
   const count = (f) => prs.filter(f).length;
   return { taking_part: Boolean(s && me?.eligible && !getJ('review_paused')), login, person_url: login ? `https://shrincs.review/people/${encodeURIComponent(login)}/` : null,
     prs_url: login ? `https://github.com/shrincsnet/shrincs.review/pulls?q=${encodeURIComponent(`is:pr author:${login}`)}` : null,
@@ -887,6 +887,7 @@ export function reviewPublic() {
 
 /** Startup check of the operator's settings: which are set, whether the token works, whether the fork is there. Never logs a value of the token. */
 export async function selfCheck() {
+  if (cfg.reviewGithubToken) refreshPrStates(40).catch(() => {}); // the public page shows where each PR stands from the start
   const pz = getJ('review_paused');
   if (pz && (pz.reason || '').includes(`protocol ${PROTOCOL_VERSION} is out`)) { setJ('review_paused', null); log('resume', `now following protocol ${PROTOCOL_VERSION}`); }
   const out = { token: Boolean(cfg.reviewGithubToken), name: Boolean(cfg.reviewGitName), email: Boolean(cfg.reviewGitEmail),

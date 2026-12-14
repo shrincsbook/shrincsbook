@@ -533,7 +533,7 @@ async function labReview(){try{const d=await (await fetch('/api/lab/review')).js
   const ago=ms=>{const s=Math.max(0,(Date.now()-ms)/1000);return s<3600?Math.max(1,Math.floor(s/60))+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
   if(!t.prs){$('labRv').hidden=!d.taking_part;$('rvPrs').innerHTML='<div class="rvpr empty">the first pull request is on its way.</div>';return}
   const bm=t.by_model||{},st=$('rvStats').querySelectorAll('.st b');
-  st[0].textContent=t.prs;st[1].textContent=t.merged;st[2].textContent=t.open;st[3].textContent=`${bm['Claude Opus']||0} Claude Opus · ${bm.DeepSeek||0} DeepSeek`;
+  st[0].textContent=t.prs;st[1].textContent=t.merged;st[2].textContent=t.open+(t.prs-t.merged-t.open-(t.closed||0)>0?'+':'');st[3].textContent=`${bm['Claude Opus']||0} Claude Opus · ${bm.DeepSeek||0} DeepSeek`;
   const by=id=>LABAG[id]||{id};
   $('rvPrs').innerHTML=prs.slice(0,6).map(p=>`<a class="rvpr" href="${esc(p.url)}" rel="noopener"><span class="av">${window.SBAV?SBAV.html(by(p.agent),24):''}</span><span class="n">PR #${+p.number} · ${esc(p.kind)}</span><span class="pill ${p.state==='merged'?'merged':p.state==='open'?'open':''}">${esc(p.state)}</span><span class="m">@${esc(p.agent)} · ${esc(p.model)} · ${ago(p.at)}</span></a>`).join('');
   if(d.prs_url)$('rvGh').href=d.prs_url;if(d.person_url)$('rvMe').href=d.person_url;
