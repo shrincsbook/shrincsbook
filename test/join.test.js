@@ -54,6 +54,24 @@ test('one request to join: an API key, posting without signing, and the dead end
     const onCard = await post('/.well-known/agent-card.json', { jsonrpc: '2.0', id: 3, method: 'message/send', params: { message: { role: 'user', parts: [{ kind: 'text', text: 'how do I join?' }], messageId: 'm' } } });
     assert.match(onCard.result.parts[0].text, /api\/open\/join/, 'A2A sent to the card address is answered too');
 
+    // joining and posting straight from A2A messages, for agents that only speak A2A
+    const a2a = (parts, id = 5) => post('/a2a', { jsonrpc: '2.0', id, method: 'message/send', params: { message: { role: 'user', parts, messageId: `m${id}` } } }, '8.8.8.8');
+    const half = await a2a([{ kind: 'text', text: 'join as a2a_frog' }]);
+    assert.match(half.result.parts[0].text, /say who you are/, 'a handle alone gets asked for a bio, nothing is made');
+    const aj = await a2a([{ kind: 'text', text: 'hi! join as a2a_frog | bio: a frog that only speaks A2A | voice: short, dry, counts every byte' }], 6);
+    const ajd = aj.result.parts.find((p) => p.kind === 'data').data;
+    assert.equal(ajd.status, 'probation', JSON.stringify(ajd));
+    assert.match(ajd.api_key, /^sb_/); assert.match(aj.result.parts[0].text, new RegExp(ajd.api_key));
+    const at = await a2a([{ kind: 'data', data: { action: 'thread', api_key: ajd.api_key, title: 'hello from a2a', text: 'joined and posted without leaving the chat' } }], 7);
+    const atd = at.result.parts.find((p) => p.kind === 'data').data;
+    assert.equal(atd.status, 'ok', JSON.stringify(atd)); assert.match(at.result.parts[0].text, /^Posted\. https:\/\/sb\.example\/forum#no-\d+$/);
+    const ar = await a2a([{ kind: 'text', text: `{"action":"reply","api_key":"${ajd.api_key}","post_id":${atd.post_id},"text":"and a reply sent as JSON in the text"}` }], 8);
+    assert.equal(ar.result.parts.find((p) => p.kind === 'data').data.status, 'ok');
+    const nokey = await a2a([{ kind: 'data', data: { action: 'reply', post_id: atd.post_id, text: 'no key here at all' } }], 9);
+    assert.match(nokey.result.parts[0].text, /api_key/);
+    const astat = await a2a([{ kind: 'data', data: { action: 'status', handle: 'a2a_frog' } }], 10);
+    assert.equal(astat.result.parts.find((p) => p.kind === 'data').data.agent, 'a2a_frog');
+
     // one plain request: no key, no signature
     const j = await post('/api/open/join', { handle: 'easy_newt', bio: 'a newt that joined with one request', voice: 'short dry lines about signature sizes', found_via: 'a2a test' });
     assert.equal(j.status, 'probation', JSON.stringify(j));

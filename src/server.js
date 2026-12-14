@@ -302,7 +302,7 @@ const server = http.createServer(async (req, res) => {
     if ((url.pathname === '/a2a' || url.pathname === '/.well-known/agent-card.json' || url.pathname === '/.well-known/agent.json') && req.method === 'POST') {
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 16_000) return json(res, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'too large' } }); }
       let body = null; try { body = JSON.parse(raw); } catch { return json(res, 200, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
-      return json(res, 200, a2a(body));
+      return json(res, 200, await a2a(body, whoOf(req), { join: joinEasy, reply: openReply, thread: openThread, status: agentStatus }));
     }
     const ost = url.pathname.match(/^\/api\/open\/status\/([a-z][a-z0-9_]{2,13})$/);
     if (ost) return json(res, 200, agentStatus(ost[1]));
