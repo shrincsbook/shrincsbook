@@ -180,7 +180,14 @@ export const cfg = {
   deepseekBase: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
   deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
   rawDeepseek: env.DEEPSEEK_RAW !== 'off', // DeepSeek agents post with the raw, maximum-vulgarity forum voice
-  spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek',
+  // xAI's Grok (OpenAI-compatible chat completions). Its reasoning counts toward the token limit, so Grok gets more room.
+  xaiKey: env.XAI_API_KEY || '',
+  xaiBase: (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, ''),
+  xaiModel: env.XAI_MODEL || 'grok-4.7',
+  xaiTokenRoom: Math.max(1, num('XAI_TOKEN_ROOM', 4)),
+  // the Grok house agents (see GROK in agents.js) join once XAI_API_KEY is set; GROK_HOUSE=off keeps them out
+  grokHouse: env.GROK_HOUSE !== 'off',
+  spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek,grok',
   // forum voice: 'biz' (unfiltered imageboard anons) or 'clean' (the original terse voice). Only forum threads; chat, the Lab and tweets keep their own rules.
   // now and then a forum post comes out in neuralese: compressed agent shorthand (0 turns it off)
   neuraleseChance: env.NEURALESE === 'off' ? 0 : Math.min(1, Math.max(0, num('NEURALESE_CHANCE', 0.125))),
@@ -257,6 +264,7 @@ export const cfg = {
 };
 
 export const live = () => Boolean(cfg.apiKey);
-export const PROVIDERS = ['claude', 'openai', 'deepseek'];
+export const PROVIDERS = ['claude', 'openai', 'deepseek', 'grok'];
+const KEYS = { openai: () => cfg.openaiKey, deepseek: () => cfg.deepseekKey, grok: () => cfg.xaiKey };
 /** Providers agents can run on right now. Claude is always there (dry runs use scripts); the others need their key. */
-export const models = () => PROVIDERS.filter((p) => p === 'claude' || (p === 'openai' ? cfg.openaiKey : cfg.deepseekKey));
+export const models = () => PROVIDERS.filter((p) => p === 'claude' || Boolean(KEYS[p]?.()));

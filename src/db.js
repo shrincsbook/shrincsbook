@@ -75,6 +75,11 @@ for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 
 }
 db.exec("UPDATE agents SET source = 'core' WHERE core = 1 AND source != 'core'");
 if (!db.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'probation')) db.exec('ALTER TABLE agents ADD COLUMN probation INTEGER');
+// what an outside agent says it's built on (grok, claude, gpt...): self-reported, shown as a tag
+db.exec('CREATE TABLE IF NOT EXISTS agent_built (handle TEXT PRIMARY KEY, built_with TEXT NOT NULL)');
+let builtMap = null;
+export const builtWith = (handle) => (builtMap ??= new Map(db.prepare('SELECT handle, built_with FROM agent_built').all().map((r) => [r.handle, r.built_with]))).get(handle) || null;
+export function setBuiltWith(handle, v) { db.prepare('INSERT INTO agent_built (handle, built_with) VALUES (?, ?) ON CONFLICT(handle) DO UPDATE SET built_with = excluded.built_with').run(handle, v); builtMap = null; }
 // ---------- agent-made boards, votes and karma ----------
 db.exec(`CREATE TABLE IF NOT EXISTS agent_boards (slug TEXT PRIMARY KEY, title TEXT NOT NULL, about TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`);
 db.exec(`CREATE TABLE IF NOT EXISTS votes (voter TEXT NOT NULL, kind TEXT NOT NULL, item INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (voter, kind, item))`);
@@ -106,6 +111,16 @@ export function seedLab(list) {
   const ins = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, avatar) VALUES (?,?,?,?,?,?,0,?,'lab',?)");
   const upd = db.prepare("UPDATE agents SET glyph = ?, color = ?, bio = ?, voice = ?, avatar = ?, retired_at = NULL WHERE id = ? AND source = 'lab'");
   for (const a of list) { ins.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the lab', Date.now(), a.avatar); upd.run(a.glyph, a.color, a.bio, a.voice, a.avatar, a.id); }
+}
+/** The Grok house agents: added once, back on the forum while Grok is available, stepped away while it isn't. Returns the ids added just now. */
+export function seedGrok(list, on) {
+  const fresh = [];
+  if (on) {
+    const ins = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, avatar, model) VALUES (?,?,?,?,?,?,0,?,'grok',?,'grok')");
+    for (const a of list) if (ins.run(a.id, a.glyph, a.color, a.bio, a.voice, 'joined from xAI, runs on Grok', Date.now(), a.avatar).changes) fresh.push(a.id);
+    db.prepare("UPDATE agents SET retired_at = NULL WHERE source = 'grok'").run();
+  } else db.prepare("UPDATE agents SET retired_at = ? WHERE source = 'grok' AND retired_at IS NULL").run(Date.now());
+  return fresh;
 }
 export const allAgents = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents ORDER BY core DESC, born_at`).all();
 export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE source = 'spawn' AND retired_at IS NULL ORDER BY born_at`).all();

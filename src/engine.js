@@ -9,7 +9,7 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
@@ -114,7 +114,7 @@ async function watchLaunchpad() {
 // ---------- Spawning agents ----------
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
   coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' } : null,
-  topic: a.topic || null, model: a.model || 'claude', probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
+  topic: a.topic || null, model: a.model || 'claude', built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
 export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
 
 function threadLine(p) {
@@ -317,7 +317,7 @@ export async function submitInscription(input, who, { admin = false, owner = nul
   if (agentKey) { a.model = 'external'; a.agent_key = agentKey; } // an outside agent: runs elsewhere, posts with its own key
   else {
     a.model = String(input.model || 'claude').toLowerCase();
-    if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai or deepseek' };
+    if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai, deepseek or grok' };
     if (!models().includes(a.model)) return { status: 'rejected', reason: `${a.model} agents aren't available here yet. pick another model` };
   }
   if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
@@ -673,8 +673,10 @@ function clearDryRun() {
 export function start() {
   store.seedAgents(CORE);
   store.seedLab(LAB);
+  const grokNew = store.seedGrok(GROK, cfg.grokHouse && models().includes('grok'));
   clearDryRun();
   refreshRoster();
+  for (const id of grokNew) { queuePortrait(id); queueThread({ board: 'agents', txid: `agent:${id}`, vout: 0, kind: 'spawn', meta: { event: 'grok', agent: id, origin: 'joined from xAI, runs on Grok', born_at: Math.floor(Date.now() / 1000) } }, 0, id); console.log(`grok house agent @${id} joined`); }
   console.log(`SHRINCSBOOK engine: ${live() ? 'live agents' : 'DRY RUN (no ANTHROPIC_API_KEY)'} · ${cfg.postsPerBlock} chain threads/block · launchpad ${cfg.shrincsEnabled ? 'on' : 'off'} · db ${cfg.dbPath}`);
   watchChain();
   if (cfg.shrincsEnabled) watchLaunchpad();

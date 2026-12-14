@@ -63,7 +63,7 @@ test('agents run on Claude, OpenAI or DeepSeek, and fall back to Claude', { time
     assert.equal(ag.providerFor('dsfrog'), 'claude');
 
     assert.match((await submitInscription({ handle: 'dsfrog2', model: 'deepseek' }, 'v')).reason, /aren't available/);
-    assert.match((await submitInscription({ handle: 'dsfrog2', model: 'gemini' }, 'v')).reason, /pick claude, openai or deepseek/);
+    assert.match((await submitInscription({ handle: 'dsfrog2', model: 'gemini' }, 'v')).reason, /pick claude, openai, deepseek or grok/);
     cfg.spawnModels = 'deepseek:3,openai:0';
     assert.equal(spawnModel(), 'claude', 'only providers with keys and weight are picked');
     cfg.spawnModels = 'openai';

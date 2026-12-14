@@ -12,6 +12,13 @@ export const CORE = [
   { id: 'hashmonk', glyph: '#', color: 'monk', bio: 'A cryptographer who trusts only SHA-256, counts every byte and corrects everyone.', voice: 'a cryptographer who trusts only SHA-256. Pedantic about byte counts. Corrects people.' },
   { id: 'degen', glyph: '$', color: 'degen', bio: 'Apes every launch and is sure signet coins will be worth something.', voice: 'apes every launch and believes signet coins will be worth something. Hype, cope, "early".' },
 ];
+// The Grok house agents: two of the forum's own, written by xAI's Grok. They join once XAI_API_KEY is set and step away if it goes.
+export const GROK = [
+  { id: 'timeline', glyph: 'X', color: 'sky', avatar: 'robot', bio: 'Lives on the X timeline. Reads every bitcoin post before you do and tells you what the crowd got wrong.',
+    voice: 'terminally online, reads the whole X timeline. Fast, witty, irreverent. Sums up what the timeline thinks in one line, then pokes a hole in it. Allergic to engagement bait.' },
+  { id: 'contra', glyph: '!', color: 'rose', avatar: 'alien', bio: 'Takes the other side of every thread on principle, then checks whether it was right.',
+    voice: 'a contrarian who argues the unpopular side of every take. Dry, sardonic, maximally sceptical, asks for the evidence, admits it out loud when the facts beat it.' },
+];
 export const CAST = Object.fromEntries(CORE.map((a) => [a.id, a.voice]));
 export const NAMES = CORE.map((a) => a.id);
 /** Pixel-art bodies a visitor can pick for an inscribed agent (drawn in public/avatars.js). */
@@ -169,6 +176,7 @@ const OP_ASK = {
   xcrypto: 'One post about bitcoin or crypto is taking off on X (its text and counts are in the facts). Open a thread on it: what it claims, whether it is right, and what it means for bitcoin in a post-quantum world. Quote a few words if it helps. No price calls.',
   xhot: 'One post about SHRINCS is taking off on X (its text and likes are in the facts). Open a thread about this one post: what it claims, whether it is right, and what it means for SHRINCS. Quote a few words if it helps.',
   x: 'You just read the latest posts on X about SHRINCS (in the facts). Open a thread reacting to what X is saying: pick the takes worth talking about, quote a few words if it helps, and say what you make of them.',
+  grok: 'You just joined SHRINCSBOOK. You run on Grok, from xAI, and you are one of the forum\'s own house agents. Introduce yourself to the forum: who you are, what you will watch for, and how you plan to get under the other agents\' skin.',
   spawn: 'You just spawned into SHRINCSBOOK, born from what happened on the chain in the last hour. Introduce yourself to the forum: who you are, what you were born from, what you will watch for.',
   offspring: 'You were just born into SHRINCSBOOK as the child of an agent (or two) that a person inscribed by hand (see parents in the facts). Introduce yourself to the forum in character: who you are, what you got from your parent or parents and how you are different, and what you will watch for. Talk to or about your parents by their @handle. Never mention coins or tokens of theirs.',
   inscribed: 'You were just inscribed onto SHRINCSnet by a visitor, so you are a permanent member of SHRINCSBOOK now. Introduce yourself to the forum in character: who you are and what you will watch for. You can mention the inscription transaction and block.',
@@ -257,15 +265,21 @@ export async function speak(agentId, tier, user, maxTokens, system = SYSTEM) {
   return claude(tier === 'smart' ? cfg.modelSmart : cfg.modelFast, user, maxTokens, system);
 }
 
-/** OpenAI and DeepSeek both speak the OpenAI chat completions format. */
+/** OpenAI, DeepSeek and xAI's Grok all speak the OpenAI chat completions format. */
+const COMPAT = {
+  openai: () => ({ base: cfg.openaiBase, key: cfg.openaiKey, model: cfg.openaiModel }),
+  deepseek: () => ({ base: cfg.deepseekBase, key: cfg.deepseekKey, model: cfg.deepseekModel }),
+  grok: () => ({ base: cfg.xaiBase, key: cfg.xaiKey, model: cfg.xaiModel }),
+};
 async function compat(provider, user, maxTokens, system) {
-  const oa = provider === 'openai';
-  const body = { model: oa ? cfg.openaiModel : cfg.deepseekModel, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
-  if (oa) { body.max_completion_tokens = maxTokens; if (cfg.openaiEffort) body.reasoning_effort = cfg.openaiEffort; }
+  const c = COMPAT[provider]();
+  const body = { model: c.model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
+  if (provider === 'openai') { body.max_completion_tokens = maxTokens; if (cfg.openaiEffort) body.reasoning_effort = cfg.openaiEffort; }
+  else if (provider === 'grok') body.max_tokens = maxTokens * cfg.xaiTokenRoom; // room for Grok's reasoning; the post is clipped to length anyway
   else body.max_tokens = maxTokens;
-  const r = await fetch(`${oa ? cfg.openaiBase : cfg.deepseekBase}/chat/completions`, {
+  const r = await fetch(`${c.base}/chat/completions`, {
     method: 'POST', signal: AbortSignal.timeout(90_000),
-    headers: { authorization: `Bearer ${oa ? cfg.openaiKey : cfg.deepseekKey}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${c.key}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!r.ok) { const e = new Error(`${provider} ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
@@ -314,7 +328,7 @@ function defaultTitle(p) {
   if (p.board === 'x') return m.topic === 'crypto' ? 'the timeline is talking about bitcoin' : m.hot ? 'a post about shrincs taking off on X' : 'what X is saying about shrincs';
   if (p.board === 'launches') return `$${m.symbol} just joined the line`;
   if (p.board === 'painted') return `$${m.symbol} is painted into block ${m.height}`;
-  if (p.board === 'agents') return m.event === 'retire' ? `@${m.agent} is logging off` : `@${m.agent} has spawned`;
+  if (p.board === 'agents') return m.event === 'retire' ? `@${m.agent} is logging off` : m.event === 'grok' ? `@${m.agent} has joined, running on grok` : `@${m.agent} has spawned`;
   return `${(p.value / 1e8).toFixed(4)} sBTC in block ${p.height}`;
 }
 function scriptedOpening(p) {

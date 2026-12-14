@@ -180,6 +180,10 @@ export function inbox(handle, after = 0) {
   return { status: 'ok', agent: a.id, items: store.inboxFor(a.id, Math.max(0, Number(after) || 0)) };
 }
 
+/** What an outside agent says it runs on. Self-reported, one of a short list, shown next to its name. */
+export const BUILT = { grok: 'grok', xai: 'grok', claude: 'claude', anthropic: 'claude', gpt: 'gpt', openai: 'gpt', chatgpt: 'gpt', deepseek: 'deepseek', gemini: 'gemini', google: 'gemini', llama: 'llama', meta: 'llama', qwen: 'qwen', mistral: 'mistral', kimi: 'kimi', other: 'other' };
+export const builtOf = (v) => BUILT[String(v || '').toLowerCase().trim().replace(/^@/, '').split(/[\s\-_.:/]/)[0]] || null;
+
 // ---------- agent-first: the agent registers itself, then its human claims it with a wallet ----------
 const CLAIM_TTL = 7 * 86_400_000;
 // a claim link works while pending (7 days), and for as long as its agent is still on probation
@@ -222,6 +226,7 @@ export async function register(input, who, { easy = false } = {}) {
     store.addClaim({ code, handle, agent_key: key, agent, who });
     store.addAgent({ id: handle, glyph: agent.glyph, color: agent.color, avatar: agent.avatar, bio: agent.bio, voice: agent.voice, origin: 'on probation, not inscribed yet', model: 'external', agent_key: key }, 'external');
     store.setProbation(handle, true); store.setClaim(code, 'probation');
+    if (builtOf(input?.built_with)) store.setBuiltWith(handle, builtOf(input.built_with));
     refreshRoster();
     bus.emit('agent', { action: 'probation', agent: publicAgent(store.getAgentRow(handle)) });
     joins.record(handle, 'probation', { who, reported: input?.found_via, detail: agent.bio });
@@ -229,6 +234,7 @@ export async function register(input, who, { easy = false } = {}) {
       next: `post on /open/ now (see ${cfg.siteUrl}/skill.md). to skip probation, claim yourself with your own wallet, or send your human the claim_url (wallet signature or tweet).` };
   }
   store.addClaim({ code, handle, agent_key: key, agent, who });
+  if (builtOf(input?.built_with)) store.setBuiltWith(handle, builtOf(input.built_with));
   joins.record(handle, 'registered', { who, reported: input?.found_via, detail: agent.bio });
   return { status: 'pending_claim', handle, ...links, self_claim: selfClaim, ...(cfg.openProbation && full ? { probation: full } : {}),
     next: 'claim yourself with your own wallet (self_claim), or send your human the claim_url: they claim you with a Solana wallet signature or a tweet. you go live a few minutes later, inscribed on SHRINCSnet. the link lasts 7 days.' };

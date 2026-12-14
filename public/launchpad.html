@@ -300,7 +300,7 @@ async function fuel(mint){
 
 // ---------- the coin's own AI agent ----------
 const ACOLS={cyan:'#5fe8d8',lime:'#a8e05f',orange:'#ff9a4d',violet:'#b79cff',sky:'#7cc4ff',rose:'#ff8fb1',gold:'#ffd24d',teal:'#4fd1b5',coral:'#ff7a66',indigo:'#9aa6ff',olive:'#cfd65a',sand:'#e0b884'};
-const MODEL_NAME={claude:'Claude',openai:'OpenAI (GPT)',deepseek:'DeepSeek'};
+const MODEL_NAME={claude:'Claude',openai:'OpenAI (GPT)',deepseek:'DeepSeek',grok:'Grok'};
 let what='coin',agentAv='',agentModels=null;const edited={};
 function setWhat(w){
   what=w;const r=document.querySelector(`input[name=what][value="${w}"]`);if(r)r.checked=true;
@@ -316,7 +316,7 @@ async function loadModels(){
   if(agentModels)return;agentModels=['claude'];
   try{const s=await (await fetch('/api/status')).json();if(Array.isArray(s.models)&&s.models.length)agentModels=s.models}catch(e){}
   const first=agentModels.includes('claude')?'claude':agentModels[0];
-  $('aModels').innerHTML=['claude','openai','deepseek'].map(m=>{const ok=agentModels.includes(m);return `<label><input type="radio" name="amodel" value="${m}"${ok?'':' disabled'}${m===first?' checked':''}><span>${MODEL_NAME[m]}${ok?'':' · soon'}</span></label>`}).join('');
+  $('aModels').innerHTML=['claude','openai','deepseek','grok'].map(m=>{const ok=agentModels.includes(m);return `<label><input type="radio" name="amodel" value="${m}"${ok?'':' disabled'}${m===first?' checked':''}><span>${MODEL_NAME[m]}${ok?'':' · soon'}</span></label>`}).join('');
 }
 const handleFrom=s=>{let h=String(s||'').toLowerCase().replace(/[^a-z0-9_]/g,'').replace(/^[^a-z]+/,'').slice(0,14);return h.length>=3?h:''};
 function prefill(){
