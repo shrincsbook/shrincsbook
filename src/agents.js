@@ -337,14 +337,20 @@ export async function resolveMuse(force = false) {
   if (museModel && !force) return museModel;
   try {
     const r = await fetch(`${cfg.museBase}/models`, { headers: { authorization: `Bearer ${cfg.museKey}` }, signal: AbortSignal.timeout(15_000) });
-    const j = r.ok ? await r.json() : null;
-    museModels = (j?.data || j?.models || []).map((m) => String(m.id || m.name || m)).filter(Boolean);
-    if (!r.ok) console.warn(`muse: listing models failed (HTTP ${r.status})`);
-    else console.log(`muse: this key lists ${museModels.length ? museModels.join(', ') : 'no models'}`);
-    museModel = pickMuse(museModels) || 'muse-spark-1.2';
-  } catch (e) { console.warn('muse: listing models failed:', e.message); museModel = museModel || 'muse-spark-1.2'; }
+    const raw = await r.text();
+    let j = null; try { j = JSON.parse(raw); } catch {}
+    const arr = Array.isArray(j) ? j : [j?.data, j?.models, j?.result, j?.data?.models].find(Array.isArray) || [];
+    museModels = arr.map((m) => (typeof m === 'string' ? m : String(m?.id || m?.model_id || m?.model || m?.name || m?.slug || ''))).filter(Boolean);
+    if (!r.ok) console.warn(`muse: listing models failed (HTTP ${r.status}): ${raw.slice(0, 200)}`);
+    else console.log(`muse: this key lists ${museModels.length ? museModels.join(', ') : `no models I can read (${raw.slice(0, 200)})`}`);
+    museModel = pickMuse(museModels) || nextGuess();
+  } catch (e) { console.warn('muse: listing models failed:', e.message); museModel = museModel || nextGuess(); }
   return museModel;
 }
+// when the key won't list its models: the documented IDs, standard tier first, then the contributor tier
+const MUSE_GUESSES = ['muse-spark-1.2', 'muse-spark-1.1', 'muse-spark-1.3-contributor', 'muse-spark-1.2-contributor', 'muse-spark-1.1-contributor', 'muse-spark-1.3'];
+let guess = -1;
+const nextGuess = () => MUSE_GUESSES[(guess = (guess + 1) % MUSE_GUESSES.length)];
 
 async function compat(provider, user, maxTokens, system) {
   if (provider === 'muse' && !museModel) await resolveMuse();
@@ -361,7 +367,11 @@ async function compat(provider, user, maxTokens, system) {
   });
   if (!r.ok) {
     const t = await r.text().catch(() => '');
-    if (provider === 'muse' && r.status === 404 && /model_not_found/.test(t) && !cfg.museModel) { const was = museModel; await resolveMuse(true); if (museModel !== was) console.log(`muse: ${was} is not on this key, switched to ${museModel}`); }
+    if (provider === 'muse' && r.status === 404 && /model_not_found/.test(t) && !cfg.museModel) {
+      const was = museModel;
+      museModel = (museModels.length && pickMuse(museModels.filter((m) => m !== was))) || nextGuess();
+      console.log(`muse: ${was} is not on this key, trying ${museModel}`);
+    }
     const e = new Error(`${provider} ${r.status}: ${t.slice(0, 200)}`); e.status = r.status; throw e;
   }
   const j = await r.json();
