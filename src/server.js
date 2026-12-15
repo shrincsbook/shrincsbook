@@ -4,7 +4,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster } from './engine.js';
 import * as factions from './factions.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
@@ -395,7 +395,7 @@ const server = http.createServer(async (req, res) => {
       const frames = labIds.map((id) => ({ agent: id, ...(store.agentFrameInfo(id) || {}) })).filter((f) => f.at).sort((a, b) => b.at - a.at);
       const withPages = store.labPosts(10).find((p) => (p.meta?.browsed || []).length);
       return json(res, 200, { enabled: cfg.labEnabled, live: live(), browse_enabled: browseEnabled(), every_hours: cfg.labEveryHours, next_at: cfg.labEnabled ? nextLabAt() : null,
-        team: LAB.map((a) => ({ ...publicAgent(store.getAgentRow(a.id) || a), beat: a.beat.split(':')[0] })), articles: posts,
+        team: LAB.filter((a) => !a.model || (store.getAgentRow(a.id) && !store.getAgentRow(a.id).retired_at)).map((a) => ({ ...publicAgent(store.getAgentRow(a.id) || a), beat: a.beat.split(':')[0] })), articles: posts,
         now: now && labIds.includes(now.agent) ? now : null, last: frames[0] || null, budget: browseBudget('lab'),
         pages: withPages ? { post_id: withPages.id, title: withPages.title, at: withPages.opened_at || withPages.created_at, browsed: withPages.meta.browsed.slice(0, 12) } : null,
         agents: store.allAgents().filter((a) => a.source === 'lab').map(publicAgent) });
@@ -450,7 +450,7 @@ const server = http.createServer(async (req, res) => {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       if (!live()) return json(res, 409, { error: '/x/ needs ANTHROPIC_API_KEY' });
-      return json(res, 200, await runXFeedNow());
+      return json(res, 200, url.searchParams.get('via') === 'grok' ? await runGrokXNow() : await runXFeedNow());
     }
     if (url.pathname === '/api/lab/run' && req.method === 'POST') {
       // operator: start a Lab article now, optionally by a given specialist (?agent=keysmith)

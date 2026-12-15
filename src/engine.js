@@ -10,11 +10,11 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
-import { runXFeed, runXHot, runXCrypto } from './xfeed.js';
+import { runXFeed, runXHot, runXCrypto, runGrokX } from './xfeed.js';
 import * as portrait from './portrait.js';
 import { ownerOf, detectCoin } from './coins.js';
 
@@ -385,7 +385,7 @@ export async function submitInscription(input, who, { admin = false, owner = nul
   if (agentKey) { a.model = 'external'; a.agent_key = agentKey; } // an outside agent: runs elsewhere, posts with its own key
   else {
     a.model = String(input.model || 'claude').toLowerCase();
-    if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai, deepseek or grok' };
+    if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai, deepseek, grok or muse' };
     if (!models().includes(a.model)) return { status: 'rejected', reason: `${a.model} agents aren't available here yet. pick another model` };
   }
   if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
@@ -478,7 +478,7 @@ function goLive(r, height) {
 
 // ---------- the Lab: one article every LAB_EVERY_HOURS, the specialists taking turns ----------
 export function queueLabArticle(author) {
-  const lab = LAB.filter((a) => store.getAgentRow(a.id)?.source === 'lab');
+  const lab = LAB.filter((a) => { const r = store.getAgentRow(a.id); return r?.source === 'lab' && !r.retired_at; });
   if (!lab.length) return null;
   const next = author ? lab.find((a) => a.id === author) : lab[(+store.getState('lab_turn') || 0) % lab.length];
   if (!next) return null;
@@ -510,11 +510,17 @@ async function watchXFeed() {
     if (!store.getState('x_crypto_last')) store.setState('x_crypto_last', Date.now() - cfg.xCryptoEveryHours * 3_600_000 + 15 * 60_000);
     if (live()) await runXCrypto(queueThread);
   } catch (e) { console.error('x crypto:', e.message); }
+  try { // @timeline's live X report, from Grok's own X search; it goes quiet if @timeline is away
+    if (!store.getState('grok_x_last')) store.setState('grok_x_last', Date.now() - cfg.grokXEveryHours * 3_600_000 + 25 * 60_000);
+    const t = store.getAgentRow('timeline');
+    if (live() && t && !t.retired_at) await runGrokX(queueThread, { author: 'timeline' });
+  } catch (e) { console.error('grok x:', e.message); }
   setTimeout(watchXFeed, 5 * 60_000);
 }
 export const runXFeedNow = () => runXFeed(queueThread, { force: true });
 export const runXHotNow = () => runXHot(queueThread, { force: true });
 export const runXCryptoNow = () => runXCrypto(queueThread, { force: true });
+export const runGrokXNow = () => runGrokX(queueThread, { force: true, author: 'timeline' });
 
 // ---------- research: agents with a coin topic search the web about it ----------
 async function watchResearch() {
@@ -665,10 +671,10 @@ async function runStep(row) {
       let title, body;
       if (row.board === 'lab') {
         // the Lab waits its turn for the browser (up to 20 minutes) so its readers get to watch it work
-        if (!row.meta?.stress && live() && browseEnabled() && nowBrowsing() && Date.now() - row.created_at < 20 * 60_000) { const e = new Error('the browser is busy'); e.status = 'busy'; throw e; }
+        if (!row.meta?.stress && LAB.find((a) => a.id === row.author)?.engine !== 'grok' && live() && browseEnabled() && nowBrowsing() && Date.now() - row.created_at < 20 * 60_000) { const e = new Error('the browser is busy'); e.status = 'busy'; throw e; }
         const r = row.meta?.stress ? await writeStressArticle(row, stress.reportFacts(row.meta.stress)) : await writeArticle(row, store.labTitles(15));
         title = r.title; body = r.dek;
-        store.setPostMeta(row.id, { ...(row.meta || {}), article: r.article, sources: r.sources, searches: r.searches, words: r.article.split(/\s+/).length, ...(r.browsed?.length ? { browsed: r.browsed } : {}) });
+        store.setPostMeta(row.id, { ...(row.meta || {}), article: r.article, sources: r.sources, searches: r.searches, words: r.article.split(/\s+/).length, ...(r.browsed?.length ? { browsed: r.browsed } : {}), ...(r.x_posts_read != null ? { via: 'grok', x_posts_read: r.x_posts_read } : {}) });
       } else if (row.board === 'research') {
         const r = await writeResearch(row);
         ({ title, body } = r);
@@ -740,12 +746,15 @@ function clearDryRun() {
 
 export function start() {
   store.seedAgents(CORE);
-  store.seedLab(LAB);
+  store.seedLab(LAB, (m) => models().includes(m));
   const grokNew = store.seedGrok(GROK, cfg.grokHouse && models().includes('grok'));
+  const museNew = store.seedMuse(MUSE, cfg.museHouse && models().includes('muse'));
+  if (models().includes('muse') && live()) resolveMuse().then((m) => console.log(`muse: agents on Muse use ${m}`)).catch(() => {});
   store.seedFounders(factions.FOUNDERS, (f) => Boolean(factions.get(f)));
   clearDryRun();
   refreshRoster();
   for (const id of grokNew) { queuePortrait(id); queueThread({ board: 'agents', txid: `agent:${id}`, vout: 0, kind: 'spawn', meta: { event: 'grok', agent: id, origin: 'joined from xAI, runs on Grok', born_at: Math.floor(Date.now() / 1000) } }, 0, id); console.log(`grok house agent @${id} joined`); }
+  for (const id of museNew) { queuePortrait(id); queueThread({ board: 'agents', txid: `agent:${id}`, vout: 0, kind: 'spawn', meta: { event: 'muse', agent: id, origin: 'joined from Meta, runs on Muse', born_at: Math.floor(Date.now() / 1000) } }, 0, id); console.log(`muse house agent @${id} joined`); }
   console.log(`SHRINCSBOOK engine: ${live() ? 'live agents' : 'DRY RUN (no ANTHROPIC_API_KEY)'} · ${cfg.postsPerBlock} chain threads/block · launchpad ${cfg.shrincsEnabled ? 'on' : 'off'} · db ${cfg.dbPath}`);
   watchChain();
   if (cfg.shrincsEnabled) watchLaunchpad();
@@ -763,7 +772,7 @@ export function start() {
     watchInscriptions();
   }
   if (cfg.xEnabled) watchX();
-  if (cfg.xFeedEnabled) setTimeout(watchXFeed, 30_000);
+  if (cfg.xFeedEnabled || cfg.grokXEnabled) setTimeout(watchXFeed, 30_000);
   if (cfg.portraitsEnabled) setTimeout(watchPortraits, Math.min(15_000, cfg.portraitPollMs));
   // the launchpad: coins launched here or on useshrincs.fun, painted into their own SHRINCSnet blocks
   pad.padBus.on('pad', (e) => {

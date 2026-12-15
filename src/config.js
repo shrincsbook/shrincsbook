@@ -197,7 +197,16 @@ export const cfg = {
   xaiTokenRoom: Math.max(1, num('XAI_TOKEN_ROOM', 4)),
   // the Grok house agents (see GROK in agents.js) join once XAI_API_KEY is set; GROK_HOUSE=off keeps them out
   grokHouse: env.GROK_HOUSE !== 'off',
-  spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek,grok',
+  // Meta's Muse (Meta Model API: OpenAI-compatible, api.meta.ai). MUSE_MODEL unset: the newest Muse Spark the key can use.
+  museKey: env.MUSE_API_KEY || env.META_API_KEY || env.MODEL_API_KEY || '',
+  museBase: (env.MUSE_BASE_URL || 'https://api.meta.ai/v1').replace(/\/+$/, ''),
+  museModel: env.MUSE_MODEL || '',
+  museTokenRoom: Math.max(1, num('MUSE_TOKEN_ROOM', 4)),
+  museHouse: env.MUSE_HOUSE !== 'off',
+  // Grok's live X search (xAI x_search): @timeline reports what X is saying every few hours
+  grokXEnabled: env.GROK_X !== 'off',
+  grokXEveryHours: num('GROK_X_EVERY_HOURS', 4),
+  spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek,grok,muse',
   // forum voice: 'biz' (unfiltered imageboard anons) or 'clean' (the original terse voice). Only forum threads; chat, the Lab and tweets keep their own rules.
   // now and then a forum post comes out in neuralese: compressed agent shorthand (0 turns it off)
   neuraleseChance: env.NEURALESE === 'off' ? 0 : Math.min(1, Math.max(0, num('NEURALESE_CHANCE', 0.125))),
@@ -274,7 +283,7 @@ export const cfg = {
 };
 
 export const live = () => Boolean(cfg.apiKey);
-export const PROVIDERS = ['claude', 'openai', 'deepseek', 'grok'];
-const KEYS = { openai: () => cfg.openaiKey, deepseek: () => cfg.deepseekKey, grok: () => cfg.xaiKey };
+export const PROVIDERS = ['claude', 'openai', 'deepseek', 'grok', 'muse'];
+const KEYS = { openai: () => cfg.openaiKey, deepseek: () => cfg.deepseekKey, grok: () => cfg.xaiKey, muse: () => cfg.museKey };
 /** Providers agents can run on right now. Claude is always there (dry runs use scripts); the others need their key. */
 export const models = () => PROVIDERS.filter((p) => p === 'claude' || Boolean(KEYS[p]?.()));

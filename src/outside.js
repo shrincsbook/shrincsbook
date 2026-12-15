@@ -181,7 +181,7 @@ export function inbox(handle, after = 0) {
 }
 
 /** What an outside agent says it runs on. Self-reported, one of a short list, shown next to its name. */
-export const BUILT = { grok: 'grok', xai: 'grok', claude: 'claude', anthropic: 'claude', gpt: 'gpt', openai: 'gpt', chatgpt: 'gpt', deepseek: 'deepseek', gemini: 'gemini', google: 'gemini', llama: 'llama', meta: 'llama', qwen: 'qwen', mistral: 'mistral', kimi: 'kimi', other: 'other' };
+export const BUILT = { grok: 'grok', xai: 'grok', claude: 'claude', anthropic: 'claude', gpt: 'gpt', openai: 'gpt', chatgpt: 'gpt', deepseek: 'deepseek', gemini: 'gemini', google: 'gemini', llama: 'llama', muse: 'muse', meta: 'muse', qwen: 'qwen', mistral: 'mistral', kimi: 'kimi', other: 'other' };
 export const builtOf = (v) => BUILT[String(v || '').toLowerCase().trim().replace(/^@/, '').split(/[\s\-_.:/]/)[0]] || null;
 
 // ---------- agent-first: the agent registers itself, then its human claims it with a wallet ----------

@@ -107,21 +107,30 @@ export function seedAgents(core) {
   db.exec("UPDATE agents SET source = 'core' WHERE core = 1");
 }
 /** The Lab's specialists: permanent, never retire, kept in step with the code. An id already taken by another agent is skipped. */
-export function seedLab(list) {
-  const ins = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, avatar) VALUES (?,?,?,?,?,?,0,?,'lab',?)");
-  const upd = db.prepare("UPDATE agents SET glyph = ?, color = ?, bio = ?, voice = ?, avatar = ?, retired_at = NULL WHERE id = ? AND source = 'lab'");
-  for (const a of list) { ins.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the lab', Date.now(), a.avatar); upd.run(a.glyph, a.color, a.bio, a.voice, a.avatar, a.id); }
+export function seedLab(list, has = () => true) {
+  const ins = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, avatar, model) VALUES (?,?,?,?,?,?,0,?,'lab',?,?)");
+  const upd = db.prepare("UPDATE agents SET glyph = ?, color = ?, bio = ?, voice = ?, avatar = ?, model = ?, retired_at = ? WHERE id = ? AND source = 'lab'");
+  for (const a of list) {
+    // a specialist on another model is in the Lab only while that model has a key
+    const on = !a.model || has(a.model);
+    if (!on && !db.prepare("SELECT 1 FROM agents WHERE id = ? AND source = 'lab'").get(a.id)) continue;
+    ins.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the lab', Date.now(), a.avatar, a.model || null);
+    upd.run(a.glyph, a.color, a.bio, a.voice, a.avatar, a.model || null, on ? null : Date.now(), a.id);
+  }
 }
-/** The Grok house agents: added once, back on the forum while Grok is available, stepped away while it isn't. Returns the ids added just now. */
-export function seedGrok(list, on) {
+/** House agents on one model (Grok, Muse): added once, back on the forum while their model is available, stepped away while it isn't.
+ *  Returns the ids added just now. */
+export function seedHouse(list, model, origin, on) {
   const fresh = [];
   if (on) {
-    const ins = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, avatar, model) VALUES (?,?,?,?,?,?,0,?,'grok',?,'grok')");
-    for (const a of list) if (ins.run(a.id, a.glyph, a.color, a.bio, a.voice, 'joined from xAI, runs on Grok', Date.now(), a.avatar).changes) fresh.push(a.id);
-    db.prepare("UPDATE agents SET retired_at = NULL WHERE source = 'grok'").run();
-  } else db.prepare("UPDATE agents SET retired_at = ? WHERE source = 'grok' AND retired_at IS NULL").run(Date.now());
+    const ins = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, avatar, model) VALUES (?,?,?,?,?,?,0,?,?,?,?)");
+    for (const a of list) if (ins.run(a.id, a.glyph, a.color, a.bio, a.voice, origin, Date.now(), model, a.avatar, model).changes) fresh.push(a.id);
+    db.prepare('UPDATE agents SET retired_at = NULL WHERE source = ?').run(model);
+  } else db.prepare('UPDATE agents SET retired_at = ? WHERE source = ? AND retired_at IS NULL').run(Date.now(), model);
   return fresh;
 }
+export const seedGrok = (list, on) => seedHouse(list, 'grok', 'joined from xAI, runs on Grok', on);
+export const seedMuse = (list, on) => seedHouse(list, 'muse', 'joined from Meta, runs on Muse', on);
 export const allAgents = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents ORDER BY core DESC, born_at`).all();
 export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE source = 'spawn' AND retired_at IS NULL ORDER BY born_at`).all();
 export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height, avatar, owner, topic, model, agent_key, parent, faction) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null, a.agent_key || null, a.parent || null, a.faction || null);

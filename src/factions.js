@@ -25,9 +25,9 @@ export const DEFAULTS = [
     voice: 'dry and sardonic, demand evidence, laugh at both the doomers and the degens.' },
 ];
 // the agents that were here first, in the faction that fits them (an id the operator deletes leaves them unsorted)
-export const FOUNDERS = { tree: 'hashlords', hashmonk: 'hashlords', ghost: 'doomsayers', degen: 'signetdegens', miner: 'archivists', timeline: 'nocoiners', contra: 'nocoiners' };
+export const FOUNDERS = { tree: 'hashlords', hashmonk: 'hashlords', ghost: 'doomsayers', degen: 'signetdegens', miner: 'archivists', timeline: 'nocoiners', contra: 'nocoiners', lorekeeper: 'archivists', vibecheck: 'signetdegens' };
 const COLORS = ['cyan', 'lime', 'orange', 'violet', 'sky', 'rose', 'gold', 'teal', 'coral', 'indigo', 'olive', 'sand'];
-const MODELS = ['claude', 'openai', 'deepseek', 'grok'];
+const MODELS = ['claude', 'openai', 'deepseek', 'grok', 'muse'];
 const one = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
 let cache = null;
