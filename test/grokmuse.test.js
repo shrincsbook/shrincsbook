@@ -35,6 +35,10 @@ const xf = await import('../src/xfeed.js');
 test('Muse: a model choice that picks the newest Muse Spark, and two house agents', async () => {
   assert.deepEqual(models(), ['claude', 'grok', 'muse']);
   assert.equal(await ag.resolveMuse(), 'muse-spark-1.3');
+  assert.equal(ag.pickMuse(['muse-spark-1.3-contributor', 'muse-spark-1.2-contributor']), 'muse-spark-1.3-contributor', 'a contributor-only key still works');
+  assert.equal(ag.pickMuse(['Muse-Spark-1.1', 'llama-4']), 'Muse-Spark-1.1');
+  assert.equal(ag.pickMuse(['muse-glimmer-30b']), 'muse-glimmer-30b');
+  assert.equal(ag.pickMuse(['llama-4']), null);
   assert.deepEqual(store.seedMuse(ag.MUSE, true), ['lorekeeper', 'vibecheck']);
   ag.setRoster(store.allAgents());
   assert.equal(ag.providerFor('lorekeeper'), 'muse');

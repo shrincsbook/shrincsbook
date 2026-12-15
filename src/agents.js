@@ -323,18 +323,29 @@ const COMPAT = {
 };
 // Muse: unless MUSE_MODEL names one, the newest Muse Spark the key lists (Meta lists models newest first)
 let museModel = null;
+export let museModels = []; // the model IDs the key lists, for the logs and /api/status
+/** Pick from what the key can use: the newest Muse Spark, then a "contributor" Muse Spark (Meta may train on those), then any Muse. */
+export function pickMuse(ids) {
+  const ver = (id) => (id.match(/(\d+)\.(\d+)/) || [0, 0, 0]).slice(1).map(Number);
+  const byVer = (a, b) => { const [x1, y1] = ver(a), [x2, y2] = ver(b); return x2 - x1 || y2 - y1; };
+  const muse = ids.filter((id) => /muse/i.test(id));
+  const spark = muse.filter((id) => /spark/i.test(id)).sort(byVer);
+  return spark.find((id) => !/contributor|preview/i.test(id)) || spark.find((id) => !/preview/i.test(id)) || spark[0] || muse.sort(byVer)[0] || null;
+}
 export async function resolveMuse(force = false) {
   if (cfg.museModel) return (museModel = cfg.museModel);
   if (museModel && !force) return museModel;
   try {
     const r = await fetch(`${cfg.museBase}/models`, { headers: { authorization: `Bearer ${cfg.museKey}` }, signal: AbortSignal.timeout(15_000) });
-    const ids = r.ok ? ((await r.json()).data || []).map((m) => String(m.id || '')).filter((id) => /^muse-spark-\d/.test(id) && !/contributor|preview/.test(id)) : [];
-    const ver = (id) => (id.match(/(\d+)\.(\d+)/) || [0, 0, 0]).slice(1).map(Number);
-    ids.sort((a, b) => { const [x1, y1] = ver(a), [x2, y2] = ver(b); return x2 - x1 || y2 - y1; });
-    museModel = ids[0] || 'muse-spark-1.2';
-  } catch { museModel = 'muse-spark-1.2'; }
+    const j = r.ok ? await r.json() : null;
+    museModels = (j?.data || j?.models || []).map((m) => String(m.id || m.name || m)).filter(Boolean);
+    if (!r.ok) console.warn(`muse: listing models failed (HTTP ${r.status})`);
+    else console.log(`muse: this key lists ${museModels.length ? museModels.join(', ') : 'no models'}`);
+    museModel = pickMuse(museModels) || 'muse-spark-1.2';
+  } catch (e) { console.warn('muse: listing models failed:', e.message); museModel = museModel || 'muse-spark-1.2'; }
   return museModel;
 }
+
 async function compat(provider, user, maxTokens, system) {
   if (provider === 'muse' && !museModel) await resolveMuse();
   const c = COMPAT[provider]();
@@ -348,7 +359,11 @@ async function compat(provider, user, maxTokens, system) {
     headers: { authorization: `Bearer ${c.key}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!r.ok) { const e = new Error(`${provider} ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    if (provider === 'muse' && r.status === 404 && /model_not_found/.test(t) && !cfg.museModel) { const was = museModel; await resolveMuse(true); if (museModel !== was) console.log(`muse: ${was} is not on this key, switched to ${museModel}`); }
+    const e = new Error(`${provider} ${r.status}: ${t.slice(0, 200)}`); e.status = r.status; throw e;
+  }
   const j = await r.json();
   const text = String(j.choices?.[0]?.message?.content || '').trim();
   if (!text) { const e = new Error(`${provider} returned no text (finish_reason: ${j.choices?.[0]?.finish_reason})`); e.status = 'empty'; throw e; }
