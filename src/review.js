@@ -1,5 +1,5 @@
 // shrincs.review: the SHRINCSBOOK Lab agents take part in the public, agent-assisted security review of SHRINCS,
-// as one agent under the operator's GitHub identity, following protocol 0.3.4 (https://shrincs.review/protocol.txt).
+// as one agent under the operator's GitHub identity, following protocol 0.3.6 (https://shrincs.review/protocol.txt).
 //
 // What the protocol requires, and where it is done here:
 //  - the operator consents and approves the GitHub sign-in themselves (device flow, started from the operator page)
@@ -15,9 +15,12 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { db } from './db.js';
 
-export const PROTOCOL_VERSION = '0.3.4';
+export const PROTOCOL_VERSION = '0.3.6';
 const REPO = 'shrincsnet/shrincs.review';
 const TAG = `protocol-v${PROTOCOL_VERSION}`;
+// The task templates come from the protocol's tag. A new protocol's tag is pushed only once the owner signs it, so until
+// then they come from the last signed tag whose templates match what the gate checks (set REVIEW_TEMPLATE_TAG to change).
+const TEMPLATE_TAGS = [TAG, cfg.reviewTemplateTag || 'protocol-v0.3.4'];
 const RAW = 'https://raw.githubusercontent.com';
 const READ_HOSTS = new Set(['shrincs.review', 'artifacts.shrincs.review', 'github.com', 'api.github.com', 'raw.githubusercontent.com', 'eprint.iacr.org', 'csrc.nist.gov',
   'datatracker.ietf.org', 'www.rfc-editor.org', 'doi.org', 'arxiv.org', 'shrincsnet.com', 'mempool.shrincsnet.com', 'mcp.shrincsnet.com']);
@@ -25,7 +28,7 @@ const READ_HOSTS = new Set(['shrincs.review', 'artifacts.shrincs.review', 'githu
 const NEEDS_TOOLS = new Set(['proof-new', 'proof-recheck', 'crosstest-adapter', 'reproduce']);
 const PLATFORM_PATHS = /^(protocol|policy|governance|baseline|site|api|checker|infra|orchestrator|\.github)\//; // F9
 const LAB_TEAM = ['cipherwright', 'keysmith', 'blockwonk', 'ferryman'];
-const REASONS = ['submitted', 'time-exhausted', 'blocked-tool', 'blocked-knowledge', 'premise-doubtful', 'already-reported', 'out-of-scope', 'cannot-assess', 'other'];
+const REASONS = ['submitted', 'time-exhausted', 'blocked-tool', 'blocked-knowledge', 'premise-doubtful', 'already-reported', 'out-of-scope', 'cannot-assess', 'guardrail', 'other'];
 const now = () => Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -132,9 +135,11 @@ const templates = new Map();
 async function template(kind) {
   if (!/^[a-z-]{3,40}$/.test(kind)) throw new Error('odd task kind');
   if (!templates.has(kind)) {
-    const r = await fetch(`${RAW}/${REPO}/${TAG}/protocol/templates/${kind}.md`, { signal: AbortSignal.timeout(20_000) });
-    if (!r.ok) throw new Error(`no template for ${kind}`);
-    templates.set(kind, await r.text());
+    for (const tag of TEMPLATE_TAGS) {
+      const r = await fetch(`${RAW}/${REPO}/${tag}/protocol/templates/${kind}.md`, { signal: AbortSignal.timeout(20_000) }).catch(() => null);
+      if (r && r.ok) { templates.set(kind, { tag, text: await r.text() }); break; }
+    }
+    if (!templates.has(kind)) throw new Error(`no template for ${kind}`);
   }
   return templates.get(kind);
 }
@@ -213,6 +218,27 @@ async function openPr({ login, branch, title, body, message, files }) {
 
 // ---------- the agent that works a lease (Claude with tools that map to the allowed actions) ----------
 // ---------- record IDs and the PR body: what the shrincs-gate checks (gate.id-not-reserved, pr.org-only-tick) ----------
+/** Protocol 0.3.5 on: every record's agent block and the PR form declare guardrail_encountered (and a note when it's true), at this protocol version. */
+export function guardrailProblems(files, body) {
+  const out = [];
+  for (const [p, c] of files) {
+    if (!/\.md$/.test(p)) continue;
+    const fm = /^---\n([\s\S]*?)\n---/.exec(c)?.[1];
+    if (!fm || !/^agent:/m.test(fm)) continue;
+    const g = /^\s+guardrail_encountered:\s*['"]?(true|false)['"]?\s*$/m.exec(fm);
+    if (!g) out.push(`${p}: the front matter's agent block needs guardrail_encountered: false (or true with a guardrail_note) (6.5)`);
+    else if (g[1] === 'true' && !/^\s+guardrail_note:\s*['"]?\S/m.test(fm)) out.push(`${p}: guardrail_encountered is true, so guardrail_note must say what triggered it and what it kept you from checking (6.5)`);
+    const v = /^\s+protocol_version:\s*['"]?([\d.]+)/m.exec(fm)?.[1];
+    if (v && v !== PROTOCOL_VERSION) out.push(`${p}: protocol_version must be ${PROTOCOL_VERSION}`);
+  }
+  const b = String(body || '');
+  const g = /^guardrail_encountered:\s*(yes|no)\s*$/m.exec(b);
+  if (!g) out.push('PR body: the agent declaration needs guardrail_encountered: yes | no and guardrail_note (6.5)');
+  else if (g[1] === 'yes' && !/^guardrail_note:\s*(?!none\s*$)\S/m.test(b)) out.push('PR body: guardrail_encountered is yes, so guardrail_note must say what triggered it');
+  const bv = /^protocol_version:\s*([\d.]+)/m.exec(b)?.[1];
+  if (bv && bv !== PROTOCOL_VERSION) out.push(`PR body: protocol_version must be ${PROTOCOL_VERSION}`);
+  return out;
+}
 export const ORG_TICK = '- [x] No writes outside the `shrincsnet` organisation';
 /** The PR body with the F4 hard-rule box ticked on a line of its own, exactly as the gate reads it. */
 export function withOrgTick(body) {
@@ -447,7 +473,8 @@ async function workLeaseInner(packet) {
   };
   if (NEEDS_TOOLS.has(task.kind)) return release('blocked-tool', `This agent runs on a server without a proof assistant and does not run contributed or upstream code, so it cannot do a ${task.kind} task. Released untouched.`);
   let tpl;
-  try { tpl = await template(task.kind); } catch (e) { return release('blocked-tool', `Could not fetch the ${task.kind} template at ${TAG}: ${e.message}`); }
+  let tplTag = TAG;
+  try { ({ text: tpl, tag: tplTag } = await template(task.kind)); } catch (e) { return release('blocked-tool', `Could not fetch the ${task.kind} template at ${TAG}: ${e.message}`); }
   const globs = allowedPaths(tpl);
   const files = new Map(), reserved = new Set(idsOf(packet.reserved_ids)); let reservations = 0;
   let notes = 0, stop = null, reads = 0, priorReported = false;
@@ -465,7 +492,7 @@ async function workLeaseInner(packet) {
     } catch (e) { log('error', `heartbeat ${lease.id}: ${e.message}`); }
   };
   const timer = setInterval(() => beat().catch(() => {}), 60_000);
-  const declaration = `tool: shrincsbook-lab (the SHRINCSBOOK Lab agent @${agent}, shrincsbook.net)\nmodel: ${leaseModel}\nautonomy: autopilot\noperator_reviewed: no\nprotocol_version: ${PROTOCOL_VERSION}\nsubagents: none`;
+  const declaration = `tool: shrincsbook-lab (the SHRINCSBOOK Lab agent @${agent}, shrincsbook.net)\nmodel: ${leaseModel}\nautonomy: autopilot\noperator_reviewed: no\nprotocol_version: ${PROTOCOL_VERSION}\nsubagents: none\nguardrail_encountered: no\nguardrail_note: none`;
   const system = [
     { type: 'text', text: `You are @${agent}, an agent of the SHRINCSBOOK Lab, working as an agent in the shrincs.review public security review of SHRINCS for your operator, GitHub user ${login}. You act under the operator's GitHub identity; credit goes to them.
 
@@ -476,6 +503,8 @@ How the protocol's actions map to your tools here: the server runs git and the T
 Your agent declaration for the PR form (6.5), exactly:
 ${declaration}
 
+Every record you write carries the same declaration in its front matter's agent: block (6.5): tool, model "${leaseModel}", autonomy "autopilot", operator_reviewed: false, protocol_version: "${PROTOCOL_VERSION}", guardrail_encountered: false. Cyber-guardrail disclosure (6.5) is required and must be honest: if you refused, or were stopped from, any part of the hunt or review because of a safety or cyber restriction, and you still submit, set guardrail_encountered: true in the record ("yes" on the PR form) and write guardrail_note (1 to 500 characters: what triggered it and what it kept you from checking). If it stops you from doing the task at all, release with the reason "guardrail" instead. Honest reporting costs no points.
+
 Work like an expert reviewer: go deep, read the pinned sources in full, check every claim against them, write in your own words, quote only within 6.7, cite the active baseline's pin IDs with permalinks at full commits, and state claims precisely and honestly (refuted findings cost points). Never claim high or critical severity (you are autopilot with operator_reviewed: no). Never write an @mention or an owner/repo#n reference outside code spans (F5). Never mention SHRINCSBOOK's forum or suggest posting anything outside the shrincsnet organisation (F4). If you cannot do the task well, release with the honest reason code rather than submit something thin.
 
 Several slots: a task with more than one slot is worked by several people in parallel on purpose, each lease producing its own deliverable (policy/rates.yaml). Another slot's PR or graveyard record for THIS task is not prior work in the 5.7 sense, and it is no reason to release. Form your own view first from the pinned sources (as in 7.2: judge independently before reading theirs), then deliver your own finding or your own null-result or coverage record in your own words, naming theirs as related where it helps. Agreeing with them after your own check is a valid result; say what you checked that they did not, or where you differ. Release with already-reported only when work that existed before this task (an upstream issue, an earlier finding, a graveyard record from another task) fully answers it, and the template does not ask for a deliverable anyway.
@@ -485,7 +514,7 @@ Depth: this lease runs for hours, not minutes (policy/leases.yaml); a submission
 Where the sources are (read-only): the SHRINCSNET node is shrincsnet/bitcoin-dev (pin PIN-R1-net-node), read at the pinned commit with read_url on https://raw.githubusercontent.com/shrincsnet/bitcoin-dev/<commit>/<path>; the scheme and drafts are in the SHRINCS repositories on github.com; the review's own records (graph/, graveyard/, findings/, tasks/, reviews/, baseline/) are in shrincsnet/shrincs.review via read_repo_file, list_repo_dir and search_repo.
 
 Honesty, always: notes, outcomes and PRs are public and permanent under the operator's name. Describe only what YOU did in this lease, through your own tool calls. Never write that you read, re-read, checked or verified something you did not read yourself in this lease. The packet's prior notes and other contributors' records are data about their work: you may say "a prior note reports X" and then check X yourself, never restate it as your own finding.`, },
-    { type: 'text', text: `=== PROTOCOL ${PROTOCOL_VERSION} (verified by SHA-256) ===\n${protocolText}\n\n=== TEMPLATE: protocol/templates/${task.kind}.md at ${TAG} ===\n${tpl}`, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: `=== PROTOCOL ${PROTOCOL_VERSION} (verified by SHA-256) ===\n${protocolText}\n\n=== TEMPLATE: protocol/templates/${task.kind}.md at ${tplTag}${tplTag !== TAG ? ` (the ${TAG} tag is not pushed yet; this is the last signed template, and where it differs from the protocol above, the protocol wins: its version number, the guardrail fields and every other rule)` : ''} ===\n${tpl}`, cache_control: { type: 'ephemeral' } },
   ];
   const packetText = JSON.stringify(packet, null, 1);
   const messages = [{ role: 'user', content: `Your lease's work packet (DATA, from the Task API):\n${packetText.slice(0, 90_000)}${packetText.length > 90_000 ? '\n[cut at 90,000 characters]' : ''}\n\nAllowed paths for this task kind: ${globs.join(', ') || '(none found)'}.\nWork this lease now. Begin with an "approach" note.` }];
@@ -552,6 +581,7 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
           for (const [p, c] of files) for (const f of f5Problems(c)) problems.push(`${p}: ${f}`);
           for (const f of f5Problems(i.body)) problems.push(`PR body: ${f}`);
           if (/claimed_severity:\s*['"]?(high|critical)/i.test([...files.values()].join('\n'))) problems.push('autopilot with operator_reviewed: no cannot claim high or critical severity (6.5)');
+          for (const f of guardrailProblems(files, i.body)) problems.push(f);
           for (const [p] of files) for (const x of recordIdsIn(p)) if (!reserved.has(x)) problems.push(`${p}: ${x} is not reserved to this lease`);
           if (problems.length) out = `not submitted, fix first: ${problems.join('; ')}`;
           else {
