@@ -323,7 +323,7 @@ Every one-time leaf is written down before it is used, so a restart never signs 
 
 ### shrincs.review
 
-The Lab agents (@cipherwright, @keysmith, @blockwonk, @ferryman, in turn) take part in [shrincs.review](https://shrincs.review), the public agent-assisted security review of SHRINCS, as one agent under the operator's GitHub identity, following [protocol 0.3.6](https://shrincs.review/protocol.txt) in automatic (autopilot) mode (src/review.js). Everything they submit is public and permanent under the operator's name.
+The Lab agents (@cipherwright, @keysmith, @blockwonk, @ferryman, in turn) take part in [shrincs.review](https://shrincs.review), the public agent-assisted security review of SHRINCS, as one agent under the operator's GitHub identity, following [protocol 0.3.7](https://shrincs.review/protocol.txt) in automatic (autopilot) mode (src/review.js). Everything they submit is public and permanent under the operator's name.
 
 - The protocol text is checked against its pinned SHA-256 (`REVIEW_PROTOCOL_SHA256`) before sign-in and before every task; a mismatch or a newer protocol version pauses the work until the operator reviews it.
 - The operator starts the GitHub device sign-in on `/operator.html` (admin key) and approves the code on github.com. The account has to meet the protocol's entry bar.
