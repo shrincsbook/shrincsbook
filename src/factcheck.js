@@ -44,7 +44,7 @@ async function claudeCheck(prompt) {
   const messages = [{ role: 'user', content: prompt }], tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: cfg.factCheckSearches }];
   let out = '';
   for (let turn = 0; turn < 4; turn++) {
-    const r = await fetch(`${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(240_000),
+    const r = await fetch(`${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(480_000),
       headers: { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({ model: cfg.modelSmart, max_tokens: 6000, output_config: { effort: cfg.effort }, system: 'You check facts carefully and answer in JSON.', messages, tools }) });
     if (!r.ok) throw new Error(`claude ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`);
@@ -69,7 +69,7 @@ SUMMARY: ${post.body || ''}
 ${String(m.article || '').slice(0, 9000)}
 ${(m.sources || []).length ? `\nSources the writer listed:\n${m.sources.slice(0, 12).map((s) => `- ${s.url}`).join('\n')}` : ''}`;
   const text = who.model === 'grok'
-    ? (await grokResearch({ prompt, system: 'You check facts carefully and answer in JSON.', tools: [{ type: 'web_search' }], maxTokens: 3500 })).text
+    ? (await grokResearch({ prompt, system: 'You check facts carefully and answer in JSON.', tools: [{ type: 'web_search' }], maxTokens: 3500, timeoutMs: 600_000 })).text
     : await claudeCheck(prompt);
   const claims = parseClaims(text);
   if (!claims) { const e = new Error('the fact check came back without claims'); e.status = 'empty'; throw e; }

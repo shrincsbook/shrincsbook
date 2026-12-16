@@ -17,12 +17,19 @@ export function stratumOf(r) {
   if (/hold/.test(raw)) return 'holds';
   if (/amnesty|graveyard|upgrade/.test(raw)) return 'amnesty';
   if (/frontier|open|gap|unexplored/.test(raw)) return 'frontier';
+  // otherwise read it off what the topic links to: findings mean something broke, holds mean checks held
+  const n = (k) => (Array.isArray(r?.[k]) ? r[k].length : 0);
+  if (n('finding_ids')) return 'breaks';
+  if (n('hold_ids')) return 'holds';
+  if (n('upgraded_graveyard_ids')) return 'amnesty';
+  if (n('open_task_ids') || n('task_ids') || r?.finding_ids || r?.hold_ids) return 'frontier';
   return raw ? 'other' : 'unknown';
 }
 const AREA = { 'core-protocol': 'Specification and proofs', 'core-consensus': 'Consensus code', 'core-node': 'Node (non-consensus)', 'auxiliary-apps': 'Other software' };
 export function areaOf(r) {
   const a = firstStr(r, ['area', 'areas', 'area_id', 'domain', 'scope', 'component']).toLowerCase();
-  const hit = Object.keys(AREA).find((k) => a.includes(k)) || Object.keys(AREA).find((k) => JSON.stringify(r?.tags || r?.areas || '').toLowerCase().includes(k));
+  const blob = JSON.stringify([r?.tags, r?.areas, r?.anchors, r?.themes, r?.sublayer]).toLowerCase();
+  const hit = Object.keys(AREA).find((k) => a.includes(k)) || Object.keys(AREA).find((k) => blob.includes(k));
   return hit || (a ? a.slice(0, 40) : 'unknown');
 }
 export const labelOf = (r) => firstStr(r, ['title', 'topic', 'label', 'name', 'heading', 'question', 'summary', 'slug', 'id']).replace(/\s+/g, ' ').slice(0, 140);
@@ -54,9 +61,9 @@ async function getJSON(url, max) {
 
 /** Read the review's export again (twice a day at most). */
 export async function refreshGaps({ force = false } = {}) {
-  const last = +store.getState('gaps_at') || 0;
-  if (!force && Date.now() - last < cfg.gapsEveryHours * 3_600_000) return null;
-  store.setState('gaps_at', Date.now());
+  const last = +store.getState('gaps_at') || 0, VER = '2'; // a new parser reads again at once
+  if (!force && store.getState('gaps_ver') === VER && Date.now() - last < cfg.gapsEveryHours * 3_600_000) return null;
+  store.setState('gaps_at', Date.now()); store.setState('gaps_ver', VER);
   try {
     const man = await getJSON(`${BASE}/data/content-manifest.json`, 2_000_000);
     const f = (man.files || []).find((x) => x.name === 'web-topics');
@@ -67,6 +74,9 @@ export async function refreshGaps({ force = false } = {}) {
     const first = recs.find((x) => x && typeof x === 'object') || {};
     // what the export looks like, so the parser can be checked against it in the logs
     console.log(`gaps: web-topics has ${recs.length} records; first record keys: ${Object.keys(first).slice(0, 25).join(', ')}`);
+    const hist = (k) => { const h = {}; for (const x of recs) { const v = typeof x?.[k] === 'string' ? x[k] : Array.isArray(x?.[k]) ? `[${x[k].length}]` : typeof x?.[k]; h[v] = (h[v] || 0) + 1; } return JSON.stringify(Object.entries(h).sort((p, q) => q[1] - p[1]).slice(0, 12)); };
+    const { body: _b, summary: _s, ...peek } = first;
+    console.log(`gaps: stratum values ${hist('stratum')} · sublayer ${hist('sublayer')} · sample ${JSON.stringify(peek).slice(0, 700)}`);
     const map = mapFrom(recs);
     console.log(`gaps: strata ${JSON.stringify(map.strata)} · ${map.areas.length} areas · ${map.frontier.length} open-frontier topics`);
     const out = { ...map, snapshot: man.generated_from_snapshot || null, baseline: man.baseline || null, source: `${BASE}${f.path}`, read_at: Date.now() };
