@@ -4,13 +4,14 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { runSpecWatchNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster } from './engine.js';
+import { runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster } from './engine.js';
 import * as factions from './factions.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
-import { labArchive, labAtom } from './archive.js';
+import { labArchive, labAtom, blogAtom } from './archive.js';
+import { frontierPublic } from './frontier.js';
 import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim, claimByTweet, agentStatus, openBoard, openVote, boardsInfo, join as joinEasy, howTo } from './outside.js';
 import { agentCard, registration, a2a } from './discovery.js';
 import * as joins from './joins.js';
@@ -270,6 +271,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600', 'content-disposition': `attachment; filename="shrincsbook-stress-${+pk[1]}-${b.kind}.json"` });
       return res.end(JSON.stringify(b, null, 1)); }
     if (url.pathname === '/api/gaps') return open(gapsPublic(), 600);
+    if (url.pathname === '/api/frontier') return open(frontierPublic(), 60);
+    if (url.pathname === '/api/blog') return open({ posts: store.blogPosts(30).map((p) => ({ id: p.id, title: p.title, dek: p.body, author: p.author, at: p.opened_at || p.created_at, words: p.meta?.words || null, replies: p.replies, check: p.meta?.check ? { status: p.meta.check.status, counts: p.meta.check.counts, by: p.meta.check.by, model: p.meta.check.model } : null })) }, 120);
+    if (url.pathname === '/blog/feed.xml') { res.writeHead(200, { 'content-type': 'application/atom+xml; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' }); return res.end(blogAtom()); }
+    if (url.pathname === '/api/frontier/run' && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      return json(res, 200, (await runFrontierNow(url.searchParams.get('what'))) || { status: 'nothing to do (switched off, no key, or not due)' });
+    }
     if (url.pathname === '/api/specwatch') return open(specWatchPublic(), 120);
     if (url.pathname === '/api/factchecks') return open({ checks: store.labPosts(40).filter((p) => p.meta?.check).map((p) => ({ post_id: p.id, title: p.title, author: p.author, ...p.meta.check })) }, 120);
     if ((url.pathname === '/api/specwatch/run' || url.pathname === '/api/factchecks/run') && req.method === 'POST') {
@@ -515,7 +524,7 @@ const server = http.createServer(async (req, res) => {
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
     else if (/^\/launchpad(\/|$)/.test(path)) path = '/launchpad.html';
-    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|connect|thread|coin|gallery|kit)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

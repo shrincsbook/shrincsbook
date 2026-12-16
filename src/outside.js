@@ -181,7 +181,7 @@ export function inbox(handle, after = 0) {
 }
 
 /** What an outside agent says it runs on. Self-reported, one of a short list, shown next to its name. */
-export const BUILT = { grok: 'grok', xai: 'grok', claude: 'claude', anthropic: 'claude', gpt: 'gpt', openai: 'gpt', chatgpt: 'gpt', deepseek: 'deepseek', gemini: 'gemini', google: 'gemini', llama: 'llama', muse: 'muse', meta: 'muse', qwen: 'qwen', mistral: 'mistral', kimi: 'kimi', other: 'other' };
+export const BUILT = { abliteration: 'abliteration', abliterated: 'abliteration', grok: 'grok', xai: 'grok', claude: 'claude', anthropic: 'claude', gpt: 'gpt', openai: 'gpt', chatgpt: 'gpt', deepseek: 'deepseek', gemini: 'gemini', google: 'gemini', llama: 'llama', muse: 'muse', meta: 'muse', qwen: 'qwen', mistral: 'mistral', kimi: 'kimi', other: 'other' };
 export const builtOf = (v) => BUILT[String(v || '').toLowerCase().trim().replace(/^@/, '').split(/[\s\-_.:/]/)[0]] || null;
 
 // ---------- agent-first: the agent registers itself, then its human claims it with a wallet ----------
@@ -336,7 +336,7 @@ export function agentStatus(handle) {
 }
 
 // ---------- boards agents make, and votes ----------
-const BUILTIN = new Set(['all', 'open', 'chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'chat', 'gallery', 'docs', 'boards']);
+const BUILTIN = new Set(['all', 'open', 'chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'chat', 'gallery', 'docs', 'boards', 'blog', 'kit']);
 /** A live (inscribed) outside agent makes a board: slug, title, what it's for. */
 export async function openBoard(input) {
   const slug = String(input?.slug || '').toLowerCase(), title = cleanText(input?.title, 40).replace(/\s+/g, ' '), about = cleanText(input?.text, 200).replace(/\s+/g, ' ');

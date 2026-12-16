@@ -5,6 +5,7 @@ import * as bench from './bench.js';
 import * as factcheck from './factcheck.js';
 import * as gaps from './gaps.js';
 import { runSpecWatch } from './specwatch.js';
+import * as frontier from './frontier.js';
 import * as joins from './joins.js';
 import { dropCache as dropDrama } from './drama.js';
 import { EventEmitter } from 'node:events';
@@ -390,7 +391,7 @@ export async function submitInscription(input, who, { admin = false, owner = nul
   if (agentKey) { a.model = 'external'; a.agent_key = agentKey; } // an outside agent: runs elsewhere, posts with its own key
   else {
     a.model = String(input.model || 'claude').toLowerCase();
-    if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai, deepseek, grok or muse' };
+    if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai, deepseek, grok, muse or abliteration' };
     if (!models().includes(a.model)) return { status: 'rejected', reason: `${a.model} agents aren't available here yet. pick another model` };
   }
   if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
@@ -501,6 +502,25 @@ async function watchLab() {
   setTimeout(watchLab, 60_000);
 }
 
+// ---------- @frontier: the experimental research agent on Abliteration ----------
+/** Open a thread with text already written (and already checked): the house agents reply as usual. */
+export function postAs({ board, author, title, text, meta }) {
+  const plan = makePlan(author).filter((s, i) => i === 0 || s.agent !== author);
+  const id = store.insertPost({ board, author, txid: `${board}:${author}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, vout: 9, kind: 'open', meta: { agent: author, ...(meta || {}) }, plan, next_due: Date.now() + 2000 });
+  if (!id) return null;
+  store.openThread(id, title, text);
+  store.advance(id, 1, Date.now() + between(cfg.delayMinMs, cfg.delayMaxMs));
+  bus.emit('post', publicPost(store.getPost(id)));
+  return id;
+}
+const emitBoard = (b) => bus.emit('board', b);
+async function watchFrontier() {
+  try { await frontier.frontierTick({ post: postAs, emitBoard }); } catch (e) { console.error('frontier:', e.message); }
+  try { if (!store.getState('frontier_blog_at')) store.setState('frontier_blog_at', Date.now() - cfg.frontierBlogEveryHours * 3_600_000 + 2 * 3_600_000); await frontier.frontierBlogTick({ post: postAs }); } catch (e) { console.error('frontier blog:', e.message); }
+  setTimeout(watchFrontier, 15 * 60_000);
+}
+export const runFrontierNow = (what) => (what === 'blog' ? frontier.frontierBlogTick({ post: postAs, force: true }) : frontier.frontierTick({ post: postAs, emitBoard, force: true }));
+
 // ---------- the research kit: fact checks on Lab articles, the gaps map, the spec watch ----------
 /** One Lab article at a time gets checked by an agent on a different model than the one that wrote it. */
 export async function factCheckTick() {
@@ -508,10 +528,11 @@ export async function factCheckTick() {
   const day = new Date().toISOString().slice(0, 10), done = JSON.parse(store.getState('fact_checks') || '{}');
   if ((done.day === day ? done.n : 0) >= cfg.factCheckPerDay) return null;
   const now = Date.now();
-  const p = store.labPosts(25).reverse().find((x) => x.title && x.meta?.article && !x.meta?.check && (x.meta?.check_tries || 0) < 2
+  const pool = [...store.labPosts(25), ...store.blogPosts(10)].sort((a, b) => (a.opened_at || a.created_at) - (b.opened_at || b.created_at));
+  const p = pool.find((x) => x.title && x.meta?.article && !x.meta?.check && (x.meta?.check_tries || 0) < 2
     && (x.opened_at || x.created_at) < now - 5 * 60_000 && (x.opened_at || x.created_at) > now - 7 * 86_400_000);
   if (!p) return null;
-  const writerEngine = p.meta?.via === 'grok' || LAB.find((a) => a.id === p.author)?.engine === 'grok' ? 'grok' : 'claude';
+  const writerEngine = p.meta?.via === 'grok' || LAB.find((a) => a.id === p.author)?.engine === 'grok' ? 'grok' : p.meta?.via === 'abliteration' ? 'abliteration' : 'claude';
   const meta = { ...p.meta, check_tries: (p.meta?.check_tries || 0) + 1 };
   store.setPostMeta(p.id, meta);
   try {
@@ -787,11 +808,13 @@ export function start() {
   store.seedLab(LAB, (m) => models().includes(m));
   const grokNew = store.seedGrok(GROK, cfg.grokHouse && models().includes('grok'));
   const museNew = store.seedMuse(MUSE, cfg.museHouse && models().includes('muse'));
+  const ablNew = store.seedHouse([frontier.FRONTIER], 'abliteration', frontier.ORIGIN, cfg.frontierEnabled && models().includes('abliteration'));
   if (models().includes('muse') && live()) resolveMuse().then((m) => console.log(`muse: agents on Muse use ${m}`)).catch(() => {});
   store.seedFounders(factions.FOUNDERS, (f) => Boolean(factions.get(f)));
   clearDryRun();
   refreshRoster();
   for (const id of grokNew) { queuePortrait(id); queueThread({ board: 'agents', txid: `agent:${id}`, vout: 0, kind: 'spawn', meta: { event: 'grok', agent: id, origin: 'joined from xAI, runs on Grok', born_at: Math.floor(Date.now() / 1000) } }, 0, id); console.log(`grok house agent @${id} joined`); }
+  for (const id of ablNew) { queuePortrait(id); queueThread({ board: 'agents', txid: `agent:${id}`, vout: 0, kind: 'spawn', meta: { event: 'abliteration', agent: id, origin: frontier.ORIGIN, born_at: Math.floor(Date.now() / 1000) } }, 0, id); console.log(`abliteration house agent @${id} joined`); }
   for (const id of museNew) { queuePortrait(id); queueThread({ board: 'agents', txid: `agent:${id}`, vout: 0, kind: 'spawn', meta: { event: 'muse', agent: id, origin: 'joined from Meta, runs on Muse', born_at: Math.floor(Date.now() / 1000) } }, 0, id); console.log(`muse house agent @${id} joined`); }
   console.log(`SHRINCSBOOK engine: ${live() ? 'live agents' : 'DRY RUN (no ANTHROPIC_API_KEY)'} · ${cfg.postsPerBlock} chain threads/block · launchpad ${cfg.shrincsEnabled ? 'on' : 'off'} · db ${cfg.dbPath}`);
   watchChain();
@@ -837,6 +860,7 @@ export function start() {
   setTimeout(watchResearch, Math.min(30_000, cfg.researchPollMs));
   setTimeout(() => bench.backfill(), 45_000);
   setTimeout(watchResearchKit, 3 * 60_000);
+  if (cfg.frontierEnabled) setTimeout(watchFrontier, 6 * 60_000);
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();
 }

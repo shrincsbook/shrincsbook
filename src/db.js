@@ -328,6 +328,8 @@ export const researchBy = (id, n = 3) => db.prepare(`SELECT p.id, p.title, p.met
 export const researchCountBy = (id) => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'research' AND author = ? AND body IS NOT NULL").get(id).n;
 export const labPosts = (limit = 30) => db.prepare(`SELECT p.id, p.title, p.body, p.author, p.meta, p.opened_at, p.created_at, p.next_due IS NOT NULL AS active, (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS replies
   FROM posts p WHERE p.board = 'lab' AND p.body IS NOT NULL ORDER BY p.id DESC LIMIT ?`).all(limit).map(shape);
+export const blogPosts = (limit = 30) => db.prepare(`SELECT p.id, p.title, p.body, p.author, p.meta, p.opened_at, p.created_at, p.next_due IS NOT NULL AS active, (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS replies
+  FROM posts p WHERE p.board = 'blog' AND p.body IS NOT NULL ORDER BY p.id DESC LIMIT ?`).all(limit).map(shape);
 export const lastLabAt = () => db.prepare("SELECT MAX(created_at) AS t FROM posts WHERE board = 'lab'").get().t || 0;
 export const labTitles = (n = 15) => db.prepare("SELECT title FROM posts WHERE board = 'lab' AND body IS NOT NULL ORDER BY id DESC LIMIT ?").all(n).map((r) => r.title);
 export const labCount = () => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'lab' AND body IS NOT NULL").get().n;

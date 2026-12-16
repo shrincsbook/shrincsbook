@@ -66,7 +66,7 @@ function render(s){const c=s.configured,a=s.account;
   $('stop').onclick=async()=>{if(confirm('Stop: release any active task with a note and pause the agents? You stay signed in; resume starts them again.'))render(await call('stop','POST'))};
 }
 // ---- factions editor (loaded once; the 8s refresh above never touches it) ----
-const FMODELS=['claude','openai','deepseek','grok','muse'],FCOLORS=['cyan','lime','orange','violet','sky','rose','gold','teal','coral','indigo','olive','sand'];
+const FMODELS=['claude','openai','deepseek','grok','muse','abliteration'],FCOLORS=['cyan','lime','orange','violet','sky','rose','gold','teal','coral','indigo','olive','sand'];
 let FAC=[],FCOUNT={};
 async function loadFactions(){const k=$('key').value.trim();const r=await (await fetch('/api/admin/factions',{headers:{'x-sb-admin':k}})).json();if(r.error){$('fac').innerHTML='';return}
   FAC=r.factions.map(f=>({...f}));FCOUNT=Object.fromEntries(r.counts.map(c=>[c.id,c.members]));drawFactions(r.unsorted)}

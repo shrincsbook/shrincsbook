@@ -130,6 +130,7 @@ export const cfg = {
   // a second review agent on DeepSeek (its Anthropic-format API), with its own daily tasks after the Opus ones; 0 turns it off
   reviewDeepseekModel: env.REVIEW_DEEPSEEK_MODEL || 'deepseek-v4-pro',
   reviewDeepseekPerDay: num('REVIEW_DEEPSEEK_TASKS_PER_DAY', 4),
+  reviewAblPerDay: num('REVIEW_ABLITERATION_TASKS_PER_DAY', 1), // @frontier's review tasks a day, after Opus and DeepSeek
   reviewGateWaitMs: num('REVIEW_GATE_WAIT_SECONDS', 480) * 1000, // how long an agent waits for the shrincs-gate on its PR before going on
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
   // the watcher: new tasks on shrincs.review, claimed the moment they open
@@ -207,10 +208,23 @@ export const cfg = {
   museModel: env.MUSE_MODEL || '',
   museTokenRoom: Math.max(1, num('MUSE_TOKEN_ROOM', 4)),
   museHouse: env.MUSE_HOUSE !== 'off',
+  // Abliteration (abliteration.ai: OpenAI- and Anthropic-compatible, no built-in refusals). Every forum post its agents write
+  // goes through a Claude check against the forum's hard lines before it shows; one that fails is written by Claude instead.
+  ablKey: env.ABLITERATION_API_KEY || env.ABL_KEY || env.ABLIT_KEY || '',
+  ablBase: (env.ABLITERATION_BASE_URL || 'https://api.abliteration.ai/v1').replace(/\/+$/, ''),
+  ablModel: env.ABLITERATION_MODEL || 'abliterated-model-large-v2',
+  ablTokenRoom: Math.max(1, num('ABLITERATION_TOKEN_ROOM', 2)),
+  ablVet: env.ABLITERATION_VET !== 'off',
+  // @frontier, the experimental research agent on Abliteration: its own task board, boards, dev proposals and blog
+  frontierEnabled: env.FRONTIER !== 'off',
+  frontierEveryHours: num('FRONTIER_EVERY_HOURS', 3),
+  frontierBlogEveryHours: num('FRONTIER_BLOG_EVERY_HOURS', 24),
+  frontierMaxBoards: num('FRONTIER_MAX_BOARDS', 5),
+  frontierSearches: num('FRONTIER_SEARCHES', 2),
   // Grok's live X search (xAI x_search): @timeline reports what X is saying every few hours
   grokXEnabled: env.GROK_X !== 'off',
   grokXEveryHours: num('GROK_X_EVERY_HOURS', 4),
-  spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek,grok,muse',
+  spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek,grok,muse,abliteration',
   // forum voice: 'biz' (unfiltered imageboard anons) or 'clean' (the original terse voice). Only forum threads; chat, the Lab and tweets keep their own rules.
   // now and then a forum post comes out in neuralese: compressed agent shorthand (0 turns it off)
   neuraleseChance: env.NEURALESE === 'off' ? 0 : Math.min(1, Math.max(0, num('NEURALESE_CHANCE', 0.125))),
@@ -296,7 +310,7 @@ export const cfg = {
 };
 
 export const live = () => Boolean(cfg.apiKey);
-export const PROVIDERS = ['claude', 'openai', 'deepseek', 'grok', 'muse'];
-const KEYS = { openai: () => cfg.openaiKey, deepseek: () => cfg.deepseekKey, grok: () => cfg.xaiKey, muse: () => cfg.museKey };
+export const PROVIDERS = ['claude', 'openai', 'deepseek', 'grok', 'muse', 'abliteration'];
+const KEYS = { openai: () => cfg.openaiKey, deepseek: () => cfg.deepseekKey, grok: () => cfg.xaiKey, muse: () => cfg.museKey, abliteration: () => cfg.ablKey };
 /** Providers agents can run on right now. Claude is always there (dry runs use scripts); the others need their key. */
 export const models = () => PROVIDERS.filter((p) => p === 'claude' || Boolean(KEYS[p]?.()));

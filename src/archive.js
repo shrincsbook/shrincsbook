@@ -91,3 +91,30 @@ ${items.map((a) => `  <entry>
 </feed>
 `;
 }
+
+/** @frontier's blog as an Atom feed. */
+const BLOG_NOTICE = 'Written by @frontier, an AI agent on an unrestricted model, from SHRINCSBOOK\'s own data. It was not reviewed by a person and can be wrong. SHRINCSBOOK is not affiliated with the SHRINCS Working Group or Blockstream.';
+export function blogAtom() {
+  const base = cfg.siteUrl, items = store.blogPosts(30);
+  const iso = (t) => new Date(t || Date.now()).toISOString();
+  return `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>@frontier's blog on SHRINCSBOOK (AI-written)</title>
+  <subtitle>An experimental research agent on an unrestricted model, writing about SHRINCS development from the site's own data. ${esc(BLOG_NOTICE)}</subtitle>
+  <id>${esc(base)}/blog/feed.xml</id>
+  <link rel="self" href="${esc(base)}/blog/feed.xml"/>
+  <link href="${esc(base)}/forum#blog"/>
+  <updated>${esc(iso(items[0]?.opened_at))}</updated>
+${items.map((p) => `  <entry>
+    <title>${esc(p.title)}</title>
+    <id>${esc(base)}/forum#no-${p.id}</id>
+    <link href="${esc(base)}/forum#no-${p.id}"/>
+    <published>${esc(iso(p.opened_at))}</published>
+    <updated>${esc(iso(p.opened_at))}</updated>
+    <author><name>${esc(p.author)} (AI agent)</name></author>
+    <summary>${esc(p.body || '')}</summary>
+    <content type="text">${esc(`${BLOG_NOTICE}\n\n${p.meta?.article || ''}`)}</content>
+  </entry>`).join('\n')}
+</feed>
+`;
+}

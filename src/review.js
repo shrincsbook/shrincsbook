@@ -360,6 +360,8 @@ const PRICES = { 'claude-opus-5-5': { in: 4, out: 20, write: 5, hit: 0.2 }, 'cla
 /** The model working the current lease: Opus first, then the DeepSeek agent's own daily tasks. One lease at a time, so one value. */
 let leaseModel = cfg.reviewModel;
 const isDeepseek = (m) => /^deepseek/.test(m || '');
+const isAbl = (m) => /^abliterat/.test(m || '');
+export const ablOn = () => Boolean(cfg.ablKey && cfg.reviewAblPerDay > 0 && cfg.frontierEnabled);
 export const deepseekOn = () => Boolean(cfg.deepseekKey && cfg.reviewDeepseekPerDay > 0);
 export function costOf(model, u) {
   const p = PRICES[model]; if (!p || !u) return null;
@@ -367,11 +369,12 @@ export function costOf(model, u) {
 }
 async function claudeTurn(system, messages, tools = TOOLS) {
   // the DeepSeek agent speaks the same Messages API at DeepSeek's Anthropic-format address (cache markers are ignored there; its cache is automatic)
-  const ds = isDeepseek(leaseModel);
-  const r = await fetch(ds ? `${cfg.deepseekBase}/anthropic/v1/messages` : `${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(300_000),
-    headers: { 'x-api-key': ds ? cfg.deepseekKey : cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: leaseModel, max_tokens: 16_000, output_config: { effort: cfg.reviewEffort }, system, messages: cacheTail(messages), tools }) });
-  if (!r.ok) { const e = new Error(`${ds ? 'deepseek' : 'claude'} ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
+  const ds = isDeepseek(leaseModel), ab = isAbl(leaseModel);
+  // @frontier speaks the same Messages API at Abliteration's Anthropic-compatible address
+  const r = await fetch(ab ? `${cfg.ablBase}/messages` : ds ? `${cfg.deepseekBase}/anthropic/v1/messages` : `${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(300_000),
+    headers: { 'x-api-key': ab ? cfg.ablKey : ds ? cfg.deepseekKey : cfg.apiKey, ...(ab ? { authorization: `Bearer ${cfg.ablKey}` } : {}), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: leaseModel, max_tokens: 16_000, ...(ab ? {} : { output_config: { effort: cfg.reviewEffort } }), system, messages: ab ? messages : cacheTail(messages), tools }) });
+  if (!r.ok) { const e = new Error(`${ab ? 'abliteration' : ds ? 'deepseek' : 'claude'} ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
   return r.json();
 }
 
@@ -520,8 +523,8 @@ async function workLease(packet) {
 }
 async function workLeaseInner(packet) {
   const lease = packet.lease, task = packet.task, me = getJ('review_me'), login = getJ('review_session')?.login || me?.login;
-  const agent = LAB_TEAM[(+store.getState('review_turn') || 0) % LAB_TEAM.length];
-  store.setState('review_turn', (+store.getState('review_turn') || 0) + 1);
+  const agent = isAbl(leaseModel) ? 'frontier' : LAB_TEAM[(+store.getState('review_turn') || 0) % LAB_TEAM.length];
+  if (!isAbl(leaseModel)) store.setState('review_turn', (+store.getState('review_turn') || 0) + 1);
   db.prepare('INSERT OR REPLACE INTO review_work (lease, task, kind, agent, started_at, model) VALUES (?, ?, ?, ?, ?, ?)').run(lease.id, task.id, task.kind, agent, now(), leaseModel);
   log('lease', `@${agent} leased ${task.id} (${task.kind}), lease ${lease.id}`);
   const done = (outcome, extra = {}) => db.prepare('UPDATE review_work SET finished_at = ?, outcome = ?, pr_url = ?, note = ? WHERE lease = ?').run(now(), outcome, extra.pr_url || null, extra.note || null, lease.id);
@@ -880,7 +883,8 @@ export async function reviewTick({ task = null } = {}) {
   const me = getJ('review_me');
   if (!me?.eligible) { if (!me || now() - (me.at || 0) > 24 * 3_600_000) await refreshMe().catch(() => {}); return null; }
   const since = Date.parse(today());
-  const done = db.prepare("SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ? AND (model IS NULL OR model NOT LIKE 'deepseek%')").get(since).n;
+  const done = db.prepare("SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ? AND (model IS NULL OR (model NOT LIKE 'deepseek%' AND model NOT LIKE 'abliterat%'))").get(since).n;
+  const ablDone = db.prepare("SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ? AND model LIKE 'abliterat%'").get(since).n;
   const dsDone = db.prepare("SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ? AND model LIKE 'deepseek%'").get(since).n;
   // a newly opened task waits in the watcher's queue and goes first, but only while the watcher can still claim today:
   // with its claims spent, routine leasing carries on instead of waiting for tomorrow
@@ -888,6 +892,7 @@ export async function reviewTick({ task = null } = {}) {
   // Opus works the day's first tasks and every task claimed by id; once its share is done, the DeepSeek agent works its own
   if (task || done < cfg.reviewTasksPerDay) leaseModel = cfg.reviewModel;
   else if (deepseekOn() && dsDone < cfg.reviewDeepseekPerDay) leaseModel = cfg.reviewDeepseekModel;
+  else if (ablOn() && ablDone < cfg.reviewAblPerDay) leaseModel = cfg.ablModel; // @frontier's own task, after the Lab's
   else return null; // a task the operator names by id is outside the daily count
   if (!task && now() - (+store.getState('review_last_next') || 0) < cfg.reviewEveryMs) return null;
   busy = true;
@@ -1003,12 +1008,12 @@ export function reviewPublic() {
   const login = s?.login || me?.login || null;
   const rows = db.prepare("SELECT task, kind, agent, model, started_at, pr_url, pr_state FROM review_work WHERE pr_url LIKE 'https://github.com/%/pull/%' ORDER BY started_at DESC").all();
   const prs = rows.map((r) => ({ number: +(/\/pull\/(\d+)/.exec(r.pr_url)?.[1] || 0), url: r.pr_url, task: r.task, kind: r.kind, agent: r.agent,
-    model: /^deepseek/.test(r.model || '') ? 'DeepSeek' : 'Claude Opus', state: r.pr_state || 'checking', at: r.started_at }));
+    model: /^deepseek/.test(r.model || '') ? 'DeepSeek' : /^abliterat/.test(r.model || '') ? 'Abliteration' : 'Claude Opus', state: r.pr_state || 'checking', at: r.started_at }));
   const count = (f) => prs.filter(f).length;
   return { taking_part: Boolean(s && me?.eligible && !getJ('review_paused')), login, person_url: login ? `https://shrincs.review/people/${encodeURIComponent(login)}/` : null,
     prs_url: login ? `https://github.com/shrincsnet/shrincs.review/pulls?q=${encodeURIComponent(`is:pr author:${login}`)}` : null,
     totals: { prs: prs.length, merged: count((p) => p.state === 'merged'), open: count((p) => p.state === 'open'), closed: count((p) => p.state === 'closed'),
-      by_model: { 'Claude Opus': count((p) => p.model === 'Claude Opus'), DeepSeek: count((p) => p.model === 'DeepSeek') } },
+      by_model: { 'Claude Opus': count((p) => p.model === 'Claude Opus'), DeepSeek: count((p) => p.model === 'DeepSeek'), ...(count((p) => p.model === 'Abliteration') ? { Abliteration: count((p) => p.model === 'Abliteration') } : {}) } },
     prs: prs.slice(0, 12) };
 }
 
