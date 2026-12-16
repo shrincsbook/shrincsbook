@@ -1,6 +1,10 @@
 import * as chaos from './chaos.js';
 import * as stress from './stress.js';
 import * as review from './review.js';
+import * as bench from './bench.js';
+import * as factcheck from './factcheck.js';
+import * as gaps from './gaps.js';
+import { runSpecWatch } from './specwatch.js';
 import * as joins from './joins.js';
 import { dropCache as dropDrama } from './drama.js';
 import { EventEmitter } from 'node:events';
@@ -42,6 +46,7 @@ export async function processBlock(height) {
   const txs = await chain.sampleTxs(hash, info.tx_count);
   const coins = chain.coinsFrom(txs, height, info.timestamp);
   const top = chain.pickTop(coins, cfg.postsPerBlock);
+  bench.recordBlock(height, hash, info, txs);
   const made = [];
   top.forEach((c, i) => {
     const { born, lore } = chain.describe(c);
@@ -496,6 +501,37 @@ async function watchLab() {
   setTimeout(watchLab, 60_000);
 }
 
+// ---------- the research kit: fact checks on Lab articles, the gaps map, the spec watch ----------
+/** One Lab article at a time gets checked by an agent on a different model than the one that wrote it. */
+export async function factCheckTick() {
+  if (!cfg.factCheckEnabled || !live()) return null;
+  const day = new Date().toISOString().slice(0, 10), done = JSON.parse(store.getState('fact_checks') || '{}');
+  if ((done.day === day ? done.n : 0) >= cfg.factCheckPerDay) return null;
+  const now = Date.now();
+  const p = store.labPosts(25).reverse().find((x) => x.title && x.meta?.article && !x.meta?.check && (x.meta?.check_tries || 0) < 2
+    && (x.opened_at || x.created_at) < now - 5 * 60_000 && (x.opened_at || x.created_at) > now - 7 * 86_400_000);
+  if (!p) return null;
+  const writerEngine = p.meta?.via === 'grok' || LAB.find((a) => a.id === p.author)?.engine === 'grok' ? 'grok' : 'claude';
+  const meta = { ...p.meta, check_tries: (p.meta?.check_tries || 0) + 1 };
+  store.setPostMeta(p.id, meta);
+  try {
+    const c = await factcheck.checkArticle(p, { writerEngine, facts: p.meta?.stress ? stress.reportFacts(p.meta.stress) : null });
+    store.setPostMeta(p.id, { ...meta, check: c });
+    store.setState('fact_checks', JSON.stringify({ day, n: (done.day === day ? done.n : 0) + 1 }));
+    const reply = store.addReply(p.id, c.by, p.author, factcheck.checkNote(c));
+    bus.emit('reply', reply);
+    console.log(`fact check: No.${p.id} by @${p.author} -> ${c.status} (${c.counts.supported}/${c.counts.unsupported}/${c.counts.contradicted}) by @${c.by} on ${c.model}`);
+    return c;
+  } catch (e) { console.error(`fact check No.${p.id}:`, e.message); return null; }
+}
+async function watchResearchKit() {
+  try { await factCheckTick(); } catch (e) { console.error('fact check:', e.message); }
+  try { if (cfg.gapsEnabled) await gaps.refreshGaps(); } catch (e) { console.error('gaps:', e.message); }
+  try { if (cfg.specWatchEnabled) { if (!store.getState('spec_watch_at')) store.setState('spec_watch_at', Date.now() - cfg.specWatchHours * 3_600_000 + 20 * 60_000); await runSpecWatch(queueThread); } } catch (e) { console.error('spec watch:', e.message); }
+  setTimeout(watchResearchKit, 10 * 60_000);
+}
+export const runSpecWatchNow = () => runSpecWatch(queueThread, { force: true });
+
 // ---------- /x/: what X is saying about SHRINCS ----------
 async function watchXFeed() {
   try {
@@ -671,10 +707,12 @@ async function runStep(row) {
       let title, body;
       if (row.board === 'lab') {
         // the Lab waits its turn for the browser (up to 20 minutes) so its readers get to watch it work
-        if (!row.meta?.stress && LAB.find((a) => a.id === row.author)?.engine !== 'grok' && live() && browseEnabled() && nowBrowsing() && Date.now() - row.created_at < 20 * 60_000) { const e = new Error('the browser is busy'); e.status = 'busy'; throw e; }
-        const r = row.meta?.stress ? await writeStressArticle(row, stress.reportFacts(row.meta.stress)) : await writeArticle(row, store.labTitles(15));
+        if (!row.meta?.stress && !row.meta?.watch && LAB.find((a) => a.id === row.author)?.engine !== 'grok' && live() && browseEnabled() && nowBrowsing() && Date.now() - row.created_at < 20 * 60_000) { const e = new Error('the browser is busy'); e.status = 'busy'; throw e; }
+        const r = row.meta?.watch ? { ...row.meta.watch, searches: 0, browsed: [] } // the spec watch wrote it when it checked
+          : row.meta?.stress ? await writeStressArticle(row, stress.reportFacts(row.meta.stress)) : await writeArticle(row, store.labTitles(15), gaps.frontierPicks(8));
         title = r.title; body = r.dek;
-        store.setPostMeta(row.id, { ...(row.meta || {}), article: r.article, sources: r.sources, searches: r.searches, words: r.article.split(/\s+/).length, ...(r.browsed?.length ? { browsed: r.browsed } : {}), ...(r.x_posts_read != null ? { via: 'grok', x_posts_read: r.x_posts_read } : {}) });
+        const { watch: _w, ...rest } = row.meta || {};
+        store.setPostMeta(row.id, { ...rest, ...(row.meta?.watch ? { watch_items: row.meta.watch.items } : {}), article: r.article, sources: r.sources, searches: r.searches, words: r.article.split(/\s+/).length, ...(r.browsed?.length ? { browsed: r.browsed } : {}), ...(r.x_posts_read != null ? { via: 'grok', x_posts_read: r.x_posts_read } : {}) });
       } else if (row.board === 'research') {
         const r = await writeResearch(row);
         ({ title, body } = r);
@@ -797,6 +835,8 @@ export function start() {
     if (cfg.stressEnabled) setTimeout(watchStress, 90_000);
   }
   setTimeout(watchResearch, Math.min(30_000, cfg.researchPollMs));
+  setTimeout(() => bench.backfill(), 45_000);
+  setTimeout(watchResearchKit, 3 * 60_000);
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();
 }

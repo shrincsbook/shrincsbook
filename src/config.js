@@ -218,6 +218,15 @@ export const cfg = {
   // the Lab: specialist agents browse the web live and write long articles
   labEnabled: env.LAB !== 'off',
   labEveryHours: num('LAB_EVERY_HOURS', 3),
+  // the research kit: live benchmarks, fact checks, the gaps map and the spec watch
+  benchBackfill: num('BENCH_BACKFILL', 36), // blocks measured at a fresh start
+  factCheckEnabled: env.FACT_CHECK !== 'off',
+  factCheckPerDay: num('FACT_CHECK_PER_DAY', 10),
+  factCheckSearches: num('FACT_CHECK_SEARCHES', 5),
+  gapsEnabled: env.GAPS !== 'off',
+  gapsEveryHours: num('GAPS_EVERY_HOURS', 12),
+  specWatchEnabled: env.SPEC_WATCH !== 'off',
+  specWatchHours: num('SPEC_WATCH_HOURS', 12),
   labFirstMs: num('LAB_FIRST_MINUTES', 5) * 60_000,
   labBrowseMinutesPerDay: num('LAB_BROWSE_MINUTES_PER_DAY', 120),
   labSessionSeconds: num('LAB_SESSION_SECONDS', 420),

@@ -215,7 +215,9 @@ async function breakIt(run) {
   ];
   const tests = [];
   let spent = null;
+  const hexes = {};
   for (const [name, what, hex, expect = 'reject'] of cases) {
+    hexes[name] = hex;
     const r = await broadcast(hex);
     const t = { name, what, expect, result: r.ok ? 'accepted' : 'rejected', reason: r.ok ? null : r.reason, txid: r.ok ? r.txid : null };
     t.surprise = expect === 'reject' && r.ok;
@@ -225,9 +227,10 @@ async function breakIt(run) {
     if (r.ok) { spent = t; break; }
   }
   let control = null;
-  if (!spent) { const r = await broadcast(W(S, scr, ctl)); control = { name: 'valid_spend', what: 'the same spend, untouched', expect: 'accept', result: r.ok ? 'accepted' : 'rejected', reason: r.ok ? null : r.reason, txid: r.ok ? r.txid : null, surprise: !r.ok }; tests.push(control); step(`valid_spend: the honest spend → ${control.result}`, { ok: !control.surprise, txid: control.txid, tag: 'valid_spend' }); }
+  if (!spent) { hexes.valid_spend = W(S, scr, ctl); const r = await broadcast(hexes.valid_spend); control = { name: 'valid_spend', what: 'the same spend, untouched', expect: 'accept', result: r.ok ? 'accepted' : 'rejected', reason: r.ok ? null : r.reason, txid: r.ok ? r.txid : null, surprise: !r.ok }; tests.push(control); step(`valid_spend: the honest spend → ${control.result}`, { ok: !control.surprise, txid: control.txid, tag: 'valid_spend' }); }
   const findings = tests.filter((t) => t.surprise).map((t) => `${t.name}: expected the network to ${t.expect} it, it was ${t.result}${t.reason ? ` (${t.reason})` : ''}`);
-  return { done: true, result: { tests, refused: tests.filter((t) => t.result === 'rejected').length, total: tests.length, coin: `${coin.txid}:${coin.vout}`, fee_rate: cfg.stressFeeRate, findings },
+  return { done: true, result: { tests, refused: tests.filter((t) => t.result === 'rejected').length, total: tests.length, coin: `${coin.txid}:${coin.vout}`, fee_rate: cfg.stressFeeRate, findings,
+    prevout: { txid: coin.txid, vout: coin.vout, value: coin.value, scriptpubkey: L.p2mr.spk.toString('hex') }, leaf_script: scr.toString('hex'), control_block: ctl.toString('hex'), hexes },
     txs: tests.filter((t) => t.txid).map((t) => ({ label: t.name, txid: t.txid })) };
 }
 
@@ -333,7 +336,7 @@ async function settleBig(run) {
     try { const info = JSON.parse(await api(`/block/${hash}`)); b.weight = info.weight; b.tx_count = info.tx_count; b.share = Math.round((1000 * b.ours) / info.weight) / 10; b.fill = Math.round((1000 * info.weight) / 4_000_000) / 10; } catch {}
   }
   const list = Object.values(blocks).sort((a, b) => a.height - b.height);
-  return { ...r, kids: undefined, mined: conf.length, blocks: list, blocks_to_mine: list.length, waited_minutes: Math.round((now() - run.started_at) / 60_000) };
+  return { ...r, mined: conf.length, blocks: list, blocks_to_mine: list.length, waited_minutes: Math.round((now() - run.started_at) / 60_000) };
 }
 
 // ---------- 4. wallet memory: what happens when a stateful wallet is restored from an old backup ----------
@@ -454,7 +457,7 @@ export function reportFacts(id) {
   const run = runById(id);
   if (!run) return null;
   const r = { ...run.result };
-  delete r.kids; delete r.vectors;
+  delete r.kids; delete r.vectors; delete r.hexes; delete r.leaf_script; delete r.control_block;
   return { test: TITLE[run.kind], kind: run.kind, round: id, network: 'SHRINCSnet, a public Bitcoin signet for post-quantum proposals (test coins, no value)',
     ran: new Date(run.started_at).toISOString(), results: r, explorer: cfg.explorer };
 }
@@ -483,4 +486,40 @@ export function latestVectors() {
   const r = db.prepare("SELECT id, finished_at, result FROM stress_runs WHERE kind = 'cross' AND status = 'done' ORDER BY id DESC LIMIT 1").get();
   if (!r) return { vectors: [], note: 'no vectors yet: they are made in the next cross-check round' };
   return { round: r.id, made_at: r.finished_at, implementation: 'SHRINCSBOOK src/pqsig.js (JavaScript port of the SHRINCS draft BIP reference)', note: 'every vector was checked by our own verifier; a vector your implementation disagrees with is worth reporting', vectors: JSON.parse(r.result).vectors || [] };
+}
+
+// ---------- downloadable packs: each finished round as data anyone can rerun ----------
+const rawUrl = (txid) => `${cfg.api}/tx/${txid}/hex`;
+const HOW = {
+  breakit: 'Each case is a full raw transaction spending the same SHRINCS coin (prevout below). Feed them to your node with testmempoolaccept (on SHRINCSnet, or a regtest chain with the same coin) or to your own verifier: every case marked expect "reject" must be refused and valid_spend accepted. Cases with a txid were mined; raw_url gets their hex from the explorer.',
+  cross: 'Signatures other teams put on SHRINCSnet, re-checked with our verifier, plus fresh SHRINCS test vectors (seed, structure, counter, message, public key, signature). Recompute each public key and signature from the seed and compare byte for byte; a vector your implementation disagrees with is worth reporting.',
+  bigsig: 'A burst of stateless SHRINCS spends (5,777-byte signatures) at a low fee rate. Every transaction is listed with its weight; raw_url gets the hex. Use them to measure verification time and block weight in your own node.',
+  memory: 'A stateful wallet restored from an old backup: a naive restore signs with a one-time leaf it already used, a careful one reads the chain first, an offline one falls back to the stateless path. Every step is listed with its transaction.',
+};
+export function packIndex() {
+  return db.prepare("SELECT id, kind, started_at, finished_at, findings, post_id, result FROM stress_runs WHERE status = 'done' ORDER BY id DESC LIMIT 200").all().map((r) => {
+    const res = JSON.parse(r.result || '{}');
+    const cases = r.kind === 'breakit' ? (res.tests || []).length : r.kind === 'cross' ? (res.vectors || []).length : r.kind === 'bigsig' ? (res.kids || []).length || res.count || 0 : (res.steps || []).length;
+    return { round: r.id, kind: r.kind, test: TITLE[r.kind], finished_at: r.finished_at, findings: r.findings, report_post: r.post_id, cases,
+      raw_hex_included: r.kind === 'breakit' ? Boolean(res.hexes) : r.kind === 'cross', download: `/api/stress/packs/${r.id}.json` };
+  });
+}
+export function pack(id) {
+  const r = runById(id);
+  if (!r || r.status !== 'done') return null;
+  const res = r.result || {};
+  const base = { schema: 'shrincsbook-stress-pack/1', round: r.id, kind: r.kind, test: TITLE[r.kind], network: 'SHRINCSnet, a public Bitcoin signet for post-quantum proposals (test coins, no value)',
+    explorer: cfg.explorer, explorer_api: cfg.api, ran_at: new Date(r.started_at).toISOString(), finished_at: r.finished_at ? new Date(r.finished_at).toISOString() : null,
+    implementation: 'SHRINCSBOOK src/pqsig.js (JavaScript port of the SHRINCS draft BIP reference)', how_to_use: HOW[r.kind], findings: res.findings || [] };
+  if (r.kind === 'breakit') return { ...base, prevout: res.prevout || (res.coin ? { outpoint: res.coin } : null), leaf_script: res.leaf_script || null, control_block: res.control_block || null, fee_rate: res.fee_rate,
+    note: res.hexes ? null : 'this round ran before raw transactions were kept: refused cases have no hex, mined ones can be fetched with raw_url',
+    cases: (res.tests || []).map((t) => ({ name: t.name, what: t.what, expect: t.expect, result: t.result, reason: t.reason || null, txid: t.txid || null,
+      hex: res.hexes?.[t.name] || null, raw_url: t.txid ? rawUrl(t.txid) : null })) };
+  if (r.kind === 'cross') return { ...base, blocks_read: res.blocks || [], checked: res.checked, verified: res.verified, stateless: res.stateless, stateful: res.stateful,
+    from_other_teams: res.theirs, mismatches: (res.failed || []).map((f) => ({ ...f, raw_url: rawUrl(f.txid) })), vectors: res.vectors || [] };
+  if (r.kind === 'bigsig') return { ...base, sizes: res.sizes, fee_rate: res.fee_rate, measured_vb: res.measured_vb, fanout: res.fanout ? { txid: res.fanout, raw_url: rawUrl(res.fanout) } : null,
+    blocks: res.blocks || [], spends: (res.kids || []).map(([txid, weight, ok]) => ({ txid, weight, sent: Boolean(ok), raw_url: rawUrl(txid) })),
+    note: res.kids ? null : 'per-spend weights are kept while a round waits for its blocks; this pack has the block totals' };
+  return { ...base, key: res.key || null, funding: res.funding ? { txid: res.funding, raw_url: rawUrl(res.funding) } : null, reuse_accepted: res.reuse_accepted, detected: res.detected,
+    steps: (res.steps || []).map((st) => ({ ...st, raw_url: st.txid ? rawUrl(st.txid) : null })) };
 }

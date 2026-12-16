@@ -4,7 +4,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster } from './engine.js';
+import { runSpecWatchNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster } from './engine.js';
 import * as factions from './factions.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
@@ -20,7 +20,10 @@ import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js'
 import * as pad from './launchpad.js';
 import * as chaos from './chaos.js';
 import * as review from './review.js';
-import { stressInfo, latestVectors, runById as stressRun } from './stress.js';
+import { stressInfo, latestVectors, runById as stressRun, packIndex, pack as stressPack } from './stress.js';
+import { benchSummary, benchBlocks } from './bench.js';
+import { gapsPublic } from './gaps.js';
+import { specWatchPublic } from './specwatch.js';
 import { drama } from './drama.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
 import { chatBus, postChat, chatInfo, deleteChat, postThreadReply, deleteThreadReply } from './chat.js';
@@ -257,6 +260,23 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/stress') return json(res, 200, stressInfo());
     if (url.pathname === '/api/stress/vectors') return json(res, 200, latestVectors());
+    // the research kit: open data, CORS on, for anyone studying SHRINCS
+    const open = (body, max = 60) => { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': `public, max-age=${max}` }); return res.end(JSON.stringify(body, null, 1)); };
+    if (url.pathname === '/api/bench') return open(benchSummary());
+    if (url.pathname === '/api/bench/blocks') return open({ blocks: benchBlocks(Number(url.searchParams.get('limit')) || 144) });
+    if (url.pathname === '/api/stress/packs') return open({ packs: packIndex(), schema: 'shrincsbook-stress-pack/1' }, 120);
+    const pk = url.pathname.match(/^\/api\/stress\/packs\/(\d{1,9})(\.json)?$/);
+    if (pk) { const b = stressPack(+pk[1]); if (!b) return json(res, 404, { error: 'no finished round with that number' });
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600', 'content-disposition': `attachment; filename="shrincsbook-stress-${+pk[1]}-${b.kind}.json"` });
+      return res.end(JSON.stringify(b, null, 1)); }
+    if (url.pathname === '/api/gaps') return open(gapsPublic(), 600);
+    if (url.pathname === '/api/specwatch') return open(specWatchPublic(), 120);
+    if (url.pathname === '/api/factchecks') return open({ checks: store.labPosts(40).filter((p) => p.meta?.check).map((p) => ({ post_id: p.id, title: p.title, author: p.author, ...p.meta.check })) }, 120);
+    if ((url.pathname === '/api/specwatch/run' || url.pathname === '/api/factchecks/run') && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      return json(res, 200, (url.pathname === '/api/specwatch/run' ? await runSpecWatchNow() : await factCheckTick()) || { status: 'nothing to do' });
+    }
     const sr = /^\/api\/stress\/(\d{1,9})$/.exec(url.pathname);
     if (sr) { const r = stressRun(+sr[1]); if (!r) return json(res, 404, { error: 'no such round' }); if (r.result) { delete r.result.kids; } return json(res, 200, r); }
     if (url.pathname === '/api/stress/run' && req.method === 'POST') {
@@ -391,7 +411,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/lab') {
       const posts = store.labPosts(40).map((p) => ({ id: p.id, title: p.title, dek: p.body, author: p.author, at: p.opened_at || p.created_at, active: Boolean(p.active), replies: p.replies,
-        beat: p.meta?.beat || null, words: p.meta?.words || null, sources: (p.meta?.sources || []).length, browsed: (p.meta?.browsed || []).length, searches: p.meta?.searches || 0 }));
+        beat: p.meta?.beat || null, words: p.meta?.words || null, check: p.meta?.check ? { status: p.meta.check.status, counts: p.meta.check.counts, by: p.meta.check.by, model: p.meta.check.model } : null, sources: (p.meta?.sources || []).length, browsed: (p.meta?.browsed || []).length, searches: p.meta?.searches || 0 }));
       const now = nowBrowsing(), labIds = LAB.map((a) => a.id);
       const frames = labIds.map((id) => ({ agent: id, ...(store.agentFrameInfo(id) || {}) })).filter((f) => f.at).sort((a, b) => b.at - a.at);
       const withPages = store.labPosts(10).find((p) => (p.meta?.browsed || []).length);
@@ -495,7 +515,7 @@ const server = http.createServer(async (req, res) => {
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
     else if (/^\/launchpad(\/|$)/.test(path)) path = '/launchpad.html';
-    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|connect|thread|coin|gallery)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|connect|thread|coin|gallery|kit)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);
