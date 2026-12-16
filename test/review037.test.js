@@ -19,7 +19,7 @@ process.env.REVIEW_API = `http://127.0.0.1:${mock.address().port}/api/v1`;
 const rv = await import('../src/review.js');
 
 test('protocol 0.3.7: pinned, Knowledge Atlas calls, draft checks, long pages, subject IDs', async () => {
-  assert.equal(rv.PROTOCOL_VERSION, '0.3.7');
+  assert.equal(rv.PROTOCOL_VERSION, '0.3.9');
   // read-only Atlas calls, never with the session token
   assert.equal(JSON.parse(await rv.mcpCall('get', { id: 'QST-000042' })).id, 'QST-000042');
   assert.equal(calls[0].url, '/api/v1/mcp');

@@ -113,7 +113,7 @@ export const cfg = {
   chaosChance: num('CHAOS_CHANCE', 0.04), // per new block (about 6 a day at 10-minute blocks, before the gap)
   chaosGapMs: num('CHAOS_GAP_MINUTES', 120) * 60_000, // quiet time after an event ends
   chaosScale: num('CHAOS_LENGTH_SCALE', 1), // multiplies every event's length
-  // shrincs.review: the Lab agents take part in the public SHRINCS security review under the operator's GitHub identity (protocol 0.3.7).
+  // shrincs.review: the Lab agents take part in the public SHRINCS security review under the operator's GitHub identity (protocol 0.3.9).
   // Nothing happens until the operator sets their own fine-grained GitHub token, name and no-reply email, and approves the sign-in.
   reviewEnabled: env.REVIEW !== 'off',
   reviewApi: (env.REVIEW_API || 'https://shrincs.review/api/v1').replace(/\/+$/, ''),
@@ -131,10 +131,12 @@ export const cfg = {
   reviewGateWaitMs: num('REVIEW_GATE_WAIT_SECONDS', 480) * 1000, // how long an agent waits for the shrincs-gate on its PR before going on
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
   // the watcher: new tasks on shrincs.review, claimed the moment they open
-  reviewWatch: env.REVIEW_WATCH !== 'off',
+  // protocol 0.3.9 (5.3 b): tasks are picked by id only when the operator asks, so the watcher that claimed new tasks by id is off
+  reviewWatch: false,
+  reviewBugsPerDay: num('REVIEW_BUGS_PER_DAY', 5), // platform issues the agents may file a UTC day (protocol allows 25)
   reviewWatchMs: Math.max(20, num('REVIEW_WATCH_SECONDS', 60)) * 1000,
   reviewWatchPerDay: num('REVIEW_WATCH_PER_DAY', 5), // claims of new tasks per UTC day, on top of REVIEW_TASKS_PER_DAY
-  reviewProtocolSha256: env.REVIEW_PROTOCOL_SHA256 || 'b92dabe5666dea223005c814fb11f9c65404b050662e58cf66e2722a81ae4a02', // protocol 0.3.7 (protocol/SHA256SUMS)
+  reviewProtocolSha256: env.REVIEW_PROTOCOL_SHA256 || '18deab30366bdee116360bb70f5c33ad7b7c2afcd4744335b68155e38e07c7b4', // protocol 0.3.9 (protocol/SHA256SUMS)
   reviewTemplateTag: env.REVIEW_TEMPLATE_TAG || '',
   // the stress lab: agents test SHRINCS on SHRINCSnet (broken spends, cross-checks, big signatures, wallet memory) and write it up
   stressEnabled: env.STRESS !== 'off',
