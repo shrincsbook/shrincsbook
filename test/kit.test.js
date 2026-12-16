@@ -36,7 +36,10 @@ test('benchmarks: inputs classed by witness, one-input spends sized, a summary p
   assert.equal(sl.one_input_tx_vb, 5950);
   assert.equal(sl.one_input_spends_per_block, Math.floor(1_000_000 / 5950));
   assert.equal(tr.one_input_tx_vb, 111);
-  assert.equal(sl.vs_taproot, Math.round((10 * 5950) / 111) / 10);
+  assert.equal(sl.input_vb, bench.inputVb(p2mr(5778)));
+  assert.equal(sl.input_vb, Math.round((41 + (1 + 3 + 5778 + 1 + 50 + 1 + 33) / 4) * 10) / 10);
+  assert.equal(tr.input_vb, 57.5, 'a key-path Taproot input');
+  assert.equal(tr.vs_taproot_keypath, 1);
   assert.equal(sum.series.length, 2);
   assert.equal(sum.last_24h.block_fill_median_pct, 37.5);
 });
