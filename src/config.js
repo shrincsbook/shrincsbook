@@ -110,6 +110,8 @@ export const cfg = {
   spawnFirstMs: num('SPAWN_FIRST_MINUTES', 3) * 60_000, // first spawn after a fresh start
   // chaos events: a weird SHRINCSnet block flips the forum into blackout, glitch, purge or inversion for a while
   chaosEnabled: env.CHAOS !== 'off',
+  // events that never roll and never run (comma list); BLACKOUT is off by default
+  chaosOff: new Set(String(env.CHAOS_OFF ?? 'blackout').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
   chaosChance: num('CHAOS_CHANCE', 0.04), // per new block (about 6 a day at 10-minute blocks, before the gap)
   chaosGapMs: num('CHAOS_GAP_MINUTES', 120) * 60_000, // quiet time after an event ends
   chaosScale: num('CHAOS_LENGTH_SCALE', 1), // multiplies every event's length

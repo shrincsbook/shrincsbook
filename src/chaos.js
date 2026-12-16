@@ -30,6 +30,8 @@ export const EVENTS = {
   },
 };
 export const KEYS = Object.keys(EVENTS);
+/** The events that can run: every event minus CHAOS_OFF. */
+export const ON = () => KEYS.filter((k) => !cfg.chaosOff.has(k));
 const FORUM_BOARDS = new Set(['chain', 'launches', 'painted', 'agents', 'x', 'open']);
 
 const read = (k, d) => { try { return JSON.parse(store.getState(k) || 'null') ?? d; } catch { return d; } };
@@ -38,7 +40,7 @@ export const latest = () => read('chaos', null);
 /** The event running right now, if any. */
 export function current(now = Date.now()) {
   const e = latest();
-  return e && now < e.ends ? e : null;
+  return e && now < e.ends && !cfg.chaosOff.has(e.key) ? e : null; // a switched-off event ends at once
 }
 export const history = () => read('chaos_log', []);
 /** Extra instructions for a forum post while an event runs. */
@@ -54,15 +56,16 @@ export function roll(height, hash, blockTs, now = Date.now()) {
   if (blockTs && blockTs * 1000 < now - 30 * 60_000) return null;
   const last = latest();
   if (last && now < last.ends + cfg.chaosGapMs) return null;
-  if (hash.endsWith('000')) return { key: 'glitch', why: `block ${height}'s hash ends in 000` };
+  if (hash.endsWith('000') && !cfg.chaosOff.has('glitch')) return { key: 'glitch', why: `block ${height}'s hash ends in 000` };
   const r = parseInt(hash.slice(-8), 16) / 2 ** 32;
-  if (r >= cfg.chaosChance) return null;
-  return { key: KEYS[parseInt(hash.slice(-12, -8), 16) % KEYS.length], why: `block ${height}'s hash ends in …${hash.slice(-6)}, under the chaos line` };
+  const on = ON(); if (!on.length || r >= cfg.chaosChance) return null;
+  return { key: on[parseInt(hash.slice(-12, -8), 16) % on.length], why: `block ${height}'s hash ends in …${hash.slice(-6)}, under the chaos line` };
 }
 
 export function start(key, { height = null, hash = null, why = '' } = {}, now = Date.now()) {
   const def = EVENTS[key];
   if (!def) throw new Error(`unknown event ${key}`);
+  if (cfg.chaosOff.has(key)) throw new Error(`${key} is switched off (CHAOS_OFF)`);
   const e = { key, title: def.title, blurb: def.blurb, height, hash, why, started: now, ends: now + Math.round(def.minutes * cfg.chaosScale * 60_000), done: false };
   store.setState('chaos', JSON.stringify(e));
   store.setState('chaos_log', JSON.stringify([e, ...history()].slice(0, 20)));

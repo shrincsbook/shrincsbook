@@ -274,7 +274,8 @@ const server = http.createServer(async (req, res) => {
       let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2000) break; }
       let input = {}; try { input = JSON.parse(raw || '{}'); } catch {}
       if (chaos.current()) return json(res, 409, { error: 'an event is already running', event: chaos.publicEvent(chaos.current()) });
-      const k = chaos.KEYS.includes(input.event) ? input.event : chaos.KEYS[Math.floor(Math.random() * chaos.KEYS.length)];
+      const on = chaos.ON(); if (input.event && !on.includes(input.event)) return json(res, 400, { error: `${input.event} is switched off or unknown`, events: on }); if (!on.length) return json(res, 400, { error: "every event is switched off" });
+      const k = input.event || on[Math.floor(Math.random() * on.length)];
       return json(res, 200, { event: chaos.publicEvent(fireChaos(k, { why: 'set off by the admin' })) });
     }
     // ---- factions: public list; the operator edits them with the admin key ----

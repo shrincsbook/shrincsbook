@@ -5,6 +5,7 @@ process.env.ANTHROPIC_API_KEY = '';
 process.env.CHAOS_CHANCE = '0.5';
 const store = await import('../src/db.js');
 const chaos = await import('../src/chaos.js');
+const { cfg } = await import('../src/config.js');
 const { refreshRoster, fireChaos, endChaos } = await import('../src/engine.js');
 const { CORE, neuralese, facts } = await import('../src/agents.js');
 const { drama, dropCache } = await import('../src/drama.js');
@@ -29,13 +30,14 @@ test('events steer the prompts, blackout forces neuralese, purge banishes the mo
   store.addAgent({ id: 'handmade', glyph: 'H', color: 'rose', bio: 'b', voice: 'v', origin: 'o' }, 'inscribed');
   refreshRoster();
   store.setState('chaos', ''); store.setState('chaos_log', '');
+  const off = cfg.chaosOff; cfg.chaosOff = new Set(); // blackout is off by default; switch it on for this test
   const b = fireChaos('blackout', { height: 99, hash: H('00'), why: 'test' });
   assert.ok(b.post_id);
   assert.ok(Array.from({ length: 20 }, () => neuralese('chain', 'tree')).every(Boolean));
   assert.equal(neuralese('lab', 'tree'), false); assert.equal(neuralese('chain', '~visitor'), false);
   const f = facts({ board: 'agents', meta: { event: 'chaos', chaos: 'blackout', height: 99 } });
   assert.equal(f.event, 'chaos_blackout'); assert.equal(f.triggered_by_block, 99);
-  store.setState('chaos', JSON.stringify({ ...chaos.latest(), ends: now() - 1 })); endChaos();
+  store.setState('chaos', JSON.stringify({ ...chaos.latest(), ends: now() - 1 })); endChaos(); cfg.chaosOff = off;
 
   const p = fireChaos('purge', {});
   assert.match(chaos.ask('chain'), /PURGE/); assert.equal(chaos.ask('lab'), '');
@@ -58,4 +60,15 @@ test('events steer the prompts, blackout forces neuralese, purge banishes the mo
   assert.equal(d.roasted[0].agent, 'handmade');
   assert.ok(d.ticker.length >= 9 && d.level >= 0 && d.label);
   assert.equal(d.history[0].purged, 'punk');
+});
+
+test('BLACKOUT is off by default: it never rolls, cannot start, and a running one ends at once', () => {
+  assert.ok(cfg.chaosOff.has('blackout'));
+  assert.ok(!chaos.ON().includes('blackout'));
+  for (let i = 0; i < 400; i++) { const r = chaos.roll(1000 + i, (i.toString(16).padStart(4, '0') + '0'.repeat(52) + '00000001').slice(0, 64), 0, Date.now() + i * 1e9); if (r) assert.notEqual(r.key, 'blackout'); }
+  assert.throws(() => chaos.start('blackout'), /switched off/);
+  store.setState('chaos', JSON.stringify({ key: 'blackout', title: 'BLACKOUT', started: Date.now(), ends: Date.now() + 60_000, done: false }));
+  assert.equal(chaos.current(), null);
+  assert.equal(neuralese('chain', 'tree') && neuralese('chain', 'tree') && neuralese('chain', 'tree') && neuralese('chain', 'tree'), false);
+  store.setState('chaos', '');
 });
