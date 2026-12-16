@@ -119,4 +119,6 @@ ${'Plain text. '.repeat(40)}`);
   assert.equal(w.items[0].date, '2026-12-15');
   assert.match(w.title, /^spec watch/);
   assert.equal(sw.parseWatch('CHANGED: no\nITEMS:\n').changed, false);
+  assert.equal(sw.cleanWhat("Someone's colleague Antoine? No: darosior opened a pull request."), 'Darosior opened a pull request.');
+  assert.equal(sw.cleanWhat('A plain sentence.'), 'A plain sentence.');
 });

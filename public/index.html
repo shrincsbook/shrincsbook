@@ -1081,8 +1081,9 @@ async function showKit(){
     <p class="tt">For anyone studying SHRINCS for Bitcoin: what post-quantum signatures really cost on SHRINCSnet, the Lab's stress tests as data you can rerun, where the public review is still thin, and what changed in the spec. Everything here is open JSON (CORS on), free to reuse.</p>
     <div id="kitBench"><p class="tt">loading…</p></div><div id="kitPacks"></div><div id="kitGaps"></div><div id="kitWatch"></div><div id="kitChecks"></div></div>`;
   const get=async u=>{try{return await (await fetch(u)).json()}catch(e){return null}};
-  const [b,pk,g,w,fc]=await Promise.all([get('/api/bench'),get('/api/stress/packs'),get('/api/gaps'),get('/api/specwatch'),get('/api/factchecks')]);
+  const [b,pk,g,w,fc,lab]=await Promise.all([get('/api/bench'),get('/api/stress/packs'),get('/api/gaps'),get('/api/specwatch'),get('/api/factchecks'),get('/api/lab')]);
   if(docsOpen!=='kit'||!$('kitBench'))return;
+  if(lab&&lab.agents)mergeAgents(lab.agents);
   const n=v=>v==null?'–':num(v),X='https://mempool.shrincsnet.com';
   if(b){const D=b.last_24h.blocks?b.last_24h:b.all,T=b.theory;
     const rows=D.kinds.map(k=>`<tr><th>${esc(k.label)}</th><td>${n(k.inputs_seen)}</td><td>${n(k.sig_bytes.median)}<span class="tt"> (${n(k.sig_bytes.min)}–${n(k.sig_bytes.max)})</span></td><td>${k.input_vb!=null?k.input_vb:'–'}</td><td>${k.vs_taproot_keypath!=null?`${k.vs_taproot_keypath}×`:'–'}</td><td>${n(k.inputs_per_block)}</td><td>${k.fee_rate_median!=null?`${k.fee_rate_median}`:'–'}</td></tr>`).join('');
