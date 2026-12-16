@@ -11,6 +11,13 @@ const firstStr = (r, keys) => { for (const k of keys) { const v = r?.[k]; if (ty
 
 /** Which stratum a topic sits in, from whatever the export calls it. */
 export function stratumOf(r) {
+  const c = r?.counts;
+  if (c && typeof c === 'object' && ('breaks_accepted' in c || 'holds_active' in c)) { // shrincs.review's web-topics: read the counts
+    if (c.breaks_accepted > 0) return 'breaks';
+    if (c.holds_active > 0) return 'holds';
+    if (c.holds_upgraded_amnesty > 0) return 'amnesty';
+    return 'frontier';
+  }
   const raw = firstStr(r, ['stratum', 'layer', 'kind', 'type', 'bucket', 'class', 'category', 'state', 'status']).toLowerCase()
     || Object.entries(r || {}).find(([k, v]) => /strat|layer/.test(k) && typeof v === 'string')?.[1]?.toLowerCase() || '';
   if (/break/.test(raw)) return 'breaks';
@@ -27,7 +34,7 @@ export function stratumOf(r) {
 }
 const AREA = { 'core-protocol': 'Specification and proofs', 'core-consensus': 'Consensus code', 'core-node': 'Node (non-consensus)', 'auxiliary-apps': 'Other software' };
 export function areaOf(r) {
-  const a = firstStr(r, ['area', 'areas', 'area_id', 'domain', 'scope', 'component']).toLowerCase();
+  const a = firstStr(r, ['area', 'areas', 'area_id', 'stratum', 'domain', 'scope', 'component']).toLowerCase();
   const blob = JSON.stringify([r?.tags, r?.areas, r?.anchors, r?.themes, r?.sublayer]).toLowerCase();
   const hit = Object.keys(AREA).find((k) => a.includes(k)) || Object.keys(AREA).find((k) => blob.includes(k));
   return hit || (a ? a.slice(0, 40) : 'unknown');
@@ -37,18 +44,21 @@ const recordsOf = (j) => (Array.isArray(j) ? j : [j?.records, j?.topics, j?.item
 
 /** The map from the export's records. */
 export function mapFrom(records) {
-  const areas = {}, strata = { breaks: 0, holds: 0, amnesty: 0, frontier: 0, other: 0, unknown: 0 }, frontier = [];
+  const areas = {}, subs = {}, strata = { breaks: 0, holds: 0, amnesty: 0, frontier: 0, other: 0, unknown: 0 }, frontier = [];
   for (const r of records) {
     if (!r || typeof r !== 'object') continue;
     const st = stratumOf(r), ar = areaOf(r);
     strata[st] = (strata[st] || 0) + 1;
     const a = (areas[ar] ||= { area: ar, name: AREA[ar] || ar, breaks: 0, holds: 0, amnesty: 0, frontier: 0, other: 0, unknown: 0 });
     a[st] = (a[st] || 0) + 1;
-    if (st === 'frontier') { const label = labelOf(r); if (label && frontier.length < 400) frontier.push({ topic: label, area: ar }); }
+    const sl = typeof r.sublayer === 'string' ? r.sublayer.slice(0, 40) : null;
+    if (sl) { const b = (subs[sl] ||= { sublayer: sl, area: ar, topics: 0, frontier: 0, holds: 0, breaks: 0 }); b.topics++; if (st in b) b[st]++; }
+    if (st === 'frontier') { const label = labelOf(r); if (label && frontier.length < 400) frontier.push({ topic: label, area: ar, sublayer: sl }); }
   }
   const list = Object.values(areas).map((a) => { const settled = a.breaks + a.holds + a.amnesty; return { ...a, total: settled + a.frontier + a.other + a.unknown, open_share_pct: settled + a.frontier ? Math.round((1000 * a.frontier) / (settled + a.frontier)) / 10 : null }; })
     .sort((x, y) => (y.open_share_pct ?? -1) - (x.open_share_pct ?? -1));
-  return { topics: records.length, strata, areas: list, frontier };
+  const sublayers = Object.values(subs).map((b) => ({ ...b, open_share_pct: Math.round((1000 * b.frontier) / b.topics) / 10 })).sort((x, y) => y.frontier - x.frontier || y.open_share_pct - x.open_share_pct);
+  return { topics: records.length, strata, areas: list, sublayers, frontier };
 }
 
 async function getJSON(url, max) {
@@ -61,7 +71,7 @@ async function getJSON(url, max) {
 
 /** Read the review's export again (twice a day at most). */
 export async function refreshGaps({ force = false } = {}) {
-  const last = +store.getState('gaps_at') || 0, VER = '2'; // a new parser reads again at once
+  const last = +store.getState('gaps_at') || 0, VER = '3'; // a new parser reads again at once
   if (!force && store.getState('gaps_ver') === VER && Date.now() - last < cfg.gapsEveryHours * 3_600_000) return null;
   store.setState('gaps_at', Date.now()); store.setState('gaps_ver', VER);
   try {

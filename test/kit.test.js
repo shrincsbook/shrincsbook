@@ -89,6 +89,16 @@ test('gaps map: strata and areas from the export, open-frontier names kept, brea
   const core = m.areas.find((a) => a.area === 'core-protocol');
   assert.equal(core.frontier, 1); assert.equal(core.holds, 1); assert.equal(core.open_share_pct, 50);
   assert.equal(m.areas.find((a) => a.area === 'core-node').amnesty, 1);
+  // the real export's shape: stratum is the area, counts say what happened
+  const real = gaps.mapFrom([
+    { title: 'SHRINCS.md: Motivation', stratum: 'core-protocol', sublayer: 'spec-normative', counts: { breaks_accepted: 1, holds_active: 0, holds_upgraded_amnesty: 0 }, finding_ids: ['FND-1'] },
+    { title: 'SHRINCS.md: Counter', stratum: 'core-protocol', sublayer: 'spec-normative', counts: { breaks_accepted: 0, holds_active: 2, holds_upgraded_amnesty: 0 } },
+    { title: 'vectors: unbalanced depth 9', stratum: 'core-protocol', sublayer: 'reference-vectors', counts: { breaks_accepted: 0, holds_active: 0, holds_upgraded_amnesty: 0 } },
+  ]);
+  assert.deepEqual([real.strata.breaks, real.strata.holds, real.strata.frontier], [1, 1, 1]);
+  assert.equal(real.areas[0].area, 'core-protocol');
+  assert.deepEqual(real.frontier, [{ topic: 'vectors: unbalanced depth 9', area: 'core-protocol', sublayer: 'reference-vectors' }]);
+  assert.equal(real.sublayers[0].sublayer, 'reference-vectors');
 });
 
 test('spec watch: items need a date-free or dated line with a primary-source link; X links dropped', () => {
