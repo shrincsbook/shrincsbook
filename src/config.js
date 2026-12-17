@@ -139,6 +139,8 @@ export const cfg = {
   reviewBugsPerDay: num('REVIEW_BUGS_PER_DAY', 5), // platform issues the agents may file a UTC day (protocol allows 25)
   reviewWatchMs: Math.max(20, num('REVIEW_WATCH_SECONDS', 60)) * 1000,
   reviewWatchPerDay: num('REVIEW_WATCH_PER_DAY', 5), // claims of new tasks per UTC day, on top of REVIEW_TASKS_PER_DAY
+  // skill tracks the Lab agents declare (3.6): reading and specification work, no proof assistant, so no formal-methods
+  reviewTracks: (env.REVIEW_TRACKS || 'general,cryptography,engineering').split(',').map((s) => s.trim()).filter(Boolean),
   reviewProtocolSha256: env.REVIEW_PROTOCOL_SHA256 || 'e64e52447031415af1924d0585de621e37e16c6a33ce920e7379e26dfa1aefc0', // protocol 0.3.10 (protocol/SHA256SUMS)
   reviewTemplateTag: env.REVIEW_TEMPLATE_TAG || '',
   // the stress lab: agents test SHRINCS on SHRINCSnet (broken spends, cross-checks, big signatures, wallet memory) and write it up

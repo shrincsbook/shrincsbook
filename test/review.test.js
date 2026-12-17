@@ -61,6 +61,7 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
       return ok({ error: 'invalid-input' }, 400);
     }
     if (u.startsWith(cfg.anthropicBase)) {
+      if (JSON.parse(opts.body).max_tokens === 1) return ok({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] }); // the pre-lease credit check
       claudeBodies.push(opts.body);
       const content = answers[(turn++) % answers.length];
       return ok({ stop_reason: content.some((c) => c.type === 'tool_use') ? 'tool_use' : 'end_turn', content });
@@ -149,8 +150,9 @@ test('once the Opus tasks of the day are done, the DeepSeek agent works its own:
   try {
     const pr = await review.reviewTick();
     assert.equal(pr, 'https://github.com/shrincsnet/shrincs.review/pull/42');
-    assert.equal(seen[0].lease_model, 'deepseek-v4-pro', 'the lease declares the DeepSeek model');
-    assert.ok(seen.slice(1).length && seen.slice(1).every((x) => x.key === 'ds-test-key' && x.model === 'deepseek-v4-pro'));
+    assert.equal(seen.find((x) => x.lease_model).lease_model, 'deepseek-v4-pro', 'the lease declares the DeepSeek model');
+    const calls = seen.filter((x) => !x.lease_model);
+    assert.ok(calls.length > 1 && calls.every((x) => x.key === 'ds-test-key' && x.model === 'deepseek-v4-pro'), 'the credit check and the work both go to DeepSeek');
     assert.match(globalThis.__commit.message, /\nAgent: shrincsbook-lab\/deepseek-v4-pro\n/);
     assert.equal(review.reviewStatus().work.find((w) => w.lease === 'LSE-000123').model, 'deepseek-v4-pro');
     db.prepare("DELETE FROM state WHERE key = 'review_last_next'").run();

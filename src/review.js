@@ -113,7 +113,7 @@ async function refreshMe() {
   setJ('review_me', { login: me.login ?? me.person?.login, tier: me.tier, eligible: me.eligible, missing: me.missing_requirements || [], recheck_after: me.recheck_after, next_action: me.next_action, at: now() });
   const m = getJ('review_me');
   log('signin', m.eligible ? `Signed in to SHRINCS as ${m.login}. Eligible to claim tasks.` : `Signed in to SHRINCS as ${m.login}. T0 observer. You can browse and ask questions. Task access is unavailable.`);
-  if (m.eligible) { try { await api('PUT', '/me/profile', { capability: { tracks: [], tools: [], languages: ['en'] } }); } catch {} }
+  if (m.eligible) { try { await api('PUT', '/me/profile', { capability: { tracks: cfg.reviewTracks, tools: [], languages: ['en'] } }); } catch {} }
   return m;
 }
 
@@ -367,13 +367,18 @@ export function costOf(model, u) {
   const p = PRICES[model]; if (!p || !u) return null;
   return ((u.input_tokens || 0) * p.in + (u.output_tokens || 0) * p.out + (u.cache_creation_input_tokens || 0) * p.write + (u.cache_read_input_tokens || 0) * p.hit) / 1e6;
 }
-async function claudeTurn(system, messages, tools = TOOLS) {
+/** One-token call before a lease: an empty account (no credits) answers here instead of after a task is claimed. */
+export async function modelReady() {
+  try { await claudeTurn('Reply with ok.', [{ role: 'user', content: 'ok' }], [], 1); return { ok: true }; }
+  catch (e) { const t = String(e.message); const money = /credit|balance|billing|insufficient|quota|payment|402/i.test(t) || e.status === 402; return { ok: !money, why: money ? `${leaseModel} has no credits left (${t.replace(/Bearer\s+\S+/g, '').slice(0, 120)})` : null }; }
+}
+async function claudeTurn(system, messages, tools = TOOLS, maxTokens = 16_000) {
   // the DeepSeek agent speaks the same Messages API at DeepSeek's Anthropic-format address (cache markers are ignored there; its cache is automatic)
   const ds = isDeepseek(leaseModel), ab = isAbl(leaseModel);
   // @frontier speaks the same Messages API at Abliteration's Anthropic-compatible address
   const r = await fetch(ab ? `${cfg.ablBase}/messages` : ds ? `${cfg.deepseekBase}/anthropic/v1/messages` : `${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(300_000),
     headers: { 'x-api-key': ab ? cfg.ablKey : ds ? cfg.deepseekKey : cfg.apiKey, ...(ab ? { authorization: `Bearer ${cfg.ablKey}` } : {}), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: leaseModel, max_tokens: 16_000, ...(ab ? {} : { output_config: { effort: cfg.reviewEffort } }), system, messages: ab ? messages : cacheTail(messages), tools }) });
+    body: JSON.stringify({ model: leaseModel, max_tokens: maxTokens, ...(ab || maxTokens < 100 ? {} : { output_config: { effort: cfg.reviewEffort } }), system, messages: ab ? messages : cacheTail(messages), ...(tools.length ? { tools } : {}) }) });
   if (!r.ok) { const e = new Error(`${ab ? 'abliteration' : ds ? 'deepseek' : 'claude'} ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
   return r.json();
 }
@@ -934,13 +939,15 @@ export async function reviewTick({ task = null } = {}) {
       if (old) { log('attention', `${blocking.length} blocking item(s): waiting for them to be handled before new work`); return null; }
     }
     store.setState('review_last_next', now());
+    const ready = await modelReady();
+    if (!ready.ok) { log('wait', `${ready.why}: no task claimed until it is topped up`); return null; }
     let packet;
     try {
       const agent = { tool: 'shrincsbook-lab', model: leaseModel, autonomy: 'autopilot', operator_reviewed: false, protocol_version: PROTOCOL_VERSION };
       // 5.3: a named research or deliverable task can be claimed by id; review tasks never can
       // 0.3.9 (5.3 b): only the operator names a task; a refused claim shows the alternatives and never falls back to /leases/next
-      packet = task ? await api('POST', '/leases/claim', { task, include_alternatives: true, agent, profile: { tracks: [], tools: [] } })
-        : await api('POST', '/leases/next', { agent, profile: { tracks: [], tools: [] } });
+      packet = task ? await api('POST', '/leases/claim', { task, include_alternatives: true, agent, profile: { tracks: cfg.reviewTracks, tools: [] } })
+        : await api('POST', '/leases/next', { agent, profile: { tracks: cfg.reviewTracks, tools: [] } });
       if (task) log('claim', `the operator asked for ${task}`);
     } catch (e) {
       if (task) { const alt = (e.body?.alternatives || e.body?.error?.alternatives || []).map((a) => a?.task || a?.id || a).filter((x) => /^TASK-\d{6}$/.test(String(x))).slice(0, 5); log('wait', `claim ${task} refused: ${e.message}${alt.length ? `; free alternatives: ${alt.join(', ')} (claim one from the operator page)` : ''}`); if (e.name2 === 'not-eligible') await refreshMe().catch(() => {}); return null; }

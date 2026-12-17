@@ -18,3 +18,10 @@ test('protocol 0.3.10: pinned, no id-scanning watcher, clean platform reports', 
   assert.ok(rv.bugReport({ kind: 'bug', title: 'gate is wrong here', component: 'gate', severity: 'minor' }, ctx).problems.length, 'a bug needs steps/expected/actual');
   assert.ok(rv.bugReport({ kind: 'feature', title: 'ask @someone about the gate', component: 'gate', severity: 'minor', suggestion: 'x' }, ctx).problems.length, 'F5 holds');
 });
+
+test('protocol 0.3.10: a model with no credits claims no task', async () => {
+  const mock = globalThis.fetch;
+  globalThis.fetch = async (url) => (String(url).includes('/v1/messages') ? new Response('{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}', { status: 400 }) : mock(url));
+  try { const r = await rv.modelReady(); assert.equal(r.ok, false); assert.match(r.why, /no credits left/); }
+  finally { globalThis.fetch = mock; }
+});
