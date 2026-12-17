@@ -1,3 +1,4 @@
+import { pulseState as xpulseState } from './xpulse.js';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
@@ -99,6 +100,7 @@ const statusBody = () => ({
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
   writing: [...writing.values()], x: { ...xStatus(), feed: xFeedStatus() }, agents_target: cfg.agentsTarget, models: models(), replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
+  x_pulse: { enabled: cfg.xPulseEnabled && Boolean(cfg.xaiKey), per_hour: cfg.xPulsePerHour, share: cfg.xPulseShare, ...xpulseState },
   lab_info: { enabled: cfg.labEnabled, next_at: cfg.labEnabled ? nextLabAt() : null, every_hours: cfg.labEveryHours, agents: LAB.map((a) => a.id) },
 });
 // feeds carry an article's summary; the full article comes with the thread itself

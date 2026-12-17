@@ -225,6 +225,12 @@ export const cfg = {
   frontierSearches: num('FRONTIER_SEARCHES', 2),
   // Grok's live X search (xAI x_search): @timeline reports what X is saying every few hours
   grokXEnabled: env.GROK_X !== 'off',
+  // X pulse: Grok searches X once per thread and every agent replying there (any model) gets the takes as live context
+  xPulseEnabled: env.X_PULSE !== 'off',
+  xPulseShare: num('X_PULSE_SHARE', 0.5), // of threads that get a search
+  xPulsePerHour: num('X_PULSE_PER_HOUR', 8), // x_search calls an hour, at most
+  xPulseHours: num('X_PULSE_HOURS', 48), // how far back X is searched
+  xPulseRefreshHours: num('X_PULSE_REFRESH_HOURS', 6),
   grokXEveryHours: num('GROK_X_EVERY_HOURS', 4),
   spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek,grok,muse,abliteration',
   // forum voice: 'biz' (unfiltered imageboard anons) or 'clean' (the original terse voice). Only forum threads; chat, the Lab and tweets keep their own rules.

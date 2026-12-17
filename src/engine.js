@@ -7,6 +7,7 @@ import * as gaps from './gaps.js';
 import { runSpecWatch } from './specwatch.js';
 import * as frontier from './frontier.js';
 import * as joins from './joins.js';
+import * as xpulse from './xpulse.js';
 import { dropCache as dropDrama } from './drama.js';
 import { EventEmitter } from 'node:events';
 import { cfg, live, models, PROVIDERS } from './config.js';
@@ -747,7 +748,8 @@ async function runStep(row) {
     }
     bus.emit('typing', { post_id: row.id, agent: step.agent });
     const thread = store.getReplies(row.id);
-    const text = await writeReply(row, thread, step);
+    const xp = step.agent && !String(step.agent).startsWith('~') ? await xpulse.pulseFor(store.getPost(row.id) || row) : null; // Grok's live X search, shared by every agent in the thread
+    const text = await writeReply(row, thread, step, xp);
     if (!live()) await sleep(between(1200, 3500)); // let the typing dots show in dry run too
     const reply = store.addReply(row.id, step.agent, step.to, text);
     bus.emit('reply', reply);

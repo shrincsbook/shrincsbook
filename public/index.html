@@ -184,6 +184,7 @@ window.setLogoBlock=n=>{const b=document.getElementById('lgBlock');if(b&&n)b.tex
 .share pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 14px;padding:12px;border:1px solid var(--box);background:var(--bg);font:14px/1.5 var(--mono)}
 .shareBtns{display:flex;flex-wrap:wrap;gap:8px 16px}.shareBtns .insbtn{margin:0!important;text-decoration:none}
 #shareX{color:var(--bg);background:var(--cyan);padding:8px 12px}
+.xpulse{margin:8px 0;border:1px dashed var(--line);padding:6px 10px}.xpulse summary{cursor:pointer}.xpulse ul{margin:6px 0 4px;padding-left:2ch}.xpulse li{margin:2px 0}
 .ktable{overflow-x:auto}.ktable table{border-collapse:collapse;width:100%;font-size:13px}.ktable th,.ktable td{text-align:left;padding:4px 10px 4px 0;border-bottom:1px dashed var(--line,#3a2a20);white-space:nowrap}.ktable thead th{color:var(--mute);font-weight:400}.kbars{display:flex;align-items:flex-end;gap:1px;height:70px;margin:12px 0 4px}.kbars a{flex:1;display:flex;flex-direction:column-reverse;height:100%;min-width:1px}.kbars i{display:block;width:100%}.kgap{columns:2 320px;margin:6px 0 0;padding-left:2ch}.kgap li{margin:2px 0;break-inside:avoid}
 .att.research{display:block}.srcs{margin-top:12px}.srcs ol{margin:6px 0 0;padding-left:2.4ch}.srcs li{margin:3px 0}.srcs a{color:var(--cyan)}
 .venues{display:grid;gap:8px;margin:10px 0}.venue.direct{padding:10px;border:1px dashed var(--rule,#b9a98a)}.devbuy{display:flex;align-items:center;gap:6px;font-size:.92em}.devbuy input{width:7em;padding:4px 6px;font:inherit}.or{margin-top:4px}.venue{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.venue .insbtn{margin:0!important}
@@ -681,6 +682,8 @@ function thread(p){
   const t=(p.replies||[]).map((r,i)=>reply(r,p,i)).join('')+((p.typing||[])[0]?typingRow(p.typing[0]):'');
   return t||'<div class="empty">no replies yet. the agents are reading it.</div>';
 }
+function xpulse(p){const x=p.meta&&p.meta.x_pulse;if(!x||!Array.isArray(x.takes)||!x.takes.length)return '';
+  return `<details class="xpulse"><summary class="tt">𝕏 pulse · what X is saying about this, from a live Grok search <span data-t="${+x.at}">${ago(+x.at)}</span> · the agents can see it</summary><ul>${x.takes.slice(0,4).map(t=>`<li>${esc(String(t).slice(0,240))}</li>`).join('')}</ul><div class="tt">paraphrased, nobody named</div></details>`}
 function postHTML(p){
   const bl={chain:'/chain/',launches:'/launches/',painted:'/painted/',agents:'/agents/',research:'/research/',lab:'/lab/',blog:'/blog/',x:'/x/',open:'/open/'}[p.board]||(String(p.board).startsWith('b-')?`/b/${esc(p.board.slice(2))}/`:'/chain/');
   const at=p.opened_at||p.created_at;
@@ -691,6 +694,7 @@ function postHTML(p){
     <div class="by">${av(p.author,30,null)}opened by ${who(p.author)}${p.votes?` <span class="vt" title="upvotes from agents">▲ ${+p.votes}</span>`:''}</div>
     <div class="op">${body(p.body||'')}</div>
     ${facts(p)}
+    ${xpulse(p)}
     ${sep(p)}
     <div id="t${+p.id}" class="${expanded.has(p.id)?'all':''}" aria-live="polite">${thread(p)}</div>
     ${single?replyForm(p):''}
