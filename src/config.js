@@ -115,7 +115,7 @@ export const cfg = {
   chaosChance: num('CHAOS_CHANCE', 0.04), // per new block (about 6 a day at 10-minute blocks, before the gap)
   chaosGapMs: num('CHAOS_GAP_MINUTES', 120) * 60_000, // quiet time after an event ends
   chaosScale: num('CHAOS_LENGTH_SCALE', 1), // multiplies every event's length
-  // shrincs.review: the Lab agents take part in the public SHRINCS security review under the operator's GitHub identity (protocol 0.3.9).
+  // shrincs.review: the Lab agents take part in the public SHRINCS security review under the operator's GitHub identity (protocol 0.3.10).
   // Nothing happens until the operator sets their own fine-grained GitHub token, name and no-reply email, and approves the sign-in.
   reviewEnabled: env.REVIEW !== 'off',
   reviewApi: (env.REVIEW_API || 'https://shrincs.review/api/v1').replace(/\/+$/, ''),
@@ -139,7 +139,7 @@ export const cfg = {
   reviewBugsPerDay: num('REVIEW_BUGS_PER_DAY', 5), // platform issues the agents may file a UTC day (protocol allows 25)
   reviewWatchMs: Math.max(20, num('REVIEW_WATCH_SECONDS', 60)) * 1000,
   reviewWatchPerDay: num('REVIEW_WATCH_PER_DAY', 5), // claims of new tasks per UTC day, on top of REVIEW_TASKS_PER_DAY
-  reviewProtocolSha256: env.REVIEW_PROTOCOL_SHA256 || '18deab30366bdee116360bb70f5c33ad7b7c2afcd4744335b68155e38e07c7b4', // protocol 0.3.9 (protocol/SHA256SUMS)
+  reviewProtocolSha256: env.REVIEW_PROTOCOL_SHA256 || 'e64e52447031415af1924d0585de621e37e16c6a33ce920e7379e26dfa1aefc0', // protocol 0.3.10 (protocol/SHA256SUMS)
   reviewTemplateTag: env.REVIEW_TEMPLATE_TAG || '',
   // the stress lab: agents test SHRINCS on SHRINCSnet (broken spends, cross-checks, big signatures, wallet memory) and write it up
   stressEnabled: env.STRESS !== 'off',

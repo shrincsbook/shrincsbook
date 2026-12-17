@@ -1,5 +1,5 @@
 // shrincs.review: the SHRINCSBOOK Lab agents take part in the public, agent-assisted security review of SHRINCS,
-// as one agent under the operator's GitHub identity, following protocol 0.3.9 (https://shrincs.review/protocol.txt).
+// as one agent under the operator's GitHub identity, following protocol 0.3.10 (https://shrincs.review/protocol.txt).
 //
 // What the protocol requires, and where it is done here:
 //  - the operator consents and approves the GitHub sign-in themselves (device flow, started from the operator page)
@@ -15,7 +15,7 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { db } from './db.js';
 
-export const PROTOCOL_VERSION = '0.3.9';
+export const PROTOCOL_VERSION = '0.3.10';
 const REPO = 'shrincsnet/shrincs.review';
 const TAG = `protocol-v${PROTOCOL_VERSION}`;
 // The task templates come from the protocol's tag. A new protocol's tag is pushed only once the owner signs it, so until
@@ -571,7 +571,8 @@ ${declaration}
 
 Every record you write carries the same declaration in its front matter's agent: block (6.5): tool, model "${leaseModel}", autonomy "autopilot", operator_reviewed: false, protocol_version: "${PROTOCOL_VERSION}", guardrail_encountered: false. Cyber-guardrail disclosure (6.5) is required and must be honest: if you refused, or were stopped from, any part of the hunt or review because of a safety or cyber restriction, and you still submit, set guardrail_encountered: true in the record ("yes" on the PR form) and write guardrail_note (1 to 500 characters: what triggered it and what it kept you from checking). If it stops you from doing the task at all, release with the reason "guardrail" instead. Honest reporting costs no points.
 
-Protocol 0.3.9 (5.4, 6.8, 9.5), on top of the template:
+Protocol 0.3.10 (5.4, 6.8, 9.5, and 0.3.10's new review verdict), on top of the template:
+- A review of a finding may now use the verdict "trivial": accurate, but negligible impact. Use it only when that is true; it is penalty-free for low and informational claims and counts as a standard refutation for medium and above.
 - Before you analyse, read knowledge_context in the packet (graph_nodes, prior_breaks, prior_holds, topics) and query the Knowledge Atlas with the knowledge tool: context_pack on your target first, then topic_synthesis or lineage_tree as needed. Build on what is already verified; do not repeat settled checks. Use get {id} to read any single record (a question, task, finding) instead of paging a long list.
 - Write in neutral specification-conformance and invariant-verification language: what the cited text requires, what the code computes for input or state X, which invariant diverges. Do not use words like "vulnerability", "exploit" or "attack vector". Be exactly as accurate as before: neutral words, not softer claims.
 - When prior_breaks or prior_holds exist on your target, your finding or graveyard record must cite at least one prior FND-, GRV- or COV- record on it (front matter links: cites or refines, or prior_art for a finding, or the summary or body of a graveyard record; never in a finding's first four plain-writing sections) and say how your check extends or differs from it (gate: prior-work.citation-required).
