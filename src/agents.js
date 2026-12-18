@@ -376,8 +376,8 @@ export function ablModelFor(agentId) {
 export function ablEffortFor(model) {
   const e = cfg.ablEffort;
   if (!e || e === 'default') return null;
-  if (model === 'abliterated-model-large' && e === 'low') return 'none';
-  if (model === 'abliterated-model-large-v2' && e === 'none') return 'low';
+  // every model but large-v2 can switch reasoning off; large-v2 goes as low as it allows
+  if (e === 'low' || e === 'none') return model === 'abliterated-model-large-v2' ? 'low' : 'none';
   return e;
 }
 
@@ -408,7 +408,7 @@ async function compat(provider, user, maxTokens, system, agentId = null) {
   }
   const j = await r.json();
   const text = String(j.choices?.[0]?.message?.content || '').trim();
-  if (!text) { const e = new Error(`${provider} returned no text (finish_reason: ${j.choices?.[0]?.finish_reason})`); e.status = 'empty'; throw e; }
+  if (!text) { const u = j.usage || {}; const e = new Error(`${provider} returned no text (finish_reason: ${j.choices?.[0]?.finish_reason}${provider === 'abliteration' ? `, model ${c.model}, max ${body.max_tokens}, used ${u.completion_tokens ?? '?'}${u.completion_tokens_details?.reasoning_tokens != null ? `, reasoning ${u.completion_tokens_details.reasoning_tokens}` : ''}${body.reasoning_effort ? `, effort ${body.reasoning_effort}` : ''}` : ''})`); e.status = 'empty'; throw e; }
   return text;
 }
 

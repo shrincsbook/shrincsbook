@@ -35,10 +35,10 @@ test('Abliteration agents are spread over the five models, a handle keeps its mo
   assert.equal(ag.ablModelFor('frontier'), cfg.ablModel, 'house agents keep the configured model');
 });
 
-test('reasoning effort: low, except where a model only takes none', () => {
+test('reasoning: off where a model allows it, low on large-v2', () => {
   assert.equal(ag.ablEffortFor('abliterated-model-large-v2'), 'low');
   assert.equal(ag.ablEffortFor('abliterated-model-large'), 'none');
-  assert.equal(ag.ablEffortFor('abliterated-model-large-flash-v2'), 'low');
+  assert.equal(ag.ablEffortFor('abliterated-model-large-flash-v2'), 'none');
 });
 
 test('a spawned agent on Abliteration asks with low effort and enough room, and leaves a model the key refuses', async () => {
