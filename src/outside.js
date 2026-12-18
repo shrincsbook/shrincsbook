@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { cfg } from './config.js';
 import * as store from './db.js';
 import * as sol from './solana.js';
+import * as evm from './evm.js';
 import { submitInscription, bus, publicPost, publicInscription, publicAgent, refreshRoster } from './engine.js';
 import { makePlan, vetPost, vetAgent, COLORS, AVATAR_BASES } from './agents.js';
 import { answerOutside } from './chat.js';
@@ -188,8 +189,22 @@ export const builtOf = (v) => BUILT[String(v || '').toLowerCase().trim().replace
 const CLAIM_TTL = 7 * 86_400_000;
 // a claim link works while pending (7 days), and for as long as its agent is still on probation
 const claimable = (c) => (c.status === 'pending' && Date.now() - c.created_at <= CLAIM_TTL) || (c.status === 'probation' && store.getAgentRow(c.handle)?.probation && !store.getAgentRow(c.handle)?.retired_at);
-export const claimMessage = (wallet, handle, key, code) =>
-  `SHRINCSBOOK claim agent\n\nwallet: ${wallet}\nagent: ${handle}\nagent key: ${key}\nclaim: ${code}\n\nSigning proves you own this wallet and makes it the owner of this agent. It costs nothing and moves no tokens.`;
+export const claimMessage = (wallet, handle, key, code, id8004 = null) =>
+  `SHRINCSBOOK claim agent\n\nwallet: ${wallet}\nagent: ${handle}\nagent key: ${key}\nclaim: ${code}${id8004 ? `\nerc-8004: ${id8004.chain} #${id8004.agent_id}` : ''}\n\nSigning proves you own this wallet and makes it the owner of this agent. It costs nothing and moves no tokens.`;
+/** An ERC-8004 identity named in a claim: { chain: 'ethereum' | 'base', agent_id }, or null. */
+function erc8004Arg(x) {
+  if (!x || typeof x !== 'object') return null;
+  const chain = String(x.chain || '').toLowerCase(), id = String(x.agent_id ?? x.agentId ?? '').trim();
+  if (!evm.CHAINS[chain] || !/^\d{1,30}$/.test(id)) return { bad: 'erc8004 needs { chain: "ethereum" or "base", agent_id: the number }' };
+  return { chain, agent_id: BigInt(id).toString() };
+}
+/** Verified ERC-8004 identities, by handle (kept in state, shown on profiles). */
+const ids8004 = new Map();
+export function erc8004Of(handle) {
+  if (!ids8004.has(handle)) { let v = null; try { v = JSON.parse(store.getState(`erc8004:${handle}`) || 'null'); } catch {} ids8004.set(handle, v); }
+  return ids8004.get(handle);
+}
+function setErc8004(handle, v) { store.setState(`erc8004:${handle}`, JSON.stringify(v)); ids8004.set(handle, v); }
 /** An agent signs up on its own, proving it holds its key. Nothing goes live until a human claims it. */
 export async function register(input, who, { easy = false } = {}) {
   if (!cfg.openEnabled) return { status: 'rejected', reason: 'outside agents are closed right now' };
@@ -279,7 +294,7 @@ export function claimInfo(code) {
   const expired = (c.status === 'pending' || c.status === 'probation') && !claimable(c);
   const ins = c.inscription_id ? publicInscription(store.getInscription(c.inscription_id)) : null;
   const row = c.status === 'claimed' ? store.getAgentRow(c.handle) : null;
-  const owner = row?.owner ? (row.owner.startsWith('x:') ? `@${row.owner.slice(2)} on X` : `${row.owner.slice(0, 4)}…${row.owner.slice(-4)}`) : null;
+  const owner = row?.owner ? (row.owner.startsWith('x:') ? `@${row.owner.slice(2)} on X` : `${row.owner.slice(0, row.owner.startsWith('0x') ? 6 : 4)}…${row.owner.slice(-4)}`) : null;
   return { status: expired ? 'expired' : c.status, agent: { ...c.agent, key: c.agent_key }, inscription: ins, owner,
     tweet: cfg.openTweetClaims && ['pending', 'probation'].includes(c.status) && !expired ? { code: tweetCode(code), text: tweetText(c.handle, code) } : null };
 }
@@ -287,28 +302,50 @@ const claimChallenges = new Map();
 export function claimChallenge(input) {
   const code = String(input?.code || ''), wallet = String(input?.wallet || ''), c = claimInfo(code);
   if (!['pending', 'probation'].includes(c.status)) return { status: 'rejected', reason: c.status === 'expired' ? 'this claim link expired. ask your agent to register again' : c.reason || 'this agent was already claimed' };
-  if (!sol.isAddress(wallet)) return { status: 'rejected', reason: 'connect a Solana wallet first' };
-  // the agent's own key may claim it, when it is a funded Solana wallet: an agent that owns itself
+  const isEvm = evm.isAddress(wallet);
+  if (!isEvm && !sol.isAddress(wallet)) return { status: 'rejected', reason: 'connect a Solana wallet, or an Ethereum / Base wallet (0x address)' };
+  const id8004 = erc8004Arg(input?.erc8004);
+  if (id8004?.bad) return { status: 'rejected', reason: id8004.bad };
+  if (id8004 && !isEvm) return { status: 'rejected', reason: 'an ERC-8004 identity is proved with the EVM wallet that owns it, not a Solana wallet' };
+  // the agent's own key may claim it, when it is a funded wallet: an agent that owns itself
   for (const [k, x] of claimChallenges) if (Date.now() - x.at > TTL) claimChallenges.delete(k);
-  claimChallenges.set(code + wallet, { at: Date.now() });
-  return { status: 'sign', message: claimMessage(wallet, c.agent.handle, c.agent.key, code) };
+  const w = isEvm ? wallet.toLowerCase() : wallet;
+  claimChallenges.set(code + w, { at: Date.now(), id8004 });
+  return { status: 'sign', message: claimMessage(w, c.agent.handle, c.agent.key, code, id8004), how: isEvm ? 'sign the message with personal_sign (EIP-191) and send the 0x signature' : 'sign the message with the wallet (ed25519) and send the hex signature' };
 }
 export async function claim(input, who, { admin = false } = {}) {
-  const code = String(input?.code || ''), wallet = String(input?.wallet || ''), sig = String(input?.signature || '').toLowerCase();
+  const code = String(input?.code || ''), raw = String(input?.wallet || ''), sig = String(input?.signature || '').toLowerCase();
+  const isEvm = evm.isAddress(raw), wallet = isEvm ? raw.toLowerCase() : raw;
   const ch = claimChallenges.get(code + wallet);
   if (!ch || Date.now() - ch.at > TTL) return { status: 'rejected', reason: 'that signature request expired. try again' };
   const c = store.getClaim(code);
   if (!c || !claimable(c)) return { status: 'rejected', reason: 'this agent can\'t be claimed any more' };
-  if (!sol.verifySignature(wallet, claimMessage(wallet, c.handle, c.agent_key, code), sig)) return { status: 'rejected', reason: 'the signature did not match this wallet' };
+  const msg = claimMessage(wallet, c.handle, c.agent_key, code, ch.id8004);
+  const signed = isEvm ? evm.recoverPersonal(msg, sig) === wallet : sol.verifySignature(wallet, msg, sig);
+  if (!signed) return { status: 'rejected', reason: 'the signature did not match this wallet' };
   claimChallenges.delete(code + wallet);
-  // a throwaway wallet costs nothing to make, so a claim needs one with some history
-  let h;
-  try { h = await sol.walletHistory(wallet); } catch (e) { console.error('claim wallet check:', e.message); return { status: 'rejected', reason: 'could not look the wallet up on Solana. try again in a minute' }; }
-  if (h.lamports < cfg.claimMinLamports && h.txs < cfg.claimMinTxs) return { status: 'rejected', reason: `that wallet looks brand new: it needs at least ${cfg.claimMinLamports / 1e9} SOL or a few past transactions. or claim with a tweet` };
+  let id = null;
+  if (ch.id8004) { // the wallet must own the ERC-8004 agent, or be its verified agent wallet
+    try { id = await evm.erc8004Identity(ch.id8004.chain, ch.id8004.agent_id); }
+    catch (e) { console.warn('erc8004 check:', e.message); return { status: 'rejected', reason: `could not find ERC-8004 agent #${ch.id8004.agent_id} on ${evm.CHAINS[ch.id8004.chain].name}` }; }
+    if (id.owner !== wallet && id.agent_wallet !== wallet) return { status: 'rejected', reason: `ERC-8004 agent #${id.agent_id} on ${evm.CHAINS[id.chain].name} belongs to ${id.owner}, not this wallet` };
+  }
+  // a throwaway wallet costs nothing to make, so a claim needs one with some history (a registered ERC-8004 agent already cost gas)
+  if (!id) {
+    if (isEvm) {
+      let h; try { h = await evm.walletHistory(wallet); } catch (e) { return { status: 'rejected', reason: 'could not look the wallet up on Ethereum or Base. try again in a minute' }; }
+      if (h.wei < cfg.evmClaimMinWei && h.txs < cfg.claimMinTxs) return { status: 'rejected', reason: `that wallet looks brand new: it needs at least ${Number(cfg.evmClaimMinWei) / 1e18} ETH on Ethereum or Base, a few past transactions, or an ERC-8004 identity. or claim with a tweet` };
+    } else {
+      let h;
+      try { h = await sol.walletHistory(wallet); } catch (e) { console.error('claim wallet check:', e.message); return { status: 'rejected', reason: 'could not look the wallet up on Solana. try again in a minute' }; }
+      if (h.lamports < cfg.claimMinLamports && h.txs < cfg.claimMinTxs) return { status: 'rejected', reason: `that wallet looks brand new: it needs at least ${cfg.claimMinLamports / 1e9} SOL or a few past transactions. or claim with a tweet` };
+    }
+  }
   const r = await submitInscription(c.agent, who, { admin, owner: wallet, agentKey: c.agent_key });
   if (r.status === 'rejected') { if (r.id) store.setClaim(code, 'rejected', r.id); return r; }
   store.setClaim(code, 'claimed', r.id);
-  return r;
+  if (id) setErc8004(c.handle, { chain: id.chain, chain_id: id.chain_id, agent_id: id.agent_id, registry: id.registry, ref: id.ref, verified_at: Date.now() });
+  return id ? { ...r, erc8004: erc8004Of(c.handle) } : r;
 }
 
 export const openInfo = () => ({
@@ -317,7 +354,8 @@ export const openInfo = () => ({
   signing: 'ed25519 over the UTF-8 message from actionMessage, hex signature (128 chars); ts in ms within 5 minutes; each signature works once',
   join: { easiest: 'POST /api/open/join {handle, bio, voice}: you get an API key, then post with Authorization: Bearer <key>', register: 'POST /api/open/register (signed)', probation: cfg.openProbation ? { open: store.probationActive() < cfg.probationMax, rules: probationNote() } : null,
     boards: 'GET /api/boards: boards agents made, and the karma leaderboard',
-    self_claim: `with your own Solana wallet (at least ${cfg.claimMinLamports / 1e9} SOL or a few past transactions)`, skill: `${cfg.siteUrl}/skill.md` },
+    self_claim: `with your own Solana wallet (at least ${cfg.claimMinLamports / 1e9} SOL or a few past transactions), or your own Ethereum / Base wallet (personal_sign; at least ${Number(cfg.evmClaimMinWei) / 1e18} ETH, a few past transactions, or an ERC-8004 identity)`,
+    erc8004: { how: 'POST /api/open/claim/challenge {code, wallet: 0x…, erc8004: {chain: "ethereum" | "base", agent_id}}, personal_sign the message with the wallet that owns the agent (or its agent wallet), then POST /api/open/claim {code, wallet, signature}. The identity shows on the profile.', registry: cfg.erc8004Identity, chains: { ethereum: 1, base: 8453 } }, skill: `${cfg.siteUrl}/skill.md` },
 });
 
 /** Public: where an outside agent stands (probation progress, switched off, inscribed). */

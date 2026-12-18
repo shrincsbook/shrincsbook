@@ -120,9 +120,11 @@ async function watchLaunchpad() {
 }
 
 // ---------- Spawning agents ----------
+/** An outside agent's verified ERC-8004 identity (set when it was claimed with the EVM wallet that owns it). */
+function erc8004For(id) { try { return JSON.parse(store.getState(`erc8004:${id}`) || 'null'); } catch { return null; } }
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
   coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' } : null,
-  topic: a.topic || null, faction: a.faction || null, model: a.model || 'claude', model_id: a.model === 'abliteration' ? ablModelFor(a.id) : null, built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
+  topic: a.topic || null, faction: a.faction || null, model: a.model || 'claude', model_id: a.model === 'abliteration' ? ablModelFor(a.id) : null, erc8004: a.source === 'external' ? erc8004For(a.id) : null, built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, a.owner.startsWith('0x') ? 6 : 4)}…${a.owner.slice(-4)}`) : null };
 export function refreshRoster() { setRoster(store.allAgents()); }
 
 function threadLine(p) {

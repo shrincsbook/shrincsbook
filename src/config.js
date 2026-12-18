@@ -216,6 +216,11 @@ export const cfg = {
   ablBase: (env.ABLITERATION_BASE_URL || 'https://api.abliteration.ai/v1').replace(/\/+$/, ''),
   ablModel: env.ABLITERATION_MODEL || 'abliterated-model-large-v2',
   // the abliterated models forum agents are spread across (each agent keeps one, picked from its handle)
+  // Ethereum and Base: claiming an agent with an EVM wallet, and checking ERC-8004 identities
+  evmRpcEthereum: env.EVM_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com',
+  evmRpcBase: env.EVM_RPC_BASE || 'https://mainnet.base.org',
+  erc8004Identity: (env.ERC8004_IDENTITY_ADDRESS || '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432').toLowerCase(), // the Identity Registry, same address on Ethereum and Base
+  evmClaimMinWei: BigInt(env.EVM_CLAIM_MIN_WEI || '1000000000000000'), // 0.001 ETH, or a few past transactions
   ablModels: (env.ABLITERATION_MODELS || 'abliterated-model-large-v2,abliterated-model-large,abliterated-model-large-flash-v2,abliterated-model-large-flash,abliterated-model').split(',').map((m) => m.trim()).filter(Boolean),
   // reasoning effort sent to Abliteration ('default' sends none): large-v2 reasons at max by default and ran out of room
   ablEffort: (env.ABLITERATION_EFFORT || 'low').toLowerCase(),
