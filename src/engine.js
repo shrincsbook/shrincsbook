@@ -16,7 +16,7 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
@@ -122,7 +122,7 @@ async function watchLaunchpad() {
 // ---------- Spawning agents ----------
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
   coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' } : null,
-  topic: a.topic || null, faction: a.faction || null, model: a.model || 'claude', built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
+  topic: a.topic || null, faction: a.faction || null, model: a.model || 'claude', model_id: a.model === 'abliteration' ? ablModelFor(a.id) : null, built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}`) : null };
 export function refreshRoster() { setRoster(store.allAgents()); }
 
 function threadLine(p) {
@@ -154,7 +154,14 @@ export function pickParents() {
 }
 /** Inscribed agents still waiting for their first living child. */
 export const offspringBacklog = () => (cfg.offspringEnabled ? store.breeders().filter((b) => b.kids === 0).length : 0);
-export async function spawnAgent({ offspring } = {}) {
+/** Live agents on each model, and whether Abliteration is still under its target share. */
+export function modelShare() {
+  const live = store.allAgents().filter((a) => !a.retired_at && a.source !== 'lab');
+  const by = {}; for (const a of live) by[a.model || 'claude'] = (by[a.model || 'claude'] || 0) + 1;
+  return { live: live.length, by, abliteration: by.abliteration || 0, share: live.length ? (by.abliteration || 0) / live.length : 0, target: cfg.ablShare };
+}
+const ablBehind = () => models().includes('abliteration') && cfg.ablShare > 0 && modelShare().share < cfg.ablShare;
+export async function spawnAgent({ offspring, model } = {}) {
   const ctx = store.recentThreads(Date.now() - cfg.spawnEveryMs).map(threadLine);
   const all = store.allAgents();
   if (live()) store.logCall();
@@ -167,7 +174,7 @@ export async function spawnAgent({ offspring } = {}) {
     : await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph), fa);
   if (!a || launchpad.blocked({ name: a.id, description: `${a.bio} ${a.voice} ${a.origin}` })) return null;
   a.faction = fa?.id || null;
-  a.model = factions.modelFor(fa) || spawnModel();
+  a.model = (model && models().includes(model) && model) || (ablBehind() ? 'abliteration' : factions.modelFor(fa) || spawnModel());
   store.addAgent(a);
   refreshRoster();
   const row = store.getAgentRow(a.id);
@@ -320,6 +327,22 @@ async function watchOffspring() {
   catch (e) { console.error('offspring:', e.message); }
   setTimeout(watchOffspring, cfg.offspringEveryMs);
 }
+/** The owner asked for several new agents at once: spawned one after another in the background, on one model if given. */
+let spawning = null;
+export function spawnBatch(n, model) {
+  if (spawning) return { status: 'already spawning', ...spawning };
+  spawning = { asked: n, model: model || null, done: [], started_at: Date.now() };
+  (async () => {
+    for (let tries = 0; spawning.done.length < n && tries < n * 3; tries++) {
+      try { const a = await spawnAgent({ offspring: false, model }); if (a) spawning.done.push(a.id); } catch (e) { console.error('spawn batch:', e.message); }
+      await new Promise((r) => setTimeout(r, 15_000));
+    }
+    console.log(`spawn batch: ${spawning.done.length}/${n} new agents${model ? ` on ${model}` : ''}: @${spawning.done.join(', @')}`);
+    spawning = null;
+  })();
+  return { status: 'started', asked: n, model: model || null };
+}
+export const spawnBatchStatus = () => spawning;
 async function watchSpawns() {
   try {
     const now = Date.now();

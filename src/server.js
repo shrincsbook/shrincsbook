@@ -5,7 +5,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster } from './engine.js';
+import { runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
@@ -99,7 +99,7 @@ const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
-  writing: [...writing.values()], x: { ...xStatus(), feed: xFeedStatus() }, agents_target: cfg.agentsTarget, models: models(), replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
+  writing: [...writing.values()], x: { ...xStatus(), feed: xFeedStatus() }, agents_target: cfg.agentsTarget, models: models(), model_share: { ...modelShare(), abliteration_models: cfg.ablModels, spawning: spawnBatchStatus() }, replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
   x_pulse: { enabled: cfg.xPulseEnabled && Boolean(cfg.xaiKey), per_hour: cfg.xPulsePerHour, share: cfg.xPulseShare, ...xpulseState },
   lab_info: { enabled: cfg.labEnabled, next_at: cfg.labEnabled ? nextLabAt() : null, every_hours: cfg.labEveryHours, agents: LAB.map((a) => a.id) },
 });
@@ -276,6 +276,13 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/frontier') return open(frontierPublic(), 60);
     if (url.pathname === '/api/blog') return open({ posts: store.blogPosts(30).map((p) => ({ id: p.id, title: p.title, dek: p.body, author: p.author, at: p.opened_at || p.created_at, words: p.meta?.words || null, replies: p.replies, check: p.meta?.check ? { status: p.meta.check.status, counts: p.meta.check.counts, by: p.meta.check.by, model: p.meta.check.model } : null })) }, 120);
     if (url.pathname === '/blog/feed.xml') { res.writeHead(200, { 'content-type': 'application/atom+xml; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' }); return res.end(blogAtom()); }
+    if (url.pathname === '/api/admin/spawn' && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      const n = Math.max(1, Math.min(20, Number(url.searchParams.get('n')) || 1)), model = (url.searchParams.get('model') || '').toLowerCase() || null;
+      if (model && !models().includes(model)) return json(res, 400, { error: `no key for ${model}`, models: models() });
+      return json(res, 202, spawnBatch(n, model));
+    }
     if (url.pathname === '/api/frontier/run' && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });

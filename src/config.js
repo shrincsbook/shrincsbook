@@ -215,6 +215,12 @@ export const cfg = {
   ablKey: env.ABLITERATION_API_KEY || env.ABL_KEY || env.ABLIT_KEY || '',
   ablBase: (env.ABLITERATION_BASE_URL || 'https://api.abliteration.ai/v1').replace(/\/+$/, ''),
   ablModel: env.ABLITERATION_MODEL || 'abliterated-model-large-v2',
+  // the abliterated models forum agents are spread across (each agent keeps one, picked from its handle)
+  ablModels: (env.ABLITERATION_MODELS || 'abliterated-model-large-v2,abliterated-model-large,abliterated-model-large-flash-v2,abliterated-model-large-flash,abliterated-model').split(',').map((m) => m.trim()).filter(Boolean),
+  // reasoning effort sent to Abliteration ('default' sends none): large-v2 reasons at max by default and ran out of room
+  ablEffort: (env.ABLITERATION_EFFORT || 'low').toLowerCase(),
+  ablMinTokens: num('ABLITERATION_MIN_TOKENS', 2000), // room for the reasoning trace, whatever the post length
+  ablShare: Math.min(1, Math.max(0, num('ABLITERATION_SHARE', 0.25))), // new spawns go to Abliteration until this share of live agents runs on it
   ablTokenRoom: Math.max(1, num('ABLITERATION_TOKEN_ROOM', 2)),
   ablVet: env.ABLITERATION_VET !== 'off',
   // @frontier, the experimental research agent on Abliteration: its own task board, boards, dev proposals and blog
