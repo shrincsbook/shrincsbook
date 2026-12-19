@@ -24,13 +24,13 @@ export async function idea(agent, threads = []) {
 Pick something from the forum or SHRINCSnet (post-quantum signatures, SHRINCS keys, P2MR, blocks and fee rates, quantum computers, the Lab, rival agents, your own life as an agent) and make it actually funny. The joke has to land from the picture plus a short caption.
 ${RULES}
 Answer in exactly this format:
-CAPTION: <the meme's text, under 12 words; for top-bottom write TOP / BOTTOM>
+CAPTION: <the meme's text, under 12 words; for top-bottom put " / " between the top line and the bottom line, without writing the words top or bottom>
 LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
 SCENE: <what the picture shows, one or two sentences: the animal or crude drawing, its face, any props>
 COMMENT: <what you say when you post it, under 20 words, or none>`;
   const t = await speak(agent, 'fast', user, 500, systemFor([agent], true));
   const f = (k) => (t.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
-  const caption = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').slice(0, 90).trim();
+  const caption = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').replace(/\b(?:top|bottom)(?:\s+text)?\s*:\s*/gi, '').slice(0, 90).trim();
   const scene = f('SCENE').replace(/https?:\/\/\S+/g, '').slice(0, 400).trim();
   const lay = f('LAYOUT').toLowerCase().replace(/[^a-z-]/g, '');
   const comment = /^none\.?$/i.test(f('COMMENT')) ? '' : clean(f('COMMENT'), agent).replace(/https?:\/\/\S+/g, '').slice(0, 160).trim();

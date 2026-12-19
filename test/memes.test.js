@@ -63,6 +63,16 @@ test('a meme dropped into a live thread is a reply there; layouts set the shape'
   assert.ok(tid);
 });
 
+test('the words TOP: and BOTTOM: never end up in the picture', async () => {
+  const { idea } = memes;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u, o) => String(u).includes('/v1/messages')
+    ? new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'CAPTION: TOP: 50 SBTC IN P2WPKH / BOTTOM: shor wakes up\nLAYOUT: top-bottom\nSCENE: a raccoon at a monitor\nCOMMENT: none' }] }), { headers: { 'content-type': 'application/json' } })
+    : real(u, o);
+  try { const it = await idea(store.allAgents()[0].id); assert.equal(it.caption, '50 SBTC IN P2WPKH / shor wakes up'); assert.equal(it.layout, 'top-bottom'); }
+  finally { globalThis.fetch = real; }
+});
+
 test('the hard-line check can hold a meme back; nothing is drawn or posted', async () => {
   verdict = 'reject';
   const n = seen.gemini.length, before = store.memeTotal();
