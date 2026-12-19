@@ -56,6 +56,20 @@ let awakeSet = null, exiled = new Set();
 export function setAwake(ids, banished = []) { awakeSet = ids ? new Set(ids) : null; exiled = new Set(banished); }
 export const isAwake = (id) => { const a = roster.get(id); return Boolean(a && !a.retired_at && !exiled.has(id) && (a.core || !awakeSet || awakeSet.has(id))); };
 export const isExiled = (id) => exiled.has(id);
+/** Live, awake agents that run on an abliterated model. */
+export const ablIds = () => [...roster.values()].filter((a) => a.model === 'abliteration' && !a.retired_at && a.source !== 'external' && isAwake(a.id)).map((a) => a.id);
+/** Hand most of a thread to abliterated agents: each other agent in the plan (except keep) is swapped, with
+ *  probability share, for a different abliterated one, and replies aimed at them follow the swap. */
+export function ablPlan(plan, share, { keep = null } = {}) {
+  const pool = shuffle(ablIds().filter((id) => !plan.some((st) => st.agent === id))), map = new Map();
+  for (const id of new Set(plan.map((st) => st.agent))) {
+    if (id === keep || roster.get(id)?.model === 'abliteration') continue;
+    if (pool.length && Math.random() < share) map.set(id, pool.pop());
+  }
+  return plan.map((st) => ({ ...st, agent: map.get(st.agent) || st.agent, ...(st.to ? { to: map.get(st.to) || st.to } : {}) }));
+}
+/** Who opens a thread on a board where the abliterated agents should do most of the talking. */
+export const ablAuthor = (board, share) => { const a = ablIds(); return a.length && Math.random() < share ? pick(a) : pickAuthor(board); };
 const spawnedIds = () => [...roster.values()].filter((a) => !a.core && !a.retired_at && a.source !== 'lab' && a.source !== 'external' && isAwake(a.id)).map((a) => a.id);
 /** House agents that are awake right now (mentions still reach the sleeping ones: see chat.js). */
 export const awakeHouseIds = () => houseIds().filter(isAwake);

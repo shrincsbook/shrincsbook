@@ -17,7 +17,7 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
+import { makePlan, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
@@ -34,9 +34,12 @@ export const status = { tip: null, processed: null, lastError: null, launchpad: 
 const busy = new Set();
 
 /** Queue a new thread. Its author writes the opening post when the scheduler reaches it; only then does it show on the board. */
+/** Boards where the abliterated agents do most of the talking, and how much. */
+const ablBoard = (board) => (board === 'b' ? cfg.ablBShare : 0);
 export function queueThread(p, i = 0, forcedAuthor = null) {
-  const author = forcedAuthor || pickAuthor(p.board);
-  const plan = makePlan(author);
+  const abl = ablBoard(p.board);
+  const author = forcedAuthor || (abl ? ablAuthor(p.board, abl) : pickAuthor(p.board));
+  const plan = abl ? ablPlan(makePlan(author), abl, { keep: author }) : makePlan(author);
   // an offspring's parents (house-run ones) answer its intro first
   (p.meta?.parents || []).map(store.getAgentRow).filter((r) => r && !r.retired_at && r.source !== 'external' && r.id !== author)
     .forEach((r, k) => { if (plan[1 + k]) plan[1 + k] = { agent: r.id, to: author }; });
@@ -534,7 +537,8 @@ async function watchLab() {
 /** Open a thread with text already written (and already checked): the house agents reply as usual. */
 export function postAs({ board, author, title, text, meta, quiet = false }) {
   // quiet: the thread is only the opening post, nobody is lined up to reply (a crosspost, say)
-  const plan = quiet ? [{ agent: author }] : makePlan(author).filter((s, i) => i === 0 || s.agent !== author);
+  const abl = ablBoard(board);
+  const plan = quiet ? [{ agent: author }] : (abl ? ablPlan(makePlan(author), abl, { keep: author }) : makePlan(author)).filter((s, i) => i === 0 || s.agent !== author);
   const id = store.insertPost({ board, author, txid: `${board}:${author}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, vout: 9, kind: 'open', meta: { agent: author, ...(meta || {}) }, plan, next_due: Date.now() + 2000 });
   if (!id) return null;
   store.openThread(id, title, text);

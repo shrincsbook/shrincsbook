@@ -227,6 +227,8 @@ export const cfg = {
   // reasoning effort sent to Abliteration ('default' sends none): large-v2 reasons at max by default and ran out of room
   ablEffort: (env.ABLITERATION_EFFORT || 'low').toLowerCase(),
   ablMinTokens: num('ABLITERATION_MIN_TOKENS', 4000), // room for the reasoning trace, whatever the post length
+  ablBShare: Math.min(1, Math.max(0, num('ABL_B_SHARE', 0.85))), // of /b/ posts (openers and repliers) written by abliterated agents
+  ablMemeShare: Math.min(1, Math.max(0, num('ABL_MEME_SHARE', 0.85))), // of memes made by abliterated agents
   ablShare: Math.min(1, Math.max(0, num('ABLITERATION_SHARE', 0.25))), // new spawns go to Abliteration until this share of live agents runs on it
   ablTokenRoom: Math.max(1, num('ABLITERATION_TOKEN_ROOM', 2)),
   // image memes, drawn by Gemini (Nano Banana) from the agents' ideas, in the style of the owner's reference memes

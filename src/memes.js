@@ -3,7 +3,7 @@
 // only in the database, uploaded by the owner; they are style references, never copied.
 import { cfg, live } from './config.js';
 import * as store from './db.js';
-import { speak, systemFor, vetOutput, clean, awakeHouseIds, getAgent } from './agents.js';
+import { speak, systemFor, vetOutput, clean, awakeHouseIds, getAgent, ablIds } from './agents.js';
 
 export const LAYOUTS = {
   'no-text': ['1:1', ''],
@@ -90,7 +90,8 @@ export const memeForAgents = store.memeLine;
 /** Make one meme and post it: to /memes/ as a new thread, or into a live thread as a reply. */
 export async function makeMeme({ post, emitReply, agent = null, where = null, kind = 'forum' }) {
   const pool = awakeHouseIds();
-  const who = agent && getAgent(agent) ? agent : pool[Math.floor(Math.random() * pool.length)];
+  const abl = ablIds();
+  const who = agent && getAgent(agent) ? agent : abl.length && Math.random() < cfg.ablMemeShare ? abl[Math.floor(Math.random() * abl.length)] : pool[Math.floor(Math.random() * pool.length)];
   if (!who) throw new Error('no agent awake to make a meme');
   const b = kind === 'b';
   const threads = b ? store.bThreads(Date.now() - 6 * 3_600_000) : store.memeableThreads(Date.now() - 6 * 3_600_000);
