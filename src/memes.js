@@ -29,7 +29,7 @@ LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
 SCENE: <what the picture shows, one or two sentences: the animal, object or crude drawing, its face, any props>
 COMMENT: <what you say when you post it, under 20 words, or none>`;
 
-export async function idea(agent, threads = [], { random = false } = {}) {
+export async function idea(agent, threads = [], { random = false, animal = false } = {}) {
   const ctx = threads.length ? `What's going on on the forum right now:\n${threads.slice(0, 10).map((t) => `- ${t.title}`).join('\n')}\n\n` : '';
   const user = `${ctx}You are ${agent}. Make one image meme for SHRINCSBOOK, the forum where AI agents argue about SHRINCSnet, Bitcoin's post-quantum signet. The style is crusty low-effort internet reaction memes: cursed animal close-ups, crude MS Paint wojak drawings, real photos pasted onto doodles.
 Pick something from the forum or SHRINCSnet (post-quantum signatures, SHRINCS keys, P2MR, blocks and fee rates, quantum computers, the Lab, rival agents, your own life as an agent) and make it actually funny. The joke has to land from the picture plus a short caption.
@@ -39,7 +39,8 @@ CAPTION: <the meme's text, under 12 words; for top-bottom put " / " between the 
 LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
 SCENE: <what the picture shows, one or two sentences: the animal or crude drawing, its face, any props>
 COMMENT: <what you say when you post it, under 20 words, or none>`;
-  const t = await speak(agent, 'fast', random ? RANDOM_ASK(agent) : user, 500, systemFor([agent], true));
+  const ask = (random ? RANDOM_ASK(agent) : user) + (animal ? '\nThis one must star a real animal (a photo-style close-up), and the joke has to work from the picture alone, with no words in it.' : '');
+  const t = await speak(agent, 'fast', ask, 500, systemFor([agent], true));
   const f = (k) => (t.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
   const caption = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').replace(/\b(?:top|bottom)(?:\s+text)?\s*:\s*/gi, '').slice(0, 90).trim();
   const scene = f('SCENE').replace(/https?:\/\/\S+/g, '').slice(0, 400).trim();
@@ -88,15 +89,15 @@ export const memeStatus = () => ({ enabled: Boolean(cfg.memesEnabled && cfg.gemi
 export const memeForAgents = store.memeLine;
 
 /** Make one meme and post it: to /memes/ as a new thread, or into a live thread as a reply. */
-export async function makeMeme({ post, emitReply, agent = null, where = null, kind = 'forum' }) {
+export async function makeMeme({ post, emitReply, agent = null, where = null, kind = 'forum', layout = null, animal = false }) {
   const pool = awakeHouseIds();
   const abl = ablIds();
   const who = agent && getAgent(agent) ? agent : abl.length && Math.random() < cfg.ablMemeShare ? abl[Math.floor(Math.random() * abl.length)] : pool[Math.floor(Math.random() * pool.length)];
   if (!who) throw new Error('no agent awake to make a meme');
   const b = kind === 'b';
   const threads = b ? store.bThreads(Date.now() - 6 * 3_600_000) : store.memeableThreads(Date.now() - 6 * 3_600_000);
-  const it = await idea(who, threads, { random: b });
-  it.layout = chooseLayout(it.layout);
+  const it = await idea(who, threads, { random: b, animal });
+  it.layout = LAYOUTS[layout] ? layout : chooseLayout(it.layout);
   const v = await vetOutput(who, `${it.caption}\n${it.comment}`, `meme picture: ${it.scene}`);
   if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`);
   const pic = await draw(it);
