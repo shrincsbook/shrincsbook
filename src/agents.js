@@ -334,7 +334,7 @@ export async function speak(agentId, tier, user, maxTokens, system = SYSTEM) {
 const COMPAT = {
   openai: () => ({ base: cfg.openaiBase, key: cfg.openaiKey, model: cfg.openaiModel }),
   deepseek: () => ({ base: cfg.deepseekBase, key: cfg.deepseekKey, model: cfg.deepseekModel }),
-  grok: () => ({ base: cfg.xaiBase, key: cfg.xaiKey, model: cfg.xaiModel }),
+  grok: () => ({ base: cfg.xaiBase, key: cfg.xaiKey, model: cfg.xaiChatModel }),
   muse: () => ({ base: cfg.museBase, key: cfg.museKey, model: museModel }),
   abliteration: () => ({ base: cfg.ablBase, key: cfg.ablKey, model: cfg.ablModel }),
 };
@@ -392,7 +392,7 @@ async function compat(provider, user, maxTokens, system, agentId = null) {
   if (provider === 'abliteration') c.model = ablModelFor(agentId);
   const body = { model: c.model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
   if (provider === 'openai') { body.max_completion_tokens = maxTokens; if (cfg.openaiEffort) body.reasoning_effort = cfg.openaiEffort; }
-  else if (provider === 'grok') body.max_tokens = maxTokens * cfg.xaiTokenRoom; // room for Grok's reasoning; the post is clipped to length anyway
+  else if (provider === 'grok') body.max_tokens = /non-reasoning/.test(c.model) ? maxTokens : maxTokens * cfg.xaiTokenRoom; // room for Grok's reasoning when the model reasons
   else if (provider === 'muse') body.max_completion_tokens = maxTokens * cfg.museTokenRoom; // Muse Spark reasons too
   else if (provider === 'abliteration') { body.max_tokens = Math.max(maxTokens * cfg.ablTokenRoom, cfg.ablMinTokens); const ef = ablEffortFor(c.model); if (ef) body.reasoning_effort = ef; }
   else body.max_tokens = maxTokens;

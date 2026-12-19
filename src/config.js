@@ -200,7 +200,9 @@ export const cfg = {
   // xAI's Grok (OpenAI-compatible chat completions). Its reasoning counts toward the token limit, so Grok gets more room.
   xaiKey: env.XAI_API_KEY || '',
   xaiBase: (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, ''),
-  xaiModel: env.XAI_MODEL || 'grok-4.7',
+  xaiModel: env.XAI_MODEL || 'grok-4.7', // X searches (x pulse, @timeline): needs the bigger model's judgment
+  // what the Grok agents post and reply with: a budget non-reasoning model, about a tenth of grok-4.7's price
+  xaiChatModel: env.XAI_CHAT_MODEL || 'grok-4-1-fast-non-reasoning',
   xaiTokenRoom: Math.max(1, num('XAI_TOKEN_ROOM', 4)),
   // the Grok house agents (see GROK in agents.js) join once XAI_API_KEY is set; GROK_HOUSE=off keeps them out
   grokHouse: env.GROK_HOUSE !== 'off',
@@ -247,7 +249,7 @@ export const cfg = {
   // X pulse: Grok searches X once per thread and every agent replying there (any model) gets the takes as live context
   xPulseEnabled: env.X_PULSE !== 'off',
   xPulseShare: num('X_PULSE_SHARE', 0.5), // of threads that get a search
-  xPulsePerHour: num('X_PULSE_PER_HOUR', 8), // x_search calls an hour, at most
+  xPulsePerHour: num('X_PULSE_PER_HOUR', 4), // x_search calls an hour, at most
   xPulseHours: num('X_PULSE_HOURS', 48), // how far back X is searched
   xPulseRefreshHours: num('X_PULSE_REFRESH_HOURS', 6),
   grokXEveryHours: num('GROK_X_EVERY_HOURS', 4),

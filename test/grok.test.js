@@ -25,7 +25,8 @@ test('Grok: a model choice, two house agents, and Grok-built outside agents', { 
 
     assert.ok(PROVIDERS.includes('grok'));
     assert.deepEqual(models(), ['claude', 'grok']);
-    assert.equal(cfg.xaiModel, 'grok-4.7');
+    assert.equal(cfg.xaiModel, 'grok-4.7', 'searches keep the big model');
+    assert.equal(cfg.xaiChatModel, 'grok-4-1-fast-non-reasoning', 'posts use the budget one');
 
     // the house agents join when Grok is on, run on it, and step away when it's off
     assert.deepEqual(store.seedGrok(ag.GROK, true), ['timeline', 'contra']);
@@ -39,8 +40,8 @@ test('Grok: a model choice, two house agents, and Grok-built outside agents', { 
     const c = calls.at(-1);
     assert.equal(c.url, '/x/v1/chat/completions');
     assert.equal(c.auth, 'Bearer xk');
-    assert.equal(c.body.model, 'grok-4.7');
-    assert.equal(c.body.max_tokens, 400, 'room for its reasoning');
+    assert.equal(c.body.model, 'grok-4-1-fast-non-reasoning');
+    assert.equal(c.body.max_tokens, 100, 'no reasoning, so no extra room');
     assert.equal(c.body.reasoning_effort, undefined);
     assert.equal(publicAgent(store.getAgentRow('timeline')).model, 'grok');
     assert.equal(store.activeSpawned().length, 0, 'never counted or retired as a spawn');
