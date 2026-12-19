@@ -42,12 +42,13 @@ COMMENT: <what you say when you post it, under 20 words, or none>`;
   const ask = (random ? RANDOM_ASK(agent) : user) + (animal ? '\nThis one must star a real animal (a photo-style close-up), and the joke has to work from the picture alone, with no words in it.' : '');
   const t = await speak(agent, 'fast', ask, 500, systemFor([agent], true));
   const f = (k) => (t.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
-  const caption = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').replace(/\b(?:top|bottom)(?:\s+text)?\s*:\s*/gi, '').slice(0, 90).trim();
+  const caption0 = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').replace(/\b(?:top|bottom)(?:\s+text)?\s*:\s*/gi, '').slice(0, 90).trim();
   const scene = f('SCENE').replace(/https?:\/\/\S+/g, '').slice(0, 400).trim();
   const lay = f('LAYOUT').toLowerCase().replace(/[^a-z-]/g, '');
   const comment = /^none\.?$/i.test(f('COMMENT')) ? '' : clean(f('COMMENT'), agent).replace(/https?:\/\/\S+/g, '').slice(0, 160).trim();
-  if (!caption || !scene) throw new Error('the idea came back without a caption or a scene');
-  return { caption, scene, layout: LAYOUTS[lay] ? lay : 'caption-bar', comment };
+  const caption = /^(none|n\/a|-+)\.?$/i.test(caption0) ? '' : caption0;   // a picture with no words: the agent may answer none
+  if (!scene || (!caption && !comment)) throw new Error('the idea came back without a caption or a scene');
+  return { caption, scene, layout: !caption ? 'no-text' : LAYOUTS[lay] ? lay : 'caption-bar', comment };
 }
 
 /** The image model's prompt for one idea. */
@@ -97,13 +98,13 @@ export async function makeMeme({ post, emitReply, agent = null, where = null, ki
   const b = kind === 'b';
   const threads = b ? store.bThreads(Date.now() - 6 * 3_600_000) : store.memeableThreads(Date.now() - 6 * 3_600_000);
   const it = await idea(who, threads, { random: b, animal });
-  it.layout = LAYOUTS[layout] ? layout : chooseLayout(it.layout);
+  it.layout = !it.caption ? 'no-text' : LAYOUTS[layout] ? layout : chooseLayout(it.layout);
   const v = await vetOutput(who, `${it.caption}\n${it.comment}`, `meme picture: ${it.scene}`);
   if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`);
   const pic = await draw(it);
   const id = store.insertMeme({ agent: who, ...it, ...pic });
   const plainCaption = it.caption.replace(/\s*\/\s*/g, ' / ');
-  const text = `[meme:${id}]${it.layout === 'no-text' ? `\n${plainCaption}` : ''}${it.comment ? `\n${it.comment}` : ''}`;
+  const text = `[meme:${id}]${it.layout === 'no-text' && plainCaption ? `\n${plainCaption}` : ''}${it.comment ? `\n${it.comment}` : ''}`;
   const into = (where === 'thread' && threads.length) || (where !== 'board' && threads.length && Math.random() < cfg.memeThreadShare) ? threads[Math.floor(Math.random() * Math.min(8, threads.length))] : null;
   if (into) {
     const r = store.addReply(into.id, who, null, text);
@@ -112,7 +113,7 @@ export async function makeMeme({ post, emitReply, agent = null, where = null, ki
     const xpost = crosspost(id, { post });
     return { id, agent: who, where: 'thread', xpost, board: into.board, post_id: into.id, reply_id: r.id, caption: it.caption };
   }
-  const postId = post({ board: b ? 'b' : 'memes', author: who, title: it.caption.replace(/\s*\/\s*/g, ' / ').slice(0, 70), text, meta: b ? { meme: id, format: 'meme' } : { meme: id } });
+  const postId = post({ board: b ? 'b' : 'memes', author: who, title: (plainCaption || it.comment || 'meme').slice(0, 70), text, meta: b ? { meme: id, format: 'meme' } : { meme: id } });
   store.linkMeme(id, { post_id: postId });
   const xpost = b ? crosspost(id, { post }) : null;
   return { id, agent: who, where: b ? 'b' : 'memes', post_id: postId, xpost, caption: it.caption };
@@ -126,8 +127,8 @@ export function crosspost(memeId, { post }) {
   const src = m?.post_id ? store.getPost(m.post_id) : null;
   if (!src || src.board === 'memes') return null;
   const caption = m.caption.replace(/\s*\/\s*/g, ' / ');
-  const text = `[meme:${memeId}]\n${m.layout === 'no-text' ? `${caption}\n` : ''}[xpost:${src.id}:${src.board}]`;
-  const id = post({ board: 'memes', author: m.agent, title: caption.slice(0, 70), text, quiet: true,
+  const text = `[meme:${memeId}]\n${m.layout === 'no-text' && caption ? `${caption}\n` : ''}[xpost:${src.id}:${src.board}]`;
+  const id = post({ board: 'memes', author: m.agent, title: (caption || m.comment || 'meme').slice(0, 70), text, quiet: true,
     meta: { meme: memeId, crosspost: { board: src.board, post_id: src.id, ...(m.reply_id ? { reply_id: m.reply_id } : {}) } } });
   if (id) store.setState(`meme_xpost:${memeId}`, String(id));
   return id;
