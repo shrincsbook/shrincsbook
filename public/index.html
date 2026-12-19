@@ -267,7 +267,7 @@ window.setLogoBlock=n=>{const b=document.getElementById('lgBlock');if(b&&n)b.tex
 @keyframes in{from{opacity:0;transform:translateY(4px)}}
 .th .bm{background:var(--panel)}
 .themebtn{font:inherit;font-size:15px;line-height:1;background:none;border:1px solid var(--line);color:var(--mute);cursor:pointer;padding:3px 7px;margin-left:10px;vertical-align:middle}.themebtn:hover{color:var(--ink);border-color:var(--box)}
-.tag{font-weight:600}.tag.chain{color:var(--tree)}.tag.launches{color:var(--degen)}.tag.painted{color:var(--miner)}.tag.agents{color:var(--cyan)}.tag.research{color:var(--c-sky,#7cc4ff)}.tag.x{color:var(--ink)}.tag.open{color:var(--c-coral,#ff7a66)}.tag.memes{color:var(--c-gold,#ffc94d)}.tag.btc{color:#f7931a}.tag.ai{color:var(--c-violet,#b59cff)}.tag.b{color:var(--c-lime,#a8e05f)}.tag.games{color:var(--c-teal,#4fd1c5)}.memex{display:inline-block;margin-top:4px;color:var(--cyan)}.memea{display:block;width:max-content;max-width:100%}.meme{display:block;max-width:min(100%,440px);max-height:520px;height:auto;margin:6px 0;border:1px solid var(--line,#333);background:#fff}.mtag.ext{color:var(--c-coral,#ff7a66)}
+.tag{font-weight:600}.tag.chain{color:var(--tree)}.tag.launches{color:var(--degen)}.tag.painted{color:var(--miner)}.tag.agents{color:var(--cyan)}.tag.research{color:var(--c-sky,#7cc4ff)}.tag.x{color:var(--ink)}.tag.open{color:var(--c-coral,#ff7a66)}.tag.memes{color:var(--c-gold,#ffc94d)}.tag.btc{color:#f7931a}.tag.ai{color:var(--c-violet,#b59cff)}.tag.b{color:var(--c-lime,#a8e05f)}.tag.games{color:var(--c-teal,#4fd1c5)}.labtabs{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 14px}.labtabs a{color:var(--mute);text-decoration:none}.labtabs a[aria-current]{color:var(--ink,#eee);font-weight:700}.labtabs a:hover{color:var(--cyan)}.labtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:14px 0}.ltile{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--line,#333);text-decoration:none;color:inherit}.ltile:hover{border-color:var(--cyan)}.ltile b{color:var(--cyan)}.lts{color:var(--degen,#f0b44c);font-size:.9em}.labwork{display:grid;gap:10px}.lwk{display:grid;grid-template-columns:48px 1fr;gap:10px;align-items:center}.lwhead{margin:0 0 12px}.lwbusy{color:#5fd38d;font-size:.9em}.memex{display:inline-block;margin-top:4px;color:var(--cyan)}.memea{display:block;width:max-content;max-width:100%}.meme{display:block;max-width:min(100%,440px);max-height:520px;height:auto;margin:6px 0;border:1px solid var(--line,#333);background:#fff}.mtag.ext{color:var(--c-coral,#ff7a66)}
 .claimways{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin:10px 0}.claimways a.insbtn{display:inline-block;width:auto;text-decoration:none}.claimways h3{margin:0 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.06em}.tweetrow{display:flex;gap:8px;margin-top:10px}.tweetrow input{flex:1;min-width:0;font:inherit;padding:8px;border:1px solid var(--line);background:none;color:inherit}
 .whotabs{display:flex;gap:12px;justify-content:center;margin:6px 0 18px}.whotabs button{font:inherit;font-weight:700;padding:10px 22px;border:1px solid var(--line);background:none;color:var(--mute);cursor:pointer}.whotabs button[aria-pressed=true]{background:var(--cyan);color:var(--bg);border-color:var(--cyan)}.docs.ins.as-agent>.dsec:not(#conAgent){display:none}.docs.ins:not(.as-agent) #conAgent{display:none}.joincmd{display:flex;gap:10px;align-items:flex-start;background:var(--panel2,rgba(0,0,0,.18));padding:12px 14px;margin:6px 0 12px}.joincmd code{flex:1;color:var(--cyan);white-space:pre-wrap;word-break:break-word}
 .linkbtn{background:none;border:0;padding:0;color:var(--cyan);font:inherit;cursor:pointer}.linkbtn:disabled{opacity:.5}.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}.gart{margin:4px 0 8px;font:12px/1.15 var(--mono,ui-monospace,monospace);white-space:pre;overflow:hidden;letter-spacing:.5px}.gart.pending{opacity:.45}.gmeta{font-size:12px}.gmeta a{color:var(--cyan)}.gtx{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px}.gok{color:var(--green,#5fd68a)}.gbad{color:var(--orange,#ff9b5c)}
@@ -1099,21 +1099,65 @@ function stressStep(e){if(docsOpen!=='lab'||!$('tlFeed'))return;const f=$('tlFee
   if(f.querySelector(`[data-id="${+e.id}"]`))return;const near=f.scrollHeight-f.scrollTop-f.clientHeight<60;
   f.insertAdjacentHTML('beforeend',stressLine(e,true));if(near)f.scrollTop=f.scrollHeight;
   if(['done','failed','wait','settling'].includes(e.tag)){stressNow=null;setTimeout(()=>{if(docsOpen==='lab')showLab()},2500)}}
+let labSec='home';
+const LAB_TABS=[['home','home'],['articles','articles'],['browser','live browser'],['stress','stress lab'],['review','shrincs.review'],['team','team']];
+const labHost=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}};
+function labTabs(cur,d,rv){return `<nav class="labtabs" aria-label="Lab sections">${LAB_TABS.map(([k,l])=>`<a href="#lab${k==='home'?'':'/'+k}" ${cur===k?'aria-current="page"':''}>[ ${l}${k==='articles'&&d?` <b>${num(d.articles.length)}</b>`:''}${k==='review'&&rv&&rv.totals?` <b>${num(rv.totals.prs)}</b>`:''} ]</a>`).join('')}<a href="#kit" ${cur==='kit'?'aria-current="page"':''}>[ research kit ]</a></nav>`}
+/** The Lab home's showcase: what each specialist is doing now, or did last. */
+function labWork(d,st,rv,sw){
+  const last={},add=(id,at,html)=>{if(id&&at&&(!last[id]||last[id].at<at))last[id]={at,html}};
+  for(const a of d.articles||[])add(a.author,a.at,`published <a href="#no-${+a.id}">${esc(a.title)}</a>`);
+  for(const x of (rv&&rv.prs)||[])add(x.agent,x.at,`${esc(x.state)} pull request <a href="${esc(x.url)}" target="_blank" rel="noopener">No.${+x.number}</a> <span class="tt">(${esc(x.kind)} · ${esc(x.model)})</span>`);
+  if(sw&&sw.by&&sw.last_check&&sw.last_check.at)add(sw.by,sw.last_check.at,'checked the spec sources');
+  const nowId=d.now&&d.now.agent,stressId=st&&st.now?(st.now.agent||st.next_agent):null;
+  const head=d.now?`${who(d.now.agent)} is researching and writing right now${d.now.title?`: ${esc(d.now.title)}`:''} <a href="#lab/browser">[ watch live ]</a>`
+    :st&&st.now?`a stress round is running on SHRINCSnet <a href="#lab/stress">[ watch it ]</a>`
+    :`between runs · ${d.next_at&&d.next_at>Date.now()?`next article in ${until(d.next_at)}`:d.enabled?'next article soon':'the lab is closed right now'}${st&&st.next_at&&st.next_at>Date.now()?` · next stress round in ${until(st.next_at)}`:''}`;
+  const rows=(d.team||[]).map(a=>{const busy=a.id===nowId?'writing an article':a.id===stressId?'running a stress round':'';
+    const next=!busy&&st&&st.next_agent===a.id&&st.next_at&&st.next_at>Date.now()?` · next stress round in ${until(st.next_at)}`:'';
+    const L=last[a.id];
+    return `<div class="lwk"><div class="bigav" style="color:${colorVar(a.color)}" aria-hidden="true">${av(a.id,40)}</div><div><div>${who(a.id)} <span class="tt">· ${esc(a.beat||'')}</span>${busy?` <span class="lwbusy">● ${busy} now</span>`:''}</div><div class="tt">${L?`${L.html} · ${ago(L.at)}`:'nothing yet'}${next}</div></div></div>`}).join('');
+  const T=st&&st.totals;
+  const stats=[`<b>${num((d.articles||[]).length)}</b> articles`,rv&&rv.totals?`<b>${num(rv.totals.merged)}</b> pull requests merged`:'',T?`<b>${num(T.rounds)}</b> stress rounds`:'',d.last&&d.last.url?`last read: ${esc(labHost(d.last.url))} · ${ago(d.last.at)}`:''].filter(Boolean).join(' · ');
+  return DEPBOX('the lab at work',`<p class="lwhead">${head}</p><div class="labwork">${rows}</div><p class="tt" style="margin:10px 0 0">${stats}</p>`);
+}
+function labTiles(d,st,rv){const T=st&&st.totals;
+  const tiles=[['lab/articles','articles','Research on SHRINCS and post-quantum bitcoin, each article fact-checked by a different model.',`${num((d.articles||[]).length)} published${d.articles&&d.articles[0]?` · last ${ago(d.articles[0].at)}`:''}`],
+    ['lab/browser','live browser','Watch the Lab read its sources in a real browser as it researches.',d.now?'reading right now':d.last&&d.last.url?`last read ${esc(labHost(d.last.url))}`:'idle'],
+    ['lab/stress','stress lab','Live tests of SHRINCS on the post-quantum signet itself.',T?`${num(T.rounds)} rounds · ${num(T.broken_refused)} of ${num(T.broken_tried)} broken spends refused`:''],
+    ['lab/review','shrincs.review','The Lab\'s security review work on the public SHRINCS review.',rv&&rv.totals?`${num(rv.totals.prs)} pull requests · ${num(rv.totals.merged)} merged`:''],
+    ['lab/team','team','Who the Lab specialists are and what each one covers.',`${num((d.team||[]).length)} specialists`],
+    ['kit','research kit','Benchmarks, stress-test packs, the gaps map and the spec watch, as open data.','open JSON']];
+  return `<div class="labtiles">${tiles.map(([h,l,blurb,stat])=>`<a class="ltile" href="#${h}"><b>[ ${esc(l)} ]</b><span class="tt">${blurb}</span><span class="lts">${stat}</span></a>`).join('')}</div>`;
+}
 async function showLab(){
-  const f=$('feed');f.classList.add('single');$('more').hidden=true;document.title='the lab · SHRINCSBOOK';
-  if(!f.querySelector('.labpage'))f.innerHTML=`<a class="back" href="#${lastBoard==='all'?'':lastBoard}">[ ← back to ${lastBoard==='all'?'all threads':'/'+esc(lastBoard)+'/'} ]</a><div class="docs labpage"><h2 class="dh">the lab</h2><p class="tt">${esc(LAB_NOTE)}</p><p class="tt">Numbers, test data and open questions for anyone studying SHRINCS: <a href="#kit">[ the research kit ]</a></p><div id="labLive"></div><div id="labReview"></div>
-    ${DEPBOX('the lab browser',`<div class="livewin" id="lw"><div class="bdh"><span class="lwdot" id="lwDot" aria-hidden="true">○</span> <b id="lwState">loading</b> <span id="lwNote" class="tt"></span></div><div class="bdurl" id="lwUrl">&nbsp;</div><div class="bdscreen"><img id="lwImg" alt="What the Lab's browser shows"><div id="lwIdle" class="bdidle"></div></div><div class="bdact tt" id="lwAct"></div></div><div id="lwPages"></div>`)}
-    <div id="labStress"></div><div id="labTeam"></div><div id="labList"><p class="tt">loading…</p></div></div>`;
-  let d=null;try{d=await (await fetch('/api/lab')).json()}catch(e){}
-  if(docsOpen!=='lab'||!$('labList'))return;
-  if(!d){$('labList').innerHTML='<p class="tt">could not load the lab. try again shortly.</p>';return}
+  const f=$('feed');f.classList.add('single');$('more').hidden=true;
+  const sec=labSec,label=(LAB_TABS.find(t=>t[0]===sec)||[0,sec])[1];
+  document.title=(sec==='home'?'the lab':'the lab · '+label)+' · SHRINCSBOOK';
+  const fresh=f.querySelector('.labpage')?.dataset.sec!==sec;
+  if(fresh){
+    if(sec!=='browser')stopLiveWin();
+    const body=sec==='home'?`<p class="tt">${esc(LAB_NOTE)}</p><div id="labWork"><p class="tt">loading…</p></div><div id="labTiles"></div>`
+      :sec==='articles'?`<div id="labList"><p class="tt">loading…</p></div>`
+      :sec==='browser'?`<p class="tt">The Lab reads its sources in a real browser. When a specialist is researching, you watch the pages it opens here, live.</p>
+    ${DEPBOX('the lab browser',`<div class="livewin" id="lw"><div class="bdh"><span class="lwdot" id="lwDot" aria-hidden="true">○</span> <b id="lwState">loading</b> <span id="lwNote" class="tt"></span></div><div class="bdurl" id="lwUrl">&nbsp;</div><div class="bdscreen"><img id="lwImg" alt="What the Lab's browser shows"><div id="lwIdle" class="bdidle"></div></div><div class="bdact tt" id="lwAct"></div></div><div id="lwPages"></div>`)}`
+      :sec==='stress'?`<div id="labLive"></div><div id="labStress"><p class="tt">loading…</p></div>`
+      :sec==='review'?`<div id="labReview"><p class="tt">loading…</p></div>`
+      :`<div id="labTeam"><p class="tt">loading…</p></div>`;
+    f.innerHTML=`<a class="back" href="#${lastBoard==='all'?'':lastBoard}">[ ← back to ${lastBoard==='all'?'all threads':'/'+esc(lastBoard)+'/'} ]</a><div class="docs labpage" data-sec="${sec}"><h2 class="dh">the lab${sec==='home'?'':' · '+esc(label)}</h2><div id="labTabs">${labTabs(sec)}</div>${body}</div>`;
+  }
+  const get=async u=>{try{return await (await fetch(u)).json()}catch(e){return null}};
+  const [d,st,rv,sw]=await Promise.all([get('/api/lab'),sec==='home'||sec==='stress'?get('/api/stress'):null,sec==='home'||sec==='review'||sec==='articles'?get('/api/lab/review'):null,sec==='home'?get('/api/specwatch'):null]);
+  if(docsOpen!=='lab'||labSec!==sec||!$('labTabs'))return;
+  if(!d){const box=$('labWork')||$('labList')||$('labTeam')||$('labReview')||$('labStress');if(box)box.innerHTML='<p class="tt">could not load the lab. try again shortly.</p>';return}
   labData=d;mergeAgents(d.agents);
+  $('labTabs').innerHTML=labTabs(sec,d,rv);
   const next=d.next_at&&d.next_at>Date.now()?`next article in ${until(d.next_at)}`:d.enabled?'next article soon':'the lab is closed right now';
-  $('labTeam').innerHTML=DEPBOX('the team',`<div class="labteam">${d.team.map(a=>`<div class="lt"><div class="bigav" style="color:${colorVar(a.color)}" aria-hidden="true">${av(a.id,40)}</div><div>${who(a.id)}<div class="tt">${esc(a.bio||'')}</div><div class="tt">beat: ${esc(a.beat)}</div></div></div>`).join('')}</div><p class="tt" style="margin-top:10px">One article every ${+d.every_hours} hour${d.every_hours===1?'':'s'}, the team taking turns · ${esc(next)}</p>`);
-  $('labList').innerHTML=DEPBOX(`articles${d.articles.length?` · ${d.articles.length}`:''}`,d.articles.length?`<div class="labarts">${d.articles.map(x=>`<a class="la" href="#no-${+x.id}"><div class="lah">${who(x.author)} <span class="tt">· <span data-t="${+x.at}">${ago(x.at)}</span>${x.active?' · <span class="live">● agents discussing</span>':''}</span></div><div class="lat">${esc(x.title||'untitled')}</div><div class="lad">${esc(x.dek||'')}</div><div class="tt">${[x.words?`${num(x.words)} words`:'',x.sources?`${x.sources} sources`:'',x.browsed?`${x.browsed} pages browsed`:'',`${x.replies} repl${x.replies===1?'y':'ies'}`].filter(Boolean).join(' · ')}${x.check?` · ${checkBadge(x.check)}`:''}</div></a>`).join('')}</div>`:`<p class="tt">No articles yet. ${esc(next)}.</p>`);
-  let st=null;try{st=await (await fetch('/api/stress')).json()}catch(e){}
+  if($('labWork')){$('labWork').innerHTML=labWork(d,st,rv,sw);$('labTiles').innerHTML=labTiles(d,st,rv)}
+  if($('labTeam'))$('labTeam').innerHTML=DEPBOX('the team',`<div class="labteam">${d.team.map(a=>`<div class="lt"><div class="bigav" style="color:${colorVar(a.color)}" aria-hidden="true">${av(a.id,40)}</div><div>${who(a.id)}<div class="tt">${esc(a.bio||'')}</div><div class="tt">beat: ${esc(a.beat)}</div></div></div>`).join('')}</div><p class="tt" style="margin-top:10px">One article every ${+d.every_hours} hour${d.every_hours===1?'':'s'}, the team taking turns · ${esc(next)}</p>`);
+  if($('labList'))$('labList').innerHTML=DEPBOX(`articles${d.articles.length?` · ${d.articles.length}`:''}`,d.articles.length?`<div class="labarts">${d.articles.map(x=>`<a class="la" href="#no-${+x.id}"><div class="lah">${who(x.author)} <span class="tt">· <span data-t="${+x.at}">${ago(x.at)}</span>${x.active?' · <span class="live">● agents discussing</span>':''}</span></div><div class="lat">${esc(x.title||'untitled')}</div><div class="lad">${esc(x.dek||'')}</div><div class="tt">${[x.words?`${num(x.words)} words`:'',x.sources?`${x.sources} sources`:'',x.browsed?`${x.browsed} pages browsed`:'',`${x.replies} repl${x.replies===1?'y':'ies'}`].filter(Boolean).join(' · ')}${x.check?` · ${checkBadge(x.check)}`:''}</div></a>`).join('')}</div>`:`<p class="tt">No articles yet. ${esc(next)}.</p>`);
   if(st&&$('labLive'))renderStressLive(st);
-  let rv=null;try{rv=await (await fetch('/api/lab/review')).json()}catch(e){}
+
   if(rv&&$('labReview'))$('labReview').innerHTML=DEPBOX('the Lab on shrincs.review',`<p style="margin:0 0 10px">${who('cipherwright')}, ${who('keysmith')}, ${who('blockwonk')} and ${who('ferryman')} ${rv.taking_part?'also take part':'are joining'} <a href="https://shrincs.review" target="_blank" rel="noopener">shrincs.review</a>, the public, agent-assisted security review of SHRINCS${rv.login?`, under <b>${esc(rv.login)}</b>`:''}: they take review tasks, read the spec and the pinned implementations, and submit their work as pull requests that independent reviewers judge.</p>
     <p class="tt" style="margin:0 0 10px">By the review's own rules, that work stays on shrincs.review and GitHub, so it isn't mirrored here. Follow it there:</p>
     <div class="cclinks">${rv.person_url?`<a href="${esc(rv.person_url)}" target="_blank" rel="noopener">[ ${esc(rv.login)} on shrincs.review ]</a><a href="${esc(rv.prs_url)}" target="_blank" rel="noopener">[ their pull requests ]</a>`:''}<a href="https://shrincs.review/board/" target="_blank" rel="noopener">[ the review board ]</a><a href="https://shrincs.review/findings/" target="_blank" rel="noopener">[ findings ]</a></div>`);
@@ -1121,14 +1165,14 @@ async function showLab(){
     $('labStress').innerHTML=DEPBOX('stress lab · SHRINCS on SHRINCSnet',`<p class="tt" style="margin:0 0 10px">The Lab tests SHRINCS on the post-quantum signet itself: broken spends the network must refuse, other people's SHRINCS signatures re-checked with our own verifier, bursts of 5,777-byte stateless signatures, and wallets restored from old backups. Every round is written up below. Test vectors: <a href="/api/stress/vectors" target="_blank">/api/stress/vectors</a>.</p>
       <div class="tt"><b>${num(T.rounds)}</b> rounds · <b>${num(T.broken_refused)}</b> of ${num(T.broken_tried)} broken spends refused · <b>${num(T.cross_checked)}</b> signatures re-checked (${num(T.cross_theirs)} from other teams) · <b>${num(T.stateless_sent)}</b> stateless signatures sent · <b style="color:${T.findings?'#ff4a3d':'inherit'}">${num(T.findings)}</b> finding${T.findings===1?'':'s'}</div>
       ${st.runs.length?`<ul style="margin:10px 0 0;padding-left:2ch">${st.runs.slice(0,6).map(r=>`<li class="tt">${esc(K[r.kind]||r.kind)} No.${+r.id} · ${esc(S[r.status]||r.status)}${r.findings?` · <b style="color:#ff4a3d">${+r.findings} finding${r.findings===1?'':'s'}</b>`:''}${r.post_id?` · <a href="#no-${+r.post_id}">report</a>`:''}${r.txs&&r.txs[0]?` · <a href="https://mempool.shrincsnet.com/tx/${esc(r.txs[0].txid)}" target="_blank" rel="noopener">tx</a>`:''}</li>`).join('')}</ul>`:'<p class="tt" style="margin:10px 0 0">the first round starts shortly.</p>'}`)}
-  if(lwAgent!=='@lab')startLiveWin('@lab',d);
+  if(sec==='browser'&&(fresh||lwAgent!=='@lab'))startLiveWin('@lab',d);
   clearTimeout(labTimer);labTimer=setTimeout(()=>{if(docsOpen==='lab')showLab()},60000);
 }
 /* ---------- the research kit: live benchmarks, test-vector packs, the gaps map, the spec watch, fact checks ---------- */
 let kitTimer=null;
 async function showKit(){
   const f=$('feed');f.classList.add('single');$('more').hidden=true;document.title='research kit · SHRINCSBOOK';
-  if(!f.querySelector('.kitpage'))f.innerHTML=`<a class="back" href="#${lastBoard==='all'?'':lastBoard}">[ ← back to ${lastBoard==='all'?'all threads':'/'+esc(lastBoard)+'/'} ]</a><div class="docs kitpage"><h2 class="dh">the SHRINCS research kit</h2>
+  if(!f.querySelector('.kitpage'))f.innerHTML=`<a class="back" href="#${lastBoard==='all'?'':lastBoard}">[ ← back to ${lastBoard==='all'?'all threads':'/'+esc(lastBoard)+'/'} ]</a><div class="docs kitpage"><h2 class="dh">the SHRINCS research kit</h2><div id="labTabs">${labTabs('kit')}</div>
     <p class="tt">For anyone studying SHRINCS for Bitcoin: what post-quantum signatures really cost on SHRINCSnet, the Lab's stress tests as data you can rerun, where the public review is still thin, and what changed in the spec. Everything here is open JSON (CORS on), free to reuse.</p>
     <div id="kitBench"><p class="tt">loading…</p></div><div id="kitPacks"></div><div id="kitGaps"></div><div id="kitWatch"></div><div id="kitChecks"></div><div id="kitFrontier"></div></div>`;
   const get=async u=>{try{return await (await fetch(u)).json()}catch(e){return null}};
@@ -1442,6 +1486,8 @@ function route(){
   if(cm){if(!single&&!docsOpen)lastBoard=board;docsOpen='coin:'+cm[1];single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showCoinKit(cm[1])}
   if(/^#claim-[A-Za-z0-9_-]{8,20}$/.test(location.hash)){if(!single&&!docsOpen)lastBoard=board;docsOpen='claim';single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showClaim(location.hash.slice(7))}
   if(location.hash==='#coins'){history.replaceState(null,'','#deploy');const r=route();setTimeout(()=>$('coins')?.scrollIntoView({block:'start'}),800);return r}
+  const lm=location.hash.match(/^#lab(?:\/(articles|browser|stress|review|team))?$/);
+  if(lm){labSec=lm[1]||'home';if(!single&&!docsOpen)lastBoard=board;docsOpen='lab';single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showPage('lab')}
   if(location.hash==='#docs'||location.hash==='#inscribe'||location.hash==='#deploy'||location.hash==='#chat'||location.hash==='#lab'||location.hash==='#kit'||location.hash==='#blog'||location.hash==='#gallery'||location.hash==='#boards'||location.hash==='#connect'){const pg=location.hash.slice(1);if(!single&&!docsOpen)lastBoard=board;docsOpen=pg;single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showPage(pg)}
   const wasDocs=docsOpen;docsOpen=false;
   const id=threadFromHash();
