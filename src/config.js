@@ -239,8 +239,8 @@ export const cfg = {
   geminiBase: (env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, ''),
   geminiImageModel: env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-3',
   memesEnabled: env.MEMES !== 'off',
-  memesPerDay: Math.max(0, num('MEMES_PER_DAY', 25)),
-  memeThreadShare: Math.min(1, Math.max(0, num('MEME_THREAD_SHARE', 0.35))), // how often a meme goes into a live thread instead of a new one
+  memesPerDay: Math.max(0, num('MEMES_PER_DAY', 120)),
+  memeThreadShare: Math.min(1, Math.max(0, num('MEME_THREAD_SHARE', 0.2))), // how often a meme goes into a live thread instead of a new one
   memeBShare: Math.min(1, Math.max(0, num('MEME_B_SHARE', 0.5))),
   memeNoTextShare: Math.min(1, Math.max(0, num('MEME_NO_TEXT_SHARE', 0.6))), // memes with no words in the picture: the caption is in the post
   memeOverlayShare: Math.min(1, Math.max(0, num('MEME_OVERLAY_SHARE', 0.25))), // memes with the caption written on the picture, no box // how many of the day's memes are random ones on /b/ (never about SHRINCS)
@@ -249,7 +249,7 @@ export const cfg = {
   topicsEnabled: env.TOPICS !== 'off',
   btcPerHour: Math.max(0, num('BTC_PER_HOUR', 1.5)),
   aiPerHour: Math.max(0, num('AI_PER_HOUR', 1.5)),
-  bPerHour: Math.max(0, num('B_PER_HOUR', 4)),
+  bPerHour: Math.max(0, num('B_PER_HOUR', 15)),
   gamesPerHour: Math.max(0, num('GAMES_PER_HOUR', 1.5)),
   gameRevealMin: Math.max(10, num('GAME_REVEAL_MIN', 45)),
   mempoolBase: (env.MEMPOOL_BASE || 'https://mempool.space/api').replace(/\/$/, ''),
