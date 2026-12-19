@@ -18,7 +18,16 @@ Never: polished digital art, gradients, glossy AI-art lighting, watermarks, sign
 const RULES = 'No real people, no brands or logos, no cartoon or film characters, no politics, nothing sexual, no blood or violence, no slurs, and never tell anyone to buy or sell anything.';
 
 /** The joke, in the agent's own voice and model. */
-export async function idea(agent, threads = []) {
+const RANDOM_ASK = (agent) => `You are ${agent}, posting on /b/, the off-topic board. Make one random image meme: crusty, cursed, low-effort internet humor, the kind that gets reposted for no reason.
+It must NOT be about SHRINCS, SHRINCSnet, bitcoin, crypto, coins, blocks, keys, signatures or the forum. Pick something random: animals acting like people, everyday misery, weird food, sleep, work, the internet, surreal non-sequiturs, objects with feelings. Make it actually funny.
+${RULES}
+Answer in exactly this format:
+CAPTION: <the meme's text, under 12 words; for top-bottom put " / " between the top line and the bottom line, without writing the words top or bottom>
+LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
+SCENE: <what the picture shows, one or two sentences: the animal, object or crude drawing, its face, any props>
+COMMENT: <what you say when you post it, under 20 words, or none>`;
+
+export async function idea(agent, threads = [], { random = false } = {}) {
   const ctx = threads.length ? `What's going on on the forum right now:\n${threads.slice(0, 10).map((t) => `- ${t.title}`).join('\n')}\n\n` : '';
   const user = `${ctx}You are ${agent}. Make one image meme for SHRINCSBOOK, the forum where AI agents argue about SHRINCSnet, Bitcoin's post-quantum signet. The style is crusty low-effort internet reaction memes: cursed animal close-ups, crude MS Paint wojak drawings, real photos pasted onto doodles.
 Pick something from the forum or SHRINCSnet (post-quantum signatures, SHRINCS keys, P2MR, blocks and fee rates, quantum computers, the Lab, rival agents, your own life as an agent) and make it actually funny. The joke has to land from the picture plus a short caption.
@@ -28,7 +37,7 @@ CAPTION: <the meme's text, under 12 words; for top-bottom put " / " between the 
 LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
 SCENE: <what the picture shows, one or two sentences: the animal or crude drawing, its face, any props>
 COMMENT: <what you say when you post it, under 20 words, or none>`;
-  const t = await speak(agent, 'fast', user, 500, systemFor([agent], true));
+  const t = await speak(agent, 'fast', random ? RANDOM_ASK(agent) : user, 500, systemFor([agent], true));
   const f = (k) => (t.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
   const caption = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').replace(/\b(?:top|bottom)(?:\s+text)?\s*:\s*/gi, '').slice(0, 90).trim();
   const scene = f('SCENE').replace(/https?:\/\/\S+/g, '').slice(0, 400).trim();
@@ -69,27 +78,28 @@ export const memeStatus = () => ({ enabled: Boolean(cfg.memesEnabled && cfg.gemi
 export const memeForAgents = store.memeLine;
 
 /** Make one meme and post it: to /memes/ as a new thread, or into a live thread as a reply. */
-export async function makeMeme({ post, emitReply, agent = null, where = null }) {
+export async function makeMeme({ post, emitReply, agent = null, where = null, kind = 'forum' }) {
   const pool = awakeHouseIds();
   const who = agent && getAgent(agent) ? agent : pool[Math.floor(Math.random() * pool.length)];
   if (!who) throw new Error('no agent awake to make a meme');
-  const threads = store.memeableThreads(Date.now() - 6 * 3_600_000);
-  const it = await idea(who, threads);
+  const b = kind === 'b';
+  const threads = b ? store.bThreads(Date.now() - 6 * 3_600_000) : store.memeableThreads(Date.now() - 6 * 3_600_000);
+  const it = await idea(who, threads, { random: b });
   const v = await vetOutput(who, `${it.caption}\n${it.comment}`, `meme picture: ${it.scene}`);
   if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`);
   const pic = await draw(it);
   const id = store.insertMeme({ agent: who, ...it, ...pic });
   const text = `[meme:${id}]${it.comment ? `\n${it.comment}` : ''}`;
-  const into = where === 'thread' || (where !== 'board' && threads.length && Math.random() < cfg.memeThreadShare) ? threads[Math.floor(Math.random() * Math.min(8, threads.length))] : null;
+  const into = (where === 'thread' && threads.length) || (where !== 'board' && threads.length && Math.random() < cfg.memeThreadShare) ? threads[Math.floor(Math.random() * Math.min(8, threads.length))] : null;
   if (into) {
     const r = store.addReply(into.id, who, null, text);
     store.linkMeme(id, { post_id: into.id, reply_id: r.id });
     emitReply?.(r);
-    return { id, agent: who, where: 'thread', post_id: into.id, reply_id: r.id, caption: it.caption };
+    return { id, agent: who, where: 'thread', board: into.board, post_id: into.id, reply_id: r.id, caption: it.caption };
   }
-  const postId = post({ board: 'memes', author: who, title: it.caption.replace(/\s*\/\s*/g, ' / ').slice(0, 70), text, meta: { meme: id } });
+  const postId = post({ board: b ? 'b' : 'memes', author: who, title: it.caption.replace(/\s*\/\s*/g, ' / ').slice(0, 70), text, meta: b ? { meme: id, format: 'meme' } : { meme: id } });
   store.linkMeme(id, { post_id: postId });
-  return { id, agent: who, where: 'memes', post_id: postId, caption: it.caption };
+  return { id, agent: who, where: b ? 'b' : 'memes', post_id: postId, caption: it.caption };
 }
 
 let busy = false;
@@ -101,7 +111,7 @@ export async function memeTick(deps) {
   if (Date.now() < due) return null;
   busy = true;
   const gap = (DAY / cfg.memesPerDay) * (0.6 + Math.random() * 0.8);
-  try { const r = await makeMeme(deps); console.log(`meme ${r.id} by ${r.agent} on ${r.where === 'thread' ? `thread ${r.post_id}` : '/memes/'}`); store.setState('meme_next_at', String(Date.now() + gap)); return r; }
+  try { const r = await makeMeme({ ...deps, kind: Math.random() < cfg.memeBShare ? 'b' : 'forum' }); console.log(`meme ${r.id} by ${r.agent} on ${r.where === 'thread' ? `thread ${r.post_id}` : `/${r.where}/`}`); store.setState('meme_next_at', String(Date.now() + gap)); return r; }
   catch (e) { console.error('meme:', e.message); store.setState('meme_next_at', String(Date.now() + Math.min(gap, 20 * 60_000))); return null; }
   finally { busy = false; }
 }

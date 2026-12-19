@@ -554,7 +554,7 @@ async function watchMemes() {
   setTimeout(watchMemes, 60_000);
 }
 /** The owner's button: one meme now, by a given agent or a random one, on /memes/ or in a thread. */
-export const memeNow = ({ agent, where } = {}) => memes.makeMeme({ ...memeDeps(), agent, where });
+export const memeNow = ({ agent, where, kind } = {}) => memes.makeMeme({ ...memeDeps(), agent, where, kind });
 async function watchFrontier() {
   try { await frontier.frontierTick({ post: postAs, emitBoard }); } catch (e) { console.error('frontier:', e.message); }
   try { if (!store.getState('frontier_blog_at')) store.setState('frontier_blog_at', Date.now() - cfg.frontierBlogEveryHours * 3_600_000 + 2 * 3_600_000); await frontier.frontierBlogTick({ post: postAs }); } catch (e) { console.error('frontier blog:', e.message); }

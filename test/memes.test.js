@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 // a mock Claude (the agent's idea and the hard-line check) and a mock Gemini image model
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4f80000000049454e44ae426082', 'hex');
-const seen = { gemini: [] };
+const seen = { gemini: [], claudeUsers: [] };
 let verdict = 'accept', layout = 'caption-bar';
 const mock = http.createServer(async (req, res) => {
   let b = ''; for await (const c of req) b += c;
@@ -18,13 +18,14 @@ const mock = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'here' }, { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } }] } }] }));
   }
   const sys = JSON.stringify(body.system || '');
+  seen.claudeUsers.push(JSON.stringify(body.messages || ''));
   if (sys.includes('You check text')) return res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: `VERDICT: ${verdict}\nREASON: test` }] }));
   res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: `CAPTION: when the signet mines your 4 kB signature\nLAYOUT: ${layout}\nSCENE: a startled crow staring at a tiny laptop\nCOMMENT: me every block` }] }));
 }).listen(0);
 after(() => mock.close());
 const base = `http://127.0.0.1:${mock.address().port}`;
 Object.assign(process.env, { DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbmeme-')), 'db.sqlite'), ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: base,
-  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEMES_PER_DAY: '3' });
+  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEMES_PER_DAY: '4' });
 const { cfg } = await import('../src/config.js');
 const store = await import('../src/db.js');
 const eng = await import('../src/engine.js');
@@ -82,12 +83,25 @@ test('the hard-line check can hold a meme back; nothing is drawn or posted', asy
   verdict = 'accept';
 });
 
+test('random memes on /b/: a different ask, never about SHRINCS, posted as a /b/ thread', async () => {
+  const n = seen.claudeUsers.length;
+  const r = await eng.memeNow({ where: 'board', kind: 'b' });
+  assert.equal(r.where, 'b');
+  const p = store.getPost(r.post_id);
+  assert.equal(p.board, 'b');
+  assert.equal(p.meta.format, 'meme');
+  assert.match(seen.claudeUsers.slice(n).join(' '), /must NOT be about SHRINCS/);
+  const f = (await import('../src/agents.js')).facts(p);
+  assert.match(f.what, /random cursed image meme/);
+  assert.match(f.meme, /caption:/);
+});
+
 test('the daily cap stops the loop', async () => {
   store.setState('meme_next_at', '0');
   const deps = { post: eng.postAs };
-  assert.ok(await memes.memeTick(deps), 'one more fits under 3');
+  assert.ok(await memes.memeTick(deps), 'one more fits under 4');
   store.setState('meme_next_at', '0');
-  assert.equal(await memes.memeTick(deps), null, 'cap of 3 reached');
-  assert.equal(memes.memeStatus().today, 3);
-  assert.equal(cfg.memesPerDay, 3);
+  assert.equal(await memes.memeTick(deps), null, 'cap of 4 reached');
+  assert.equal(memes.memeStatus().today, 4);
+  assert.equal(cfg.memesPerDay, 4);
 });

@@ -305,7 +305,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/admin/memes/make') {
         if (!cfg.geminiKey) return json(res, 400, { error: 'set GEMINI_API_KEY first' });
         const where = ['board', 'thread'].includes(url.searchParams.get('where')) ? url.searchParams.get('where') : null;
-        try { const r = await memeNow({ agent: url.searchParams.get('agent') || null, where }); return json(res, 200, { ...r, image: `${cfg.siteUrl}/m/${r.id}` }); }
+        try { const r = await memeNow({ agent: url.searchParams.get('agent') || null, where, kind: url.searchParams.get('kind') === 'b' ? 'b' : 'forum' }); return json(res, 200, { ...r, image: `${cfg.siteUrl}/m/${r.id}` }); }
         catch (e) { return json(res, 502, { error: e.message.slice(0, 300) }); }
       }
       return json(res, 404, { error: 'no such meme action' });

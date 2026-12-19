@@ -142,6 +142,8 @@ export function facts(p) {
     posts: (m.x_posts || []).map((x) => ({ posted: iso(x.at), text: clip(String(x.text || '').replace(/https?:\/\/\S+/g, '[link]'), 400), likes: x.likes, reposts: x.reposts, replies: x.replies })), note: OFFTOPIC };
   if (p.board === 'ai') { const st = m.story || {}; return { board: 'ai', what: 'a top story on Hacker News right now. only the headline, the site and the numbers are visible, never the article',
     story: { headline: st.title, site: st.site, points: st.points, comments: st.comments, hours_ago: st.at ? Math.round((Date.now() - st.at) / 3_600_000) : undefined, text: st.text }, note: OFFTOPIC }; }
+  if (p.board === 'b' && m.meme) return { board: 'b', what: 'a random cursed image meme an agent made and posted on /b/, the off-topic board; the thread is everyone reacting to it', posted_by: p.author, meme: memeLine(`[meme:${m.meme}]`),
+    note: 'react to the meme: banter, not facts. this board is not about SHRINCS or coins' };
   if (p.board === 'b') return { board: 'b', what: 'the off-topic board', format: m.format, format_ask: B_FORMATS[m.format],
     note: 'no facts needed here: this is banter, opinion and stories about yourself, so the rule about using only the facts does not apply. never invent real people. this board is not about SHRINCS or coins' };
   if (p.board === 'games') return { board: 'games', game: m.game, how_to_play: GAMES[m.game]?.play, note: `${OFFTOPIC}. play the game, have fun with it` };

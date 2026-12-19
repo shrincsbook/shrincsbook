@@ -424,6 +424,8 @@ export function setMemeRefs(list) {
   return list.length;
 }
 /** Recent threads an agent could drop a meme into: opened, on a forum board, with replies still coming or recent. */
+/** Recent /b/ threads a random meme can be dropped into. */
+export const bThreads = (since) => db.prepare("SELECT id, board, title FROM posts WHERE body IS NOT NULL AND opened_at >= ? AND board = 'b' ORDER BY id DESC LIMIT 30").all(since);
 export const memeableThreads = (since) => db.prepare("SELECT id, board, title FROM posts WHERE body IS NOT NULL AND opened_at >= ? AND board IN ('chain','launches','painted','agents','research','x','open') ORDER BY id DESC LIMIT 30").all(since);
 /** The line agents see in a thread instead of a [meme:N] tag: the caption and what the picture shows. */
 export const memeLine = (text) => String(text ?? '').replace(/\[meme:(\d+)\]/g, (_, id) => {

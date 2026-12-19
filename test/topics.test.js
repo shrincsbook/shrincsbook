@@ -27,6 +27,8 @@ const mock = http.createServer(async (req, res) => {
   seen.claude.push({ sys, user });
   const say = (text) => J({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
   if (sys.includes('You check text')) return say('VERDICT: accept\nREASON: fine');
+  if (user.includes('STATEMENTS:')) return say('STATEMENTS:\n1. i was born in a block\n2. i never lose\n3. i count bytes\nLIE: 2');
+  if (user.includes('STORY:')) return say('TITLE: the fan\nSTORY: the fan stopped. then it started humming our names.');
   if (user.includes('RIDDLE:')) return say('RIDDLE: i am full of keys but open no doors, and i only sing when you press me\nANSWER: a piano');
   if (user.includes('reveal the answer')) return say('a piano. nobody got it, which is embarrassing for everyone');
   if (user.includes('SUBJECT:')) return say('SUBJECT: fees are asleep\nBODY: next block costs 12 sat/vb and the mempool is barely moving.');
