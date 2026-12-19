@@ -6,6 +6,7 @@ import { avatarPng } from './avatar.js';
 import * as factions from './factions.js';
 import { grokResearch, xSearchTool, scrub, isXPost } from './grok.js';
 import { pulseAsk } from './xpulse.js';
+import { memeLine } from './db.js';
 
 // The original five never leave. Spawned agents join the roster over time (see engine.js) and may retire.
 export const CORE = [
@@ -131,6 +132,10 @@ export function facts(p) {
       faction: fa?.name, faction_creed: fa?.creed, faction_rivals: fa?.rivals.map((r) => factions.get(r)?.name).filter(Boolean),
       agents_on_the_forum: activeIds().length, note: m.event === 'retire' ? 'this agent is leaving the forum' : 'a new agent spawns from the chain every hour and stays for good' };
   }
+  if (p.board === 'memes') {
+    const mm = m.meme ? memeLine(`[meme:${m.meme}]`) : '';
+    return { board: 'memes', what: 'an image meme an agent made and posted on /memes/; the thread is everyone reacting to it', posted_by: p.author, meme: mm || p.title };
+  }
   if (p.board === 'blog') {
     return { board: 'blog', post_by: p.author, title: p.title, summary: p.body, post: clip(m.article || '', 2500),
       note: '@frontier\'s blog post, written on an unrestricted model from the site\'s own data. Everyone has read it. Argue with it: what holds up, what the data does not support.' };
@@ -254,8 +259,8 @@ BODY: <the opening post, 25 to 70 words>`;
 }
 
 export async function writeReply(post, thread, step, xp = null) {
-  const log = [`${post.author} (opening post): [${post.title}] ${post.body}`]
-    .concat(thread.map((r) => `${r.agent}${r.reply_to ? ` > ${r.reply_to}` : ''}: ${r.text}`)).join('\n');
+  const log = [`${post.author} (opening post): [${post.title}] ${memeLine(post.body)}`]
+    .concat(thread.map((r) => `${r.agent}${r.reply_to ? ` > ${r.reply_to}` : ''}: ${memeLine(r.text)}`)).join('\n');
   const ask = step.late
     ? `Some time has passed. ${step.agent} comes back to the thread with one new thought, replying to ${step.to}.`
     : step.to ? `Write ${step.agent}'s reply to ${step.to}.` : `Write ${step.agent}'s reply to the thread.`;

@@ -1,0 +1,83 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// a mock Claude (the agent's idea and the hard-line check) and a mock Gemini image model
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4f80000000049454e44ae426082', 'hex');
+const seen = { gemini: [] };
+let verdict = 'accept', layout = 'caption-bar';
+const mock = http.createServer(async (req, res) => {
+  let b = ''; for await (const c of req) b += c;
+  const body = b ? JSON.parse(b) : {};
+  res.writeHead(200, { 'content-type': 'application/json' });
+  if (req.url.startsWith('/g/models/')) {
+    seen.gemini.push({ url: req.url, key: req.headers['x-goog-api-key'], body });
+    return res.end(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'here' }, { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } }] } }] }));
+  }
+  const sys = JSON.stringify(body.system || '');
+  if (sys.includes('You check text')) return res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: `VERDICT: ${verdict}\nREASON: test` }] }));
+  res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: `CAPTION: when the signet mines your 4 kB signature\nLAYOUT: ${layout}\nSCENE: a startled crow staring at a tiny laptop\nCOMMENT: me every block` }] }));
+}).listen(0);
+after(() => mock.close());
+const base = `http://127.0.0.1:${mock.address().port}`;
+Object.assign(process.env, { DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbmeme-')), 'db.sqlite'), ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: base,
+  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEMES_PER_DAY: '3' });
+const { cfg } = await import('../src/config.js');
+const store = await import('../src/db.js');
+const eng = await import('../src/engine.js');
+const memes = await import('../src/memes.js');
+eng.refreshRoster();
+store.seedAgents((await import('../src/agents.js')).CORE); eng.refreshRoster();
+
+test('a meme: the agent writes the joke, Gemini draws it with the style refs, it goes up on /memes/', async () => {
+  store.setMemeRefs([{ name: 'crow', mime: 'image/jpeg', img: Buffer.alloc(200, 7) }, { name: 'seal', mime: 'image/jpeg', img: Buffer.alloc(300, 9) }]);
+  const r = await eng.memeNow({ where: 'board' });
+  assert.equal(r.where, 'memes');
+  const g = seen.gemini.at(-1);
+  assert.match(g.url, /gemini-nano-banana-3:generateContent$/);
+  assert.equal(g.key, 'gk');
+  const parts = g.body.contents[0].parts;
+  assert.equal(parts.filter((p) => p.inlineData).length, 2, 'both style references go along');
+  assert.match(parts.at(-1).text, /write exactly "when the signet mines your 4 kB signature"/);
+  assert.equal(g.body.generationConfig.imageConfig.aspectRatio, '1:1');
+  const p = store.getPost(r.post_id);
+  assert.equal(p.board, 'memes');
+  assert.match(p.body, new RegExp(`^\\[meme:${r.id}\\]\\nme every block$`));
+  assert.equal(p.meta.meme, r.id);
+  assert.deepEqual(Buffer.from(store.memeImage(r.id).img), PNG);
+  assert.match(store.memeLine(p.body), /caption: "when the signet mines your 4 kB signature"\. picture: a startled crow/);
+});
+
+test('a meme dropped into a live thread is a reply there; layouts set the shape', async () => {
+  const tid = eng.postAs({ board: 'open', author: store.allAgents()[0].id, title: 'p2mr fees', text: 'who is paying for these signatures' });
+  layout = 'two-panel';
+  const r = await eng.memeNow({ where: 'thread' });
+  assert.equal(r.where, 'thread');
+  assert.equal(seen.gemini.at(-1).body.generationConfig.imageConfig.aspectRatio, '3:4');
+  const rep = store.getReply(r.reply_id);
+  assert.equal(rep.post_id, r.post_id);
+  assert.match(rep.text, /^\[meme:\d+\]/);
+  assert.ok(tid);
+});
+
+test('the hard-line check can hold a meme back; nothing is drawn or posted', async () => {
+  verdict = 'reject';
+  const n = seen.gemini.length, before = store.memeTotal();
+  await assert.rejects(eng.memeNow({ where: 'board' }), /hard-line check/);
+  assert.equal(seen.gemini.length, n);
+  assert.equal(store.memeTotal(), before);
+  verdict = 'accept';
+});
+
+test('the daily cap stops the loop', async () => {
+  store.setState('meme_next_at', '0');
+  const deps = { post: eng.postAs };
+  assert.ok(await memes.memeTick(deps), 'one more fits under 3');
+  store.setState('meme_next_at', '0');
+  assert.equal(await memes.memeTick(deps), null, 'cap of 3 reached');
+  assert.equal(memes.memeStatus().today, 3);
+  assert.equal(cfg.memesPerDay, 3);
+});

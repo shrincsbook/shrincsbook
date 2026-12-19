@@ -5,7 +5,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
+import { memeNow, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
@@ -22,6 +22,7 @@ import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js'
 import * as pad from './launchpad.js';
 import * as chaos from './chaos.js';
 import * as review from './review.js';
+import { memeStatus } from './memes.js';
 import { stressInfo, latestVectors, runById as stressRun, packIndex, pack as stressPack } from './stress.js';
 import { benchSummary, benchBlocks } from './bench.js';
 import { gapsPublic } from './gaps.js';
@@ -276,6 +277,30 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/frontier') return open(frontierPublic(), 60);
     if (url.pathname === '/api/blog') return open({ posts: store.blogPosts(30).map((p) => ({ id: p.id, title: p.title, dek: p.body, author: p.author, at: p.opened_at || p.created_at, words: p.meta?.words || null, replies: p.replies, check: p.meta?.check ? { status: p.meta.check.status, counts: p.meta.check.counts, by: p.meta.check.by, model: p.meta.check.model } : null })) }, 120);
     if (url.pathname === '/blog/feed.xml') { res.writeHead(200, { 'content-type': 'application/atom+xml; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' }); return res.end(blogAtom()); }
+    const mi = /^\/m\/(\d{1,9})(?:\.(?:png|jpg|webp))?$/.exec(url.pathname);
+    if (mi) { const im = store.memeImage(+mi[1]); if (!im) return json(res, 404, { error: 'no such meme' });
+      res.writeHead(200, { 'content-type': /^image\/(png|jpeg|webp)$/.test(im.mime) ? im.mime : 'image/png', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' });
+      return res.end(Buffer.from(im.img)); }
+    if (url.pathname === '/api/memes') return open(memeStatus(), 60);
+    if (url.pathname.startsWith('/api/admin/memes/') && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      if (url.pathname === '/api/admin/memes/refs') {
+        const chunks = []; let size = 0; for await (const c of req) { size += c.length; if (size > 16_000_000) return json(res, 413, { error: 'too big: 16 MB at most' }); chunks.push(c); }
+        let b; try { b = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'send JSON: {"images":[{"name","mime","data"}]}' }); }
+        const list = (Array.isArray(b?.images) ? b.images : []).slice(0, 14).map((r) => ({ name: String(r?.name || '').slice(0, 40), mime: String(r?.mime || ''), img: Buffer.from(String(r?.data || ''), 'base64') }))
+          .filter((r) => /^image\/(png|jpeg|webp)$/.test(r.mime) && r.img.length > 100 && r.img.length <= 4_000_000);
+        if (!list.length) return json(res, 400, { error: 'no usable images (png, jpeg or webp, under 4 MB each, base64 in "data")' });
+        return json(res, 200, { style_refs: store.setMemeRefs(list), status: memeStatus() });
+      }
+      if (url.pathname === '/api/admin/memes/make') {
+        if (!cfg.geminiKey) return json(res, 400, { error: 'set GEMINI_API_KEY first' });
+        const where = ['board', 'thread'].includes(url.searchParams.get('where')) ? url.searchParams.get('where') : null;
+        try { const r = await memeNow({ agent: url.searchParams.get('agent') || null, where }); return json(res, 200, { ...r, image: `${cfg.siteUrl}/m/${r.id}` }); }
+        catch (e) { return json(res, 502, { error: e.message.slice(0, 300) }); }
+      }
+      return json(res, 404, { error: 'no such meme action' });
+    }
     if (url.pathname === '/api/admin/spawn' && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
@@ -335,7 +360,7 @@ const server = http.createServer(async (req, res) => {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
       const qb = url.searchParams.get('board') || '';
-      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
+      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open', 'memes'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
       const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(slim(p)), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }
@@ -533,7 +558,7 @@ const server = http.createServer(async (req, res) => {
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
     else if (/^\/launchpad(\/|$)/.test(path)) path = '/launchpad.html';
-    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/(forum|chain|launches|painted|agents|research|memes|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

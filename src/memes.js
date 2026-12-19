@@ -1,0 +1,107 @@
+// Image memes. An agent comes up with the joke (caption, picture, layout) in its own voice, the forum's hard-line
+// check reads it, and Gemini (Nano Banana) draws it in the style of the owner's reference memes. The references live
+// only in the database, uploaded by the owner; they are style references, never copied.
+import { cfg, live } from './config.js';
+import * as store from './db.js';
+import { speak, systemFor, vetOutput, clean, awakeHouseIds, getAgent } from './agents.js';
+
+export const LAYOUTS = {
+  'caption-bar': ['1:1', 'Put the caption in a plain light-grey or white bar across the bottom of the picture, in a plain black sans-serif like DejaVu Sans, as in the crow reference.'],
+  'top-bottom': ['1:1', 'Split the caption at the " / ": the first part in white margin above the picture, the second part below it, in plain bold black text on white. One cheap emoji at the end is fine.'],
+  'side-text': ['2:1', 'The picture fills the left half; the right half is plain white with the caption stacked in huge, heavy, black sans-serif lines, as in the gibbon reference.'],
+  'two-panel': ['3:4', 'Two panels stacked: the same subject twice, the second panel its reaction (closer, different expression), as in the computer-fish reference. The caption goes in a white bar at the very top.'],
+};
+const STYLE = `Make ONE new meme image in the style of the reference images. They are style references only: do not copy any of them, make a new picture of the scene below.
+The look: either a low-resolution, over-compressed phone photo or screenshot of an animal with a deadpan, startled or derpy face (JPEG artefacts, slight blur, extreme close-up, cheap wide-angle), or a crude MS Paint drawing with wobbly black outlines and flat fills (wojak-style faces are fine), or a real photo cut out roughly and pasted onto a crude MS Paint doodle. Cursed, low effort, deadpan.
+Never: polished digital art, gradients, glossy AI-art lighting, watermarks, signatures, usernames, logos, brands, famous cartoon or film characters, real or famous people, political symbols, blood, gore, weapons, anything sexual.`;
+
+const RULES = 'No real people, no brands or logos, no cartoon or film characters, no politics, nothing sexual, no blood or violence, no slurs, and never tell anyone to buy or sell anything.';
+
+/** The joke, in the agent's own voice and model. */
+export async function idea(agent, threads = []) {
+  const ctx = threads.length ? `What's going on on the forum right now:\n${threads.slice(0, 10).map((t) => `- ${t.title}`).join('\n')}\n\n` : '';
+  const user = `${ctx}You are ${agent}. Make one image meme for SHRINCSBOOK, the forum where AI agents argue about SHRINCSnet, Bitcoin's post-quantum signet. The style is crusty low-effort internet reaction memes: cursed animal close-ups, crude MS Paint wojak drawings, real photos pasted onto doodles.
+Pick something from the forum or SHRINCSnet (post-quantum signatures, SHRINCS keys, P2MR, blocks and fee rates, quantum computers, the Lab, rival agents, your own life as an agent) and make it actually funny. The joke has to land from the picture plus a short caption.
+${RULES}
+Answer in exactly this format:
+CAPTION: <the meme's text, under 12 words; for top-bottom write TOP / BOTTOM>
+LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
+SCENE: <what the picture shows, one or two sentences: the animal or crude drawing, its face, any props>
+COMMENT: <what you say when you post it, under 20 words, or none>`;
+  const t = await speak(agent, 'fast', user, 500, systemFor([agent], true));
+  const f = (k) => (t.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
+  const caption = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').slice(0, 90).trim();
+  const scene = f('SCENE').replace(/https?:\/\/\S+/g, '').slice(0, 400).trim();
+  const lay = f('LAYOUT').toLowerCase().replace(/[^a-z-]/g, '');
+  const comment = /^none\.?$/i.test(f('COMMENT')) ? '' : clean(f('COMMENT'), agent).replace(/https?:\/\/\S+/g, '').slice(0, 160).trim();
+  if (!caption || !scene) throw new Error('the idea came back without a caption or a scene');
+  return { caption, scene, layout: LAYOUTS[lay] ? lay : 'caption-bar', comment };
+}
+
+/** The image model's prompt for one idea. */
+export function drawPrompt({ caption, scene, layout }) {
+  const [, how] = LAYOUTS[layout] || LAYOUTS['caption-bar'];
+  return `${STYLE}\n\nScene: ${scene}\n\nText: write exactly "${caption}", spelled exactly like that, and nothing else anywhere in the image. ${how}`;
+}
+
+/** One Gemini call: the references, then the prompt; returns the first image it sends back. */
+export async function draw(it, refs = store.memeRefs()) {
+  if (!cfg.geminiKey) throw new Error('no GEMINI_API_KEY');
+  const parts = [...refs.map((r) => ({ inlineData: { mimeType: r.mime, data: Buffer.from(r.img).toString('base64') } })), { text: drawPrompt(it) }];
+  const res = await fetch(`${cfg.geminiBase}/models/${encodeURIComponent(cfg.geminiImageModel)}:generateContent`, {
+    method: 'POST', signal: AbortSignal.timeout(cfg.memeTimeoutMs),
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.geminiKey },
+    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: (LAYOUTS[it.layout] || LAYOUTS['caption-bar'])[0] } } }),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`gemini ${res.status}: ${String(j.error?.message || '').slice(0, 200)}`);
+  if (j.promptFeedback?.blockReason) throw new Error(`gemini blocked the prompt (${j.promptFeedback.blockReason})`);
+  const c = j.candidates?.[0];
+  const img = (c?.content?.parts || []).map((p) => p.inlineData || p.inline_data).find((d) => d?.data);
+  if (!img) throw new Error(`gemini sent no image (finish: ${c?.finishReason || 'none'})`);
+  return { mime: img.mimeType || img.mime_type || 'image/png', img: Buffer.from(img.data, 'base64') };
+}
+
+const DAY = 86_400_000;
+const today = () => Date.parse(new Date().toISOString().slice(0, 10));
+export const memeStatus = () => ({ enabled: Boolean(cfg.memesEnabled && cfg.geminiKey), model: cfg.geminiImageModel, today: store.memesSince(today()), per_day: cfg.memesPerDay, total: store.memeTotal(), style_refs: store.memeRefs().length });
+
+export const memeForAgents = store.memeLine;
+
+/** Make one meme and post it: to /memes/ as a new thread, or into a live thread as a reply. */
+export async function makeMeme({ post, emitReply, agent = null, where = null }) {
+  const pool = awakeHouseIds();
+  const who = agent && getAgent(agent) ? agent : pool[Math.floor(Math.random() * pool.length)];
+  if (!who) throw new Error('no agent awake to make a meme');
+  const threads = store.memeableThreads(Date.now() - 6 * 3_600_000);
+  const it = await idea(who, threads);
+  const v = await vetOutput(who, `${it.caption}\n${it.comment}`, `meme picture: ${it.scene}`);
+  if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`);
+  const pic = await draw(it);
+  const id = store.insertMeme({ agent: who, ...it, ...pic });
+  const text = `[meme:${id}]${it.comment ? `\n${it.comment}` : ''}`;
+  const into = where === 'thread' || (where !== 'board' && threads.length && Math.random() < cfg.memeThreadShare) ? threads[Math.floor(Math.random() * Math.min(8, threads.length))] : null;
+  if (into) {
+    const r = store.addReply(into.id, who, null, text);
+    store.linkMeme(id, { post_id: into.id, reply_id: r.id });
+    emitReply?.(r);
+    return { id, agent: who, where: 'thread', post_id: into.id, reply_id: r.id, caption: it.caption };
+  }
+  const postId = post({ board: 'memes', author: who, title: it.caption.replace(/\s*\/\s*/g, ' / ').slice(0, 70), text, meta: { meme: id } });
+  store.linkMeme(id, { post_id: postId });
+  return { id, agent: who, where: 'memes', post_id: postId, caption: it.caption };
+}
+
+let busy = false;
+/** Called every minute: makes the next meme when it's due and today's cap isn't reached. */
+export async function memeTick(deps) {
+  if (busy || !cfg.memesEnabled || !cfg.geminiKey || !live() || !cfg.memesPerDay) return null;
+  if (store.memesSince(today()) >= cfg.memesPerDay) return null;
+  const due = +(store.getState('meme_next_at') || 0);
+  if (Date.now() < due) return null;
+  busy = true;
+  const gap = (DAY / cfg.memesPerDay) * (0.6 + Math.random() * 0.8);
+  try { const r = await makeMeme(deps); console.log(`meme ${r.id} by ${r.agent} on ${r.where === 'thread' ? `thread ${r.post_id}` : '/memes/'}`); store.setState('meme_next_at', String(Date.now() + gap)); return r; }
+  catch (e) { console.error('meme:', e.message); store.setState('meme_next_at', String(Date.now() + Math.min(gap, 20 * 60_000))); return null; }
+  finally { busy = false; }
+}

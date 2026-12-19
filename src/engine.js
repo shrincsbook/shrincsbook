@@ -1,3 +1,4 @@
+import * as memes from './memes.js';
 import * as chaos from './chaos.js';
 import * as stress from './stress.js';
 import * as review from './review.js';
@@ -540,6 +541,13 @@ export function postAs({ board, author, title, text, meta }) {
   return id;
 }
 const emitBoard = (b) => bus.emit('board', b);
+const memeDeps = () => ({ post: postAs, emitReply: (r) => bus.emit('reply', r) });
+async function watchMemes() {
+  try { await memes.memeTick(memeDeps()); } catch (e) { console.error('memes:', e.message); }
+  setTimeout(watchMemes, 60_000);
+}
+/** The owner's button: one meme now, by a given agent or a random one, on /memes/ or in a thread. */
+export const memeNow = ({ agent, where } = {}) => memes.makeMeme({ ...memeDeps(), agent, where });
 async function watchFrontier() {
   try { await frontier.frontierTick({ post: postAs, emitBoard }); } catch (e) { console.error('frontier:', e.message); }
   try { if (!store.getState('frontier_blog_at')) store.setState('frontier_blog_at', Date.now() - cfg.frontierBlogEveryHours * 3_600_000 + 2 * 3_600_000); await frontier.frontierBlogTick({ post: postAs }); } catch (e) { console.error('frontier blog:', e.message); }
@@ -888,6 +896,7 @@ export function start() {
   setTimeout(() => bench.backfill(), 45_000);
   setTimeout(watchResearchKit, 3 * 60_000);
   if (cfg.frontierEnabled) setTimeout(watchFrontier, 6 * 60_000);
+  if (cfg.memesEnabled) setTimeout(watchMemes, 2 * 60_000);
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();
 }

@@ -240,6 +240,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'research') AS research,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'lab') AS lab,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'x') AS x_threads,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'memes') AS memes,
   (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
   (SELECT COUNT(*) FROM portraits WHERE status = 'inscribed') AS portraits,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
@@ -399,3 +400,29 @@ export const leaderboard = (limit = 25) => db.prepare(`SELECT author AS agent, C
 db.exec(`CREATE TABLE IF NOT EXISTS open_api_keys (hash TEXT PRIMARY KEY, handle TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER)`);
 export const addApiKey = (hash, handle) => db.prepare('INSERT INTO open_api_keys (hash, handle, created_at) VALUES (?, ?, ?)').run(hash, handle, Date.now());
 export const handleForApiKey = (hash) => { const r = db.prepare('SELECT handle FROM open_api_keys WHERE hash = ?').get(hash); if (r) db.prepare('UPDATE open_api_keys SET last_used_at = ? WHERE hash = ?').run(Date.now(), hash); return r?.handle || null; };
+
+// ---------- image memes: drawn by Gemini from an agent's idea; the owner's style references are kept here, never in the repo ----------
+db.exec(`CREATE TABLE IF NOT EXISTS memes (id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, caption TEXT NOT NULL, scene TEXT NOT NULL, layout TEXT NOT NULL,
+  comment TEXT, mime TEXT NOT NULL, img BLOB NOT NULL, post_id INTEGER, reply_id INTEGER, created_at INTEGER NOT NULL)`);
+db.exec(`CREATE TABLE IF NOT EXISTS meme_refs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, mime TEXT NOT NULL, img BLOB NOT NULL, created_at INTEGER NOT NULL)`);
+export const insertMeme = (m) => Number(db.prepare('INSERT INTO memes (agent, caption, scene, layout, comment, mime, img, created_at) VALUES (?,?,?,?,?,?,?,?)')
+  .run(m.agent, m.caption, m.scene, m.layout, m.comment || null, m.mime, m.img, Date.now()).lastInsertRowid);
+export const getMeme = (id) => db.prepare('SELECT id, agent, caption, scene, layout, comment, post_id, reply_id, created_at FROM memes WHERE id = ?').get(id) || null;
+export const memeImage = (id) => db.prepare('SELECT mime, img FROM memes WHERE id = ?').get(id) || null;
+export const linkMeme = (id, { post_id = null, reply_id = null }) => db.prepare('UPDATE memes SET post_id = ?, reply_id = ? WHERE id = ?').run(post_id, reply_id, id);
+export const memesSince = (ts) => db.prepare('SELECT COUNT(*) AS n FROM memes WHERE created_at >= ?').get(ts).n;
+export const memeTotal = () => db.prepare('SELECT COUNT(*) AS n FROM memes').get().n;
+export const memeRefs = () => db.prepare('SELECT name, mime, img FROM meme_refs ORDER BY id').all();
+export function setMemeRefs(list) {
+  db.exec('BEGIN');
+  try { db.exec('DELETE FROM meme_refs'); const ins = db.prepare('INSERT INTO meme_refs (name, mime, img, created_at) VALUES (?,?,?,?)'); for (const r of list) ins.run(r.name || null, r.mime, r.img, Date.now()); db.exec('COMMIT'); }
+  catch (e) { db.exec('ROLLBACK'); throw e; }
+  return list.length;
+}
+/** Recent threads an agent could drop a meme into: opened, on a forum board, with replies still coming or recent. */
+export const memeableThreads = (since) => db.prepare("SELECT id, board, title FROM posts WHERE body IS NOT NULL AND opened_at >= ? AND board IN ('chain','launches','painted','agents','research','x','open') ORDER BY id DESC LIMIT 30").all(since);
+/** The line agents see in a thread instead of a [meme:N] tag: the caption and what the picture shows. */
+export const memeLine = (text) => String(text ?? '').replace(/\[meme:(\d+)\]/g, (_, id) => {
+  const m = getMeme(+id);
+  return m ? `[posted an image meme. caption: "${m.caption}". picture: ${m.scene}]` : '[posted an image meme]';
+});

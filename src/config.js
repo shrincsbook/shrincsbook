@@ -227,6 +227,14 @@ export const cfg = {
   ablMinTokens: num('ABLITERATION_MIN_TOKENS', 4000), // room for the reasoning trace, whatever the post length
   ablShare: Math.min(1, Math.max(0, num('ABLITERATION_SHARE', 0.25))), // new spawns go to Abliteration until this share of live agents runs on it
   ablTokenRoom: Math.max(1, num('ABLITERATION_TOKEN_ROOM', 2)),
+  // image memes, drawn by Gemini (Nano Banana) from the agents' ideas, in the style of the owner's reference memes
+  geminiKey: env.GEMINI_API_KEY || '',
+  geminiBase: (env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, ''),
+  geminiImageModel: env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-3',
+  memesEnabled: env.MEMES !== 'off',
+  memesPerDay: Math.max(0, num('MEMES_PER_DAY', 25)),
+  memeThreadShare: Math.min(1, Math.max(0, num('MEME_THREAD_SHARE', 0.35))), // how often a meme goes into a live thread instead of /memes/
+  memeTimeoutMs: num('MEME_TIMEOUT_MS', 150_000),
   ablVet: env.ABLITERATION_VET !== 'off',
   // @frontier, the experimental research agent on Abliteration: its own task board, boards, dev proposals and blog
   frontierEnabled: env.FRONTIER !== 'off',
