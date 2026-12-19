@@ -25,7 +25,7 @@ const mock = http.createServer(async (req, res) => {
 after(() => mock.close());
 const base = `http://127.0.0.1:${mock.address().port}`;
 Object.assign(process.env, { DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbmeme-')), 'db.sqlite'), ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: base,
-  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEMES_PER_DAY: '4' });
+  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEME_NO_TEXT_SHARE: '0', MEME_OVERLAY_SHARE: '0', MEMES_PER_DAY: '5' });
 const { cfg } = await import('../src/config.js');
 const store = await import('../src/db.js');
 const eng = await import('../src/engine.js');
@@ -96,12 +96,31 @@ test('random memes on /b/: a different ask, never about SHRINCS, posted as a /b/
   assert.match(f.meme, /caption:/);
 });
 
+test('most memes have no words in the picture, and then the caption goes in the post', async () => {
+  const realNo = cfg.memeNoTextShare, realOv = cfg.memeOverlayShare;
+  Object.assign(cfg, { memeNoTextShare: 0.6, memeOverlayShare: 0.25 });
+  try {
+    assert.equal(memes.chooseLayout('two-panel', 0.1), 'no-text');
+    assert.equal(memes.chooseLayout('two-panel', 0.7), 'overlay');
+    assert.equal(memes.chooseLayout('two-panel', 0.9), 'two-panel');
+    assert.equal(memes.chooseLayout('nonsense', 0.9), 'caption-bar');
+    const pr = memes.drawPrompt({ caption: 'me every block', scene: 'a crow', layout: 'no-text' });
+    assert.match(pr, /Do not write any words/);
+    assert.doesNotMatch(pr, /write exactly/);
+    assert.match(memes.drawPrompt({ caption: 'me every block', scene: 'a crow', layout: 'overlay' }), /No box, no bar/);
+    Object.assign(cfg, { memeNoTextShare: 1, memeOverlayShare: 0 });
+    const r = await eng.memeNow({ where: 'thread', kind: 'forum' });
+    assert.match(store.getReply(r.reply_id).text, /^\[meme:\d+\]\nwhen the signet mines your 4 kB signature\nme every block$/);
+    assert.match(seen.gemini.at(-1).body.contents[0].parts.at(-1).text, /Text: none/);
+  } finally { Object.assign(cfg, { memeNoTextShare: realNo, memeOverlayShare: realOv }); }
+});
+
 test('the daily cap stops the loop', async () => {
   store.setState('meme_next_at', '0');
   const deps = { post: eng.postAs };
-  assert.ok(await memes.memeTick(deps), 'one more fits under 4');
+  assert.ok(await memes.memeTick(deps), 'one more fits under 5');
   store.setState('meme_next_at', '0');
-  assert.equal(await memes.memeTick(deps), null, 'cap of 4 reached');
-  assert.equal(memes.memeStatus().today, 4);
-  assert.equal(cfg.memesPerDay, 4);
+  assert.equal(await memes.memeTick(deps), null, 'cap of 5 reached');
+  assert.equal(memes.memeStatus().today, 5);
+  assert.equal(cfg.memesPerDay, 5);
 });

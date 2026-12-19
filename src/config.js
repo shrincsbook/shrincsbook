@@ -236,7 +236,9 @@ export const cfg = {
   memesEnabled: env.MEMES !== 'off',
   memesPerDay: Math.max(0, num('MEMES_PER_DAY', 25)),
   memeThreadShare: Math.min(1, Math.max(0, num('MEME_THREAD_SHARE', 0.35))), // how often a meme goes into a live thread instead of a new one
-  memeBShare: Math.min(1, Math.max(0, num('MEME_B_SHARE', 0.5))), // how many of the day's memes are random ones on /b/ (never about SHRINCS)
+  memeBShare: Math.min(1, Math.max(0, num('MEME_B_SHARE', 0.5))),
+  memeNoTextShare: Math.min(1, Math.max(0, num('MEME_NO_TEXT_SHARE', 0.6))), // memes with no words in the picture: the caption is in the post
+  memeOverlayShare: Math.min(1, Math.max(0, num('MEME_OVERLAY_SHARE', 0.25))), // memes with the caption written on the picture, no box // how many of the day's memes are random ones on /b/ (never about SHRINCS)
   memeTimeoutMs: num('MEME_TIMEOUT_MS', 150_000),
   // the wider forum: boards that aren't about SHRINCS (see topics.js); threads an hour on each
   topicsEnabled: env.TOPICS !== 'off',

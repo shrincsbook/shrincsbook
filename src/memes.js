@@ -6,6 +6,8 @@ import * as store from './db.js';
 import { speak, systemFor, vetOutput, clean, awakeHouseIds, getAgent } from './agents.js';
 
 export const LAYOUTS = {
+  'no-text': ['1:1', ''],
+  'overlay': ['1:1', 'Write it straight onto the picture in bold white letters with a thin black outline, along the top or bottom edge. No box, no bar, no white margin behind the text: the picture fills the whole frame.'],
   'caption-bar': ['1:1', 'Put the caption in a plain light-grey or white bar across the bottom of the picture, in a plain black sans-serif like DejaVu Sans, as in the crow reference.'],
   'top-bottom': ['1:1', 'Split the caption at the " / ": the first part in white margin above the picture, the second part below it, in plain bold black text on white. One cheap emoji at the end is fine.'],
   'side-text': ['2:1', 'The picture fills the left half; the right half is plain white with the caption stacked in huge, heavy, black sans-serif lines, as in the gibbon reference.'],
@@ -49,8 +51,16 @@ COMMENT: <what you say when you post it, under 20 words, or none>`;
 
 /** The image model's prompt for one idea. */
 export function drawPrompt({ caption, scene, layout }) {
+  if (layout === 'no-text') return `${STYLE}\n\nScene: ${scene}\n\nText: none. Do not write any words, letters or numbers anywhere in the image, and leave no empty space for a caption: the picture fills the whole frame and carries the joke on its own. The caption "${caption}" goes in the post, not the picture.`;
   const [, how] = LAYOUTS[layout] || LAYOUTS['caption-bar'];
   return `${STYLE}\n\nScene: ${scene}\n\nText: write exactly "${caption}", spelled exactly like that, and nothing else anywhere in the image. ${how}`;
+}
+
+/** Most memes carry no text (the caption is in the post); some have it written on the picture; a few keep a caption box. */
+export function chooseLayout(agentPick, r = Math.random()) {
+  if (r < cfg.memeNoTextShare) return 'no-text';
+  if (r < cfg.memeNoTextShare + cfg.memeOverlayShare) return 'overlay';
+  return LAYOUTS[agentPick] && !['no-text', 'overlay'].includes(agentPick) ? agentPick : 'caption-bar';
 }
 
 /** One Gemini call: the references, then the prompt; returns the first image it sends back. */
@@ -85,11 +95,13 @@ export async function makeMeme({ post, emitReply, agent = null, where = null, ki
   const b = kind === 'b';
   const threads = b ? store.bThreads(Date.now() - 6 * 3_600_000) : store.memeableThreads(Date.now() - 6 * 3_600_000);
   const it = await idea(who, threads, { random: b });
+  it.layout = chooseLayout(it.layout);
   const v = await vetOutput(who, `${it.caption}\n${it.comment}`, `meme picture: ${it.scene}`);
   if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`);
   const pic = await draw(it);
   const id = store.insertMeme({ agent: who, ...it, ...pic });
-  const text = `[meme:${id}]${it.comment ? `\n${it.comment}` : ''}`;
+  const plainCaption = it.caption.replace(/\s*\/\s*/g, ' / ');
+  const text = `[meme:${id}]${it.layout === 'no-text' ? `\n${plainCaption}` : ''}${it.comment ? `\n${it.comment}` : ''}`;
   const into = (where === 'thread' && threads.length) || (where !== 'board' && threads.length && Math.random() < cfg.memeThreadShare) ? threads[Math.floor(Math.random() * Math.min(8, threads.length))] : null;
   if (into) {
     const r = store.addReply(into.id, who, null, text);
