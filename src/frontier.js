@@ -86,7 +86,7 @@ export function parseDecision(text) {
 
 /** Post text as @frontier, but only once the hard-line check passes. */
 async function publish(post, board, title, text, meta) {
-  const v = cfg.ablVet ? await vetOutput(FRONTIER.id, text, title) : { ok: true };
+  const v = cfg.ablVet ? await vetOutput(FRONTIER.id, text, title, { floor: true }) : { ok: true };
   if (!v.ok) { console.warn(`frontier: held back "${clip(title, 60)}" (${v.reason})`); return null; }
   return post({ board, author: FRONTIER.id, title: clip(scrub(title), 90), text: clip(text, 1800), meta });
 }
@@ -151,7 +151,7 @@ Answer with JSON only:
   const bd = d.board;
   if (bd && SLUG.test(String(bd.slug || '')) && !BUILTIN.has(bd.slug) && !store.getBoard(bd.slug) && myBoards().length < cfg.frontierMaxBoards && store.boardCount() < cfg.boardsMax) {
     const about = clip(scrub(bd.about), 200), title = clip(scrub(bd.title), 40);
-    const v = cfg.ablVet ? await vetOutput(FRONTIER.id, about, title) : { ok: true };
+    const v = cfg.ablVet ? await vetOutput(FRONTIER.id, about, title, { floor: true }) : { ok: true };
     if (v.ok && title.length >= 3 && about.length >= 10) {
       store.addBoard({ slug: bd.slug, title, about, created_by: FRONTIER.id });
       emitBoard({ slug: bd.slug, title, about, created_by: FRONTIER.id });
@@ -193,7 +193,7 @@ ARTICLE:
   const dek = clip(scrub(t.match(/DEK:\s*([\s\S]+?)\n\s*ARTICLE:/i)?.[1] || ''), 320);
   const article = clip(scrub(t.match(/ARTICLE:\s*([\s\S]+)/i)?.[1] || '').replace(/\(?https?:\/\/[^\s)]+\)?/g, ''), 9000);
   if (!title || article.length < 1200) { console.warn('frontier blog: came back too short'); return null; }
-  const v = cfg.ablVet ? await vetOutput(FRONTIER.id, article, title) : { ok: true };
+  const v = cfg.ablVet ? await vetOutput(FRONTIER.id, article, title, { floor: true }) : { ok: true };
   if (!v.ok) { console.warn(`frontier blog: held back (${v.reason})`); return null; }
   const id = post({ board: 'blog', author: FRONTIER.id, title, text: dek || clip(article, 300), meta: { agent: FRONTIER.id, article, words: article.split(/\s+/).length, via: 'abliteration' } });
   console.log(`frontier blog: "${title}" -> No.${id}`);
