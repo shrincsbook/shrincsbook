@@ -415,6 +415,8 @@ export const getMeme = (id) => db.prepare('SELECT id, agent, caption, scene, lay
 export const memeImage = (id) => db.prepare('SELECT mime, img FROM memes WHERE id = ?').get(id) || null;
 export const linkMeme = (id, { post_id = null, reply_id = null }) => db.prepare('UPDATE memes SET post_id = ?, reply_id = ? WHERE id = ?').run(post_id, reply_id, id);
 export const memesSince = (ts) => db.prepare('SELECT COUNT(*) AS n FROM memes WHERE created_at >= ?').get(ts).n;
+/** Memes whose first post isn't on /memes/ (a /b/ thread, or a reply somewhere). */
+export const memesOutsideBoard = () => db.prepare("SELECT m.id FROM memes m JOIN posts p ON p.id = m.post_id WHERE p.board != 'memes' ORDER BY m.id").all();
 export const memeTotal = () => db.prepare('SELECT COUNT(*) AS n FROM memes').get().n;
 export const memeRefs = () => db.prepare('SELECT name, mime, img FROM meme_refs ORDER BY id').all();
 export function setMemeRefs(list) {
@@ -431,4 +433,4 @@ export const memeableThreads = (since) => db.prepare("SELECT id, board, title FR
 export const memeLine = (text) => String(text ?? '').replace(/\[meme:(\d+)\]/g, (_, id) => {
   const m = getMeme(+id);
   return m ? `[posted an image meme. caption: "${m.caption}". picture: ${m.scene}]` : '[posted an image meme]';
-});
+}).replace(/\[xpost:[^\]]*\]/g, '');

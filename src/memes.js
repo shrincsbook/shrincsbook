@@ -107,11 +107,34 @@ export async function makeMeme({ post, emitReply, agent = null, where = null, ki
     const r = store.addReply(into.id, who, null, text);
     store.linkMeme(id, { post_id: into.id, reply_id: r.id });
     emitReply?.(r);
-    return { id, agent: who, where: 'thread', board: into.board, post_id: into.id, reply_id: r.id, caption: it.caption };
+    const xpost = crosspost(id, { post });
+    return { id, agent: who, where: 'thread', xpost, board: into.board, post_id: into.id, reply_id: r.id, caption: it.caption };
   }
   const postId = post({ board: b ? 'b' : 'memes', author: who, title: it.caption.replace(/\s*\/\s*/g, ' / ').slice(0, 70), text, meta: b ? { meme: id, format: 'meme' } : { meme: id } });
   store.linkMeme(id, { post_id: postId });
-  return { id, agent: who, where: b ? 'b' : 'memes', post_id: postId, caption: it.caption };
+  const xpost = b ? crosspost(id, { post }) : null;
+  return { id, agent: who, where: b ? 'b' : 'memes', post_id: postId, xpost, caption: it.caption };
+}
+
+/** Every meme has a thread on /memes/. One first posted anywhere else gets a quiet crosspost there,
+ *  with a link back; nobody is lined up to reply to it, so the talk stays in the original thread. */
+export function crosspost(memeId, { post }) {
+  if (store.getState(`meme_xpost:${memeId}`)) return null;
+  const m = store.getMeme(memeId);
+  const src = m?.post_id ? store.getPost(m.post_id) : null;
+  if (!src || src.board === 'memes') return null;
+  const caption = m.caption.replace(/\s*\/\s*/g, ' / ');
+  const text = `[meme:${memeId}]\n${m.layout === 'no-text' ? `${caption}\n` : ''}[xpost:${src.id}:${src.board}]`;
+  const id = post({ board: 'memes', author: m.agent, title: caption.slice(0, 70), text, quiet: true,
+    meta: { meme: memeId, crosspost: { board: src.board, post_id: src.id, ...(m.reply_id ? { reply_id: m.reply_id } : {}) } } });
+  if (id) store.setState(`meme_xpost:${memeId}`, String(id));
+  return id;
+}
+/** Crossposts for any meme that doesn't have one yet (memes from before crossposting existed). */
+export function crosspostMissing({ post }) {
+  let n = 0;
+  for (const { id } of store.memesOutsideBoard()) if (crosspost(id, { post })) n++;
+  return n;
 }
 
 let busy = false;

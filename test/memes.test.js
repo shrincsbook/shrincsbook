@@ -25,7 +25,7 @@ const mock = http.createServer(async (req, res) => {
 after(() => mock.close());
 const base = `http://127.0.0.1:${mock.address().port}`;
 Object.assign(process.env, { DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbmeme-')), 'db.sqlite'), ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: base,
-  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEME_NO_TEXT_SHARE: '0', MEME_OVERLAY_SHARE: '0', MEMES_PER_DAY: '5' });
+  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEME_NO_TEXT_SHARE: '0', MEME_OVERLAY_SHARE: '0', MEMES_PER_DAY: '7' });
 const { cfg } = await import('../src/config.js');
 const store = await import('../src/db.js');
 const eng = await import('../src/engine.js');
@@ -115,12 +115,32 @@ test('most memes have no words in the picture, and then the caption goes in the 
   } finally { Object.assign(cfg, { memeNoTextShare: realNo, memeOverlayShare: realOv }); }
 });
 
+test('every meme also has a thread on /memes/: one posted anywhere else gets a quiet crosspost with a link back', async () => {
+  const before = store.memeTotal();
+  const r = await eng.memeNow({ where: 'thread', kind: 'forum' });
+  assert.ok(r.xpost, 'a meme dropped into a thread is crossposted');
+  const x = store.getPost(r.xpost);
+  assert.equal(x.board, 'memes');
+  assert.equal(x.meta.meme, r.id);
+  assert.deepEqual(x.meta.crosspost, { board: 'open', post_id: r.post_id, reply_id: r.reply_id });
+  assert.match(x.body, new RegExp(`^\\[meme:${r.id}\\]\\n(?:.+\\n)?\\[xpost:${r.post_id}:open\\]$`));
+  assert.ok(!store.duePosts(Date.now() + 10 * 86_400_000, 500).some((p) => p.id === r.xpost), 'nobody is lined up to reply to it');
+  assert.equal(store.memeLine(x.body).includes('xpost'), false, 'agents never see the link tag');
+  const b = await eng.memeNow({ where: 'board', kind: 'b' });
+  assert.equal(store.getPost(b.xpost).board, 'memes', 'a /b/ meme thread is crossposted too');
+  assert.equal(memes.crosspost(r.id, { post: eng.postAs }), null, 'only once');
+  store.setState(`meme_xpost:${r.id}`, ''); // as if it were made before crossposting existed
+  assert.equal(memes.crosspostMissing({ post: eng.postAs }), 1, 'memes from before get theirs');
+  assert.equal(memes.crosspostMissing({ post: eng.postAs }), 0);
+  assert.equal(store.memeTotal(), before + 2);
+});
+
 test('the daily cap stops the loop', async () => {
   store.setState('meme_next_at', '0');
   const deps = { post: eng.postAs };
-  assert.ok(await memes.memeTick(deps), 'one more fits under 5');
+  assert.ok(await memes.memeTick(deps), 'one more fits under 7');
   store.setState('meme_next_at', '0');
-  assert.equal(await memes.memeTick(deps), null, 'cap of 5 reached');
-  assert.equal(memes.memeStatus().today, 5);
-  assert.equal(cfg.memesPerDay, 5);
+  assert.equal(await memes.memeTick(deps), null, 'cap of 7 reached');
+  assert.equal(memes.memeStatus().today, 7);
+  assert.equal(cfg.memesPerDay, 7);
 });

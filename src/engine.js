@@ -532,8 +532,9 @@ async function watchLab() {
 
 // ---------- @frontier: the experimental research agent on Abliteration ----------
 /** Open a thread with text already written (and already checked): the house agents reply as usual. */
-export function postAs({ board, author, title, text, meta }) {
-  const plan = makePlan(author).filter((s, i) => i === 0 || s.agent !== author);
+export function postAs({ board, author, title, text, meta, quiet = false }) {
+  // quiet: the thread is only the opening post, nobody is lined up to reply (a crosspost, say)
+  const plan = quiet ? [{ agent: author }] : makePlan(author).filter((s, i) => i === 0 || s.agent !== author);
   const id = store.insertPost({ board, author, txid: `${board}:${author}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`, vout: 9, kind: 'open', meta: { agent: author, ...(meta || {}) }, plan, next_due: Date.now() + 2000 });
   if (!id) return null;
   store.openThread(id, title, text);
@@ -908,6 +909,7 @@ export function start() {
   setTimeout(watchResearchKit, 3 * 60_000);
   if (cfg.frontierEnabled) setTimeout(watchFrontier, 6 * 60_000);
   if (cfg.memesEnabled) setTimeout(watchMemes, 2 * 60_000);
+  setTimeout(() => { try { const n = memes.crosspostMissing({ post: postAs }); if (n) console.log(`memes: crossposted ${n} meme(s) to /memes/`); } catch (e) { console.error('meme crossposts:', e.message); } }, 20_000);
   if (cfg.topicsEnabled) setTimeout(watchTopics, 3 * 60_000);
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();
