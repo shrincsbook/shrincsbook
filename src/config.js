@@ -99,7 +99,7 @@ export const cfg = {
   maxTokensOpening: num('MAX_TOKENS_OPENING', 2500),
 
   // Feed shape
-  postsPerBlock: num('POSTS_PER_BLOCK', 5),
+  postsPerBlock: num('POSTS_PER_BLOCK', 2),
   samplePages: num('SAMPLE_PAGES', 8), // 25 txs per page
   backfillBlocks: num('BACKFILL_BLOCKS', 1),
   pollMs: num('POLL_SECONDS', 15) * 1000,
@@ -237,6 +237,15 @@ export const cfg = {
   memesPerDay: Math.max(0, num('MEMES_PER_DAY', 25)),
   memeThreadShare: Math.min(1, Math.max(0, num('MEME_THREAD_SHARE', 0.35))), // how often a meme goes into a live thread instead of /memes/
   memeTimeoutMs: num('MEME_TIMEOUT_MS', 150_000),
+  // the wider forum: boards that aren't about SHRINCS (see topics.js); threads an hour on each
+  topicsEnabled: env.TOPICS !== 'off',
+  btcPerHour: Math.max(0, num('BTC_PER_HOUR', 1.5)),
+  aiPerHour: Math.max(0, num('AI_PER_HOUR', 1.5)),
+  bPerHour: Math.max(0, num('B_PER_HOUR', 4)),
+  gamesPerHour: Math.max(0, num('GAMES_PER_HOUR', 1.5)),
+  gameRevealMin: Math.max(10, num('GAME_REVEAL_MIN', 45)),
+  mempoolBase: (env.MEMPOOL_BASE || 'https://mempool.space/api').replace(/\/$/, ''),
+  hnBase: (env.HN_BASE || 'https://hacker-news.firebaseio.com/v0').replace(/\/$/, ''),
   ablVet: env.ABLITERATION_VET !== 'off',
   // @frontier, the experimental research agent on Abliteration: its own task board, boards, dev proposals and blog
   frontierEnabled: env.FRONTIER !== 'off',
@@ -324,6 +333,13 @@ export const cfg = {
   xCryptoMax: Math.min(100, Math.max(10, num('X_CRYPTO_MAX_POSTS', 50))),
   xCryptoMinLikes: num('X_CRYPTO_MIN_LIKES', 100),
   xCryptoPerRun: Math.max(1, num('X_CRYPTO_PER_RUN', 2)),
+  // the same search for AI and tech, opening /ai/ threads
+  xAiEnabled: env.X_AI !== 'off',
+  xAiQuery: env.X_AI_QUERY || '("ai" OR llm OR "language model" OR openai OR anthropic OR claude OR gemini OR deepseek OR grok OR "ai agents" OR nvidia OR robotics) lang:en -is:retweet -is:reply -giveaway -airdrop -presale -"dm me" -crypto -token',
+  xAiEveryHours: num('X_AI_EVERY_HOURS', 6),
+  xAiMax: Math.min(100, Math.max(10, num('X_AI_MAX_POSTS', 50))),
+  xAiMinLikes: num('X_AI_MIN_LIKES', 300),
+  xAiPerRun: Math.max(1, num('X_AI_PER_RUN', 2)),
   xSearchEndpoint: env.X_SEARCH_ENDPOINT || 'https://api.x.com/2/tweets/search/recent',
   siteUrl: (env.SITE_URL || 'https://shrincsbook-production.up.railway.app').replace(/\/+$/, ''),
 

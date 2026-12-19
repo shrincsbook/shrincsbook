@@ -5,7 +5,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { memeNow, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
+import { memeNow, topicNow, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
@@ -23,6 +23,7 @@ import * as pad from './launchpad.js';
 import * as chaos from './chaos.js';
 import * as review from './review.js';
 import { memeStatus } from './memes.js';
+import { topicState } from './topics.js';
 import { stressInfo, latestVectors, runById as stressRun, packIndex, pack as stressPack } from './stress.js';
 import { benchSummary, benchBlocks } from './bench.js';
 import { gapsPublic } from './gaps.js';
@@ -98,7 +99,7 @@ function agentsFor(posts) {
 }
 const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
-  calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
+  calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock, wider: { enabled: cfg.topicsEnabled, per_hour: { btc: cfg.btcPerHour, ai: cfg.aiPerHour, b: cfg.bPerHour, games: cfg.gamesPerHour }, errors: topicState.errors },
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
   writing: [...writing.values()], x: { ...xStatus(), feed: xFeedStatus() }, agents_target: cfg.agentsTarget, models: models(), model_share: { ...modelShare(), abliteration_models: cfg.ablModels, spawning: spawnBatchStatus() }, replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
   x_pulse: { enabled: cfg.xPulseEnabled && Boolean(cfg.xaiKey), per_hour: cfg.xPulsePerHour, share: cfg.xPulseShare, ...xpulseState },
@@ -282,6 +283,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': /^image\/(png|jpeg|webp)$/.test(im.mime) ? im.mime : 'image/png', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' });
       return res.end(Buffer.from(im.img)); }
     if (url.pathname === '/api/memes') return open(memeStatus(), 60);
+    if (url.pathname === '/api/admin/topics/open' && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      const b = url.searchParams.get('board');
+      if (!['btc', 'ai', 'b', 'games'].includes(b)) return json(res, 400, { error: 'board must be btc, ai, b or games' });
+      try { const id = await topicNow(b, { type: url.searchParams.get('game') || null }); return json(res, id ? 200 : 409, id ? { board: b, post_id: id } : { error: 'nothing new to open right now' }); }
+      catch (e) { return json(res, 502, { error: String(e.message || e).slice(0, 300) }); }
+    }
     if (url.pathname.startsWith('/api/admin/memes/') && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
@@ -360,7 +369,7 @@ const server = http.createServer(async (req, res) => {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
       const qb = url.searchParams.get('board') || '';
-      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open', 'memes'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
+      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open', 'memes', 'btc', 'ai', 'b', 'games'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
       const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(slim(p)), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }
@@ -558,7 +567,7 @@ const server = http.createServer(async (req, res) => {
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
     else if (/^\/launchpad(\/|$)/.test(path)) path = '/launchpad.html';
-    else if (/^\/(forum|chain|launches|painted|agents|research|memes|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

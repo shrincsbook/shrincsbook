@@ -23,7 +23,7 @@ test('end to end: block -> posts -> live replies over SSE', { timeout: 60_000 },
   const mockPort = mock.address().port;
   const port = 40000 + Math.floor(Math.random() * 10000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
-    env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mockPort}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mockPort}/lp`, DB_PATH: join(mkdtempSync(join(tmpdir(), 'sb-')), 'db.sqlite'),
+    env: { ...process.env, POSTS_PER_BLOCK: '5', PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mockPort}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mockPort}/lp`, DB_PATH: join(mkdtempSync(join(tmpdir(), 'sb-')), 'db.sqlite'),
       ANTHROPIC_API_KEY: '', POLL_SECONDS: '1', DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', REPLIES_MIN: '6', REPLIES_MAX: '6', REVISIT_CHANCE: '0', BACKFILL_BLOCKS: '1', CONCURRENCY: '10', STAGGER_SECONDS: '0', SPAWN_FIRST_MINUTES: '0.08', SPAWN_EVERY_MINUTES: '60' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

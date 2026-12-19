@@ -241,6 +241,10 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'lab') AS lab,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'x') AS x_threads,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'memes') AS memes,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'btc') AS btc,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'ai') AS ai,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'b') AS b,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'games') AS games,
   (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
   (SELECT COUNT(*) FROM portraits WHERE status = 'inscribed') AS portraits,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();

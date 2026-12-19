@@ -145,6 +145,41 @@ export async function runXCrypto(queue, { force = false } = {}) {
   return { status: 'ok', read: found.read, hot: found.hot.length, threads: made };
 }
 
+/** The same wide search for AI and tech: posts with more than X_AI_MIN_LIKES likes open /ai/ threads. */
+export async function searchAi(now = Date.now()) {
+  const own = store.postedTweetIds();
+  const q = new URLSearchParams({ query: cfg.xAiQuery, max_results: String(cfg.xAiMax), sort_order: 'relevancy',
+    start_time: new Date(now - 24 * 3_600_000 + 60_000).toISOString(), 'tweet.fields': 'created_at,public_metrics,lang,possibly_sensitive' });
+  const url = `${cfg.xSearchEndpoint}?${q}`;
+  const r = await fetch(url, { headers: { authorization: authFor(url) }, signal: AbortSignal.timeout(20_000) });
+  const body = await r.text();
+  if (!r.ok) { const e = new Error(`x ai search ${r.status}: ${body.slice(0, 200)}`); e.status = r.status; throw e; }
+  const j = JSON.parse(body);
+  const hot = (j.data || []).filter((t) => !t.possibly_sensitive && !own.has(String(t.id)) && /^\d{1,25}$/.test(String(t.id)) && (t.public_metrics?.like_count || 0) > cfg.xAiMinLikes).map(toPost);
+  return { hot, read: (j.data || []).length };
+}
+export const xAiState = { lastRun: null, lastRead: 0, lastHot: 0, lastError: null };
+export async function runXAi(queue, { force = false } = {}) {
+  if (!cfg.xFeedEnabled || !cfg.xAiEnabled || !readReady()) return { status: 'off' };
+  const last = +store.getState('x_ai_last') || 0;
+  if (!force && Date.now() - last < cfg.xAiEveryHours * 3_600_000) return { status: 'waiting' };
+  store.setState('x_ai_last', Date.now());
+  xAiState.lastRun = Date.now();
+  let found;
+  try { found = await searchAi(); xAiState.lastError = null; }
+  catch (e) { xAiState.lastError = String(e.message || e); console.error('x ai:', xAiState.lastError); return { status: 'failed', error: xAiState.lastError }; }
+  const fresh = found.hot.filter((p) => !store.isSeen(`xhot:${p.id}`)).sort((a, b) => score(b) - score(a));
+  Object.assign(xAiState, { lastRead: found.read, lastHot: found.hot.length });
+  const made = [];
+  fresh.slice(0, cfg.xAiPerRun).forEach((p, i) => {
+    const id = queue({ board: 'ai', txid: `xhot:${p.id}`, vout: 8, kind: 'x', meta: { x_posts: [p], found: 1, hot: true, topic: 'x' } }, i);
+    store.markSeen(`xhot:${p.id}`);
+    if (id) made.push(id);
+  });
+  console.log(`x ai: read ${found.read} post(s), ${found.hot.length} with more than ${cfg.xAiMinLikes} likes, ${made.length} new /ai/ thread(s)`);
+  return { status: 'ok', read: found.read, hot: found.hot.length, threads: made };
+}
+
 // ---------- Grok's live X search: every GROK_X_EVERY_HOURS @timeline reports what X is saying, from xAI's own X search ----------
 // No X API reads: Grok searches X on xAI's side and sums it up. Topics take turns; handles and links never reach the forum.
 export const GROK_TOPICS = [

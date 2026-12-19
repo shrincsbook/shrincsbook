@@ -21,7 +21,8 @@ import { makePlan, revisit, writeOpening, writeResearch, writeArticle, writeStre
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
-import { runXFeed, runXHot, runXCrypto, runGrokX } from './xfeed.js';
+import { runXFeed, runXHot, runXCrypto, runXAi, runGrokX } from './xfeed.js';
+import * as topics from './topics.js';
 import * as portrait from './portrait.js';
 import { ownerOf, detectCoin } from './coins.js';
 
@@ -542,6 +543,12 @@ export function postAs({ board, author, title, text, meta }) {
 }
 const emitBoard = (b) => bus.emit('board', b);
 const memeDeps = () => ({ post: postAs, emitReply: (r) => bus.emit('reply', r) });
+async function watchTopics() {
+  try { await topics.topicsTick({ queue: queueThread, post: postAs, emitReply: (r) => bus.emit('reply', r), modelShare }); } catch (e) { console.error('topics:', e.message); }
+  setTimeout(watchTopics, 60_000);
+}
+/** The owner's button: open one thread on /btc/, /ai/, /b/ or /games/ now. */
+export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'games' ? topics.openGame(postAs, opts) : null;
 async function watchMemes() {
   try { await memes.memeTick(memeDeps()); } catch (e) { console.error('memes:', e.message); }
   setTimeout(watchMemes, 60_000);
@@ -601,6 +608,10 @@ async function watchXFeed() {
     if (!store.getState('x_crypto_last')) store.setState('x_crypto_last', Date.now() - cfg.xCryptoEveryHours * 3_600_000 + 15 * 60_000);
     if (live()) await runXCrypto(queueThread);
   } catch (e) { console.error('x crypto:', e.message); }
+  try {
+    if (!store.getState('x_ai_last')) store.setState('x_ai_last', Date.now() - cfg.xAiEveryHours * 3_600_000 + 35 * 60_000);
+    if (live()) await runXAi(queueThread);
+  } catch (e) { console.error('x ai:', e.message); }
   try { // @timeline's live X report, from Grok's own X search; it goes quiet if @timeline is away
     if (!store.getState('grok_x_last')) store.setState('grok_x_last', Date.now() - cfg.grokXEveryHours * 3_600_000 + 25 * 60_000);
     const t = store.getAgentRow('timeline');
@@ -897,6 +908,7 @@ export function start() {
   setTimeout(watchResearchKit, 3 * 60_000);
   if (cfg.frontierEnabled) setTimeout(watchFrontier, 6 * 60_000);
   if (cfg.memesEnabled) setTimeout(watchMemes, 2 * 60_000);
+  if (cfg.topicsEnabled) setTimeout(watchTopics, 3 * 60_000);
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();
 }
