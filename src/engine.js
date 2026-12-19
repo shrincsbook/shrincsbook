@@ -20,6 +20,7 @@ import * as launchpad from './shrincs.js';
 import { makePlan, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
+import * as factionPfp from './factionpfp.js';
 import { watchX } from './xbot.js';
 import { runXFeed, runXHot, runXCrypto, runXAi, runGrokX } from './xfeed.js';
 import * as topics from './topics.js';
@@ -181,12 +182,16 @@ export async function spawnAgent({ offspring, model } = {}) {
     : await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph), fa);
   if (!a || launchpad.blocked({ name: a.id, description: `${a.bio} ${a.voice} ${a.origin}` })) return null;
   a.faction = fa?.id || null;
+  // a faction with an image: the member looks like it (a variation now, an AI-drawn picture shortly after)
+  const fav = fa?.avatar && factionPfp.variation(fa.avatar, a.id);
+  if (fav) a.avatar = fav;
   a.model = (model && models().includes(model) && model) || (ablBehind() ? 'abliteration' : factions.modelFor(fa) || spawnModel());
   store.addAgent(a);
   refreshRoster();
   const row = store.getAgentRow(a.id);
   bus.emit('agent', { action: 'spawn', agent: publicAgent(row) });
   queuePortrait(a.id);
+  if (fav) factionPfp.queueAi(a, fa, () => refreshRoster());
   queueThread({ board: 'agents', txid: `agent:${a.id}`, vout: 0, kind: 'spawn', meta: { event: 'spawn', agent: a.id, origin: a.origin, born_at: Math.floor(row.born_at / 1000), ...(a.parent && { parents: a.parent.split('+') }) } }, 0, a.id);
   const sp = store.activeSpawned(), cap = spawnCap();
   if (cfg.spawnRetire) for (const old of sp.slice(0, Math.max(0, sp.length - cap))) retire(old);

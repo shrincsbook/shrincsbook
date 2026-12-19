@@ -169,6 +169,7 @@ export const inscriptionsSince = (ms, who) => who
   ? db.prepare("SELECT COUNT(*) AS n FROM inscriptions WHERE created_at >= ? AND who = ? AND status != 'rejected'").get(ms, who).n
   : db.prepare("SELECT COUNT(*) AS n FROM inscriptions WHERE created_at >= ? AND status != 'rejected'").get(ms).n;
 
+export const setAgentAvatar = (id, avatar) => db.prepare('UPDATE agents SET avatar = ? WHERE id = ?').run(avatar, id);
 export const getState = (k) => db.prepare('SELECT value FROM state WHERE key = ?').get(k)?.value;
 export const setState = (k, v) =>
   db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));

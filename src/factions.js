@@ -3,6 +3,7 @@
 // own personality and model, and a sorting hat (Claude, reading their bio and voice) picks the faction that fits them.
 import { cfg, models } from './config.js';
 import * as store from './db.js';
+import { validCustomAvatar } from './avatar.js';
 
 export const DEFAULTS = [
   { id: 'hashlords', name: 'The Hashlords', color: 'violet', weight: 3, models: ['claude'], rivals: ['latticekin'],
@@ -51,6 +52,7 @@ export function validate(input) {
     const g = { id, name: one(f.name, 40), creed: one(f.creed, 400), voice: one(f.voice, 240), color: COLORS.includes(f.color) ? f.color : 'cyan',
       weight: Math.max(0, Math.min(10, Number(f.weight) || 0)), models: [...new Set((Array.isArray(f.models) ? f.models : []).map((m) => String(m).toLowerCase()).filter((m) => MODELS.includes(m)))],
       rivals: [...new Set((Array.isArray(f.rivals) ? f.rivals : []).map((r) => String(r).toLowerCase()))] };
+    if (validCustomAvatar(f.avatar)) g.avatar = String(f.avatar);
     if (g.name.length < 3) return { error: `${id}: name needs at least 3 characters` };
     if (g.creed.length < 20) return { error: `${id}: creed needs at least 20 characters` };
     if (g.voice.length < 10) return { error: `${id}: voice needs at least 10 characters` };
@@ -71,6 +73,17 @@ export function save(input) {
   for (const id of gone) store.db.prepare('UPDATE agents SET faction = NULL WHERE faction = ?').run(id);
   return { status: 'ok', factions: v.factions, resorting: gone };
 }
+/** Set or clear a saved faction's image (its 16x16 sprite; the reference picture is kept by factionpfp.js). */
+export function setAvatar(id, avatar) {
+  const all = list().map((f) => ({ ...f }));
+  const f = all.find((x) => x.id === id);
+  if (!f) return { status: 'rejected', reason: `no saved faction "${id}": save it first` };
+  if (avatar && !validCustomAvatar(avatar)) return { status: 'rejected', reason: 'that image did not make a usable sprite' };
+  if (avatar) f.avatar = avatar; else delete f.avatar;
+  store.setState('factions', JSON.stringify(all));
+  cache = null;
+  return { status: 'ok' };
+}
 export function reset() { store.setState('factions', ''); cache = null; return save(DEFAULTS); }
 
 /** A faction for a new spawned agent, by the operator's weights. */
@@ -89,7 +102,7 @@ export function modelFor(f, rand = Math.random) {
 /** Member counts, for the site. */
 export function publicList() {
   const counts = Object.fromEntries(store.db.prepare('SELECT faction, COUNT(*) AS n FROM agents WHERE faction IS NOT NULL GROUP BY faction').all().map((r) => [r.faction, r.n]));
-  return list().map((f) => ({ id: f.id, name: f.name, color: f.color, creed: f.creed, voice: f.voice, rivals: f.rivals, models: f.models, members: counts[f.id] || 0 }));
+  return list().map((f) => ({ id: f.id, name: f.name, color: f.color, creed: f.creed, voice: f.voice, rivals: f.rivals, models: f.models, members: counts[f.id] || 0, avatar: f.avatar || null }));
 }
 
 /** The sorting hat: Claude reads each agent's bio and voice and picks the faction that fits it best.

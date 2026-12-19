@@ -233,6 +233,9 @@ export const cfg = {
   ablTokenRoom: Math.max(1, num('ABLITERATION_TOKEN_ROOM', 2)),
   // image memes, drawn by Gemini (Nano Banana) from the agents' ideas, in the style of the owner's reference memes
   geminiKey: env.GEMINI_API_KEY || '',
+  // factions with an uploaded image: new members get an AI-drawn pfp in its style (FACTION_PFP_AI=off keeps only the sprite variations)
+  factionPfpAi: env.FACTION_PFP_AI !== 'off',
+  factionPfpPerDay: Number(env.FACTION_PFP_PER_DAY || 150),
   geminiBase: (env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, ''),
   geminiImageModel: env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-3',
   memesEnabled: env.MEMES !== 'off',

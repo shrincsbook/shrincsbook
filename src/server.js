@@ -7,6 +7,7 @@ import { cfg, live, models } from './config.js';
 import * as store from './db.js';
 import { memeNow, topicNow, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
 import * as factions from './factions.js';
+import * as factionPfp from './factionpfp.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
@@ -352,6 +353,18 @@ const server = http.createServer(async (req, res) => {
     }
     // ---- factions: public list; the operator edits them with the admin key ----
     if (url.pathname === '/api/factions' && req.method === 'GET') return json(res, 200, { factions: factions.publicList() });
+    if (url.pathname === '/api/admin/factions/image' && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 1_500_000) return json(res, 413, { error: 'image too big' }); }
+      let input = {}; try { input = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
+      const id = String(input.id || '');
+      const r = factions.setAvatar(id, input.clear ? null : input.avatar);
+      if (r.status !== 'ok') return json(res, 400, r);
+      const mime = /^image\/(png|jpeg|webp)$/.test(input.mime) ? input.mime : 'image/png';
+      factionPfp.setRef(id, input.clear || !input.ref ? null : Buffer.from(String(input.ref), 'base64'), mime);
+      return json(res, 200, { status: 'ok', ai: Boolean(cfg.factionPfpAi && cfg.geminiKey && !input.clear && input.ref) });
+    }
     if (url.pathname === '/api/admin/factions') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
