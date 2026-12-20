@@ -187,7 +187,10 @@ const DEC=()=>prep&&prep.decimals!=null?prep.decimals:(ST?ST.decimals:6);
 // decimal string <-> raw integer: no floats anywhere near amounts
 function toRaw(s,dec){s=String(s).trim().replace(/,/g,'');if(!s)return 0n;if(!/^\d*(\.\d*)?$/.test(s)||s==='.')return null;const[w,f='']=s.split('.');if(f.length>dec)return null;return BigInt(w||'0')*10n**BigInt(dec)+BigInt((f+'0'.repeat(dec)).slice(0,dec)||'0')}
 function ui(r,dec,grp=true){const s=BigInt(r).toString().padStart(dec+1,'0');const w=s.slice(0,-dec)||'0',f=s.slice(-dec).replace(/0+$/,'');return (grp?BigInt(w).toLocaleString('en-US'):w)+(f?'.'+f:'')}
-const closeText=()=>ST&&ST.ends_at?new Date(ST.ends_at).toUTCString().replace(':00 GMT',' UTC'):'announced soon';
+const etDate=(iso,opt)=>new Date(iso).toLocaleString('en-US',{timeZone:'America/New_York',...opt});
+const etFull=iso=>etDate(iso,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+const etShort=iso=>etDate(iso,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+const closeText=()=>ST&&ST.ends_at?etFull(ST.ends_at)+' ('+new Date(ST.ends_at).toISOString().slice(11,16)+' UTC)':'announced soon';
 
 function view(v){for(const id of ['vPrep','vReview','vDone'])$(id).hidden=id!==v;
   const step=v==='vPrep'?1:v==='vReview'?2:3;
@@ -201,7 +204,7 @@ async function loadStatus(){
   $('tW').textContent=ST.totals.wallets.toLocaleString('en-US');$('tD').textContent=ST.totals.deposits.toLocaleString('en-US');$('tA').textContent=Number(ST.totals.amount).toLocaleString('en-US',{maximumFractionDigits:0});
   document.querySelectorAll('.helpLink').forEach(a=>a.href=ST.help_url||'#');
   const ct=closeText();$('sClose').textContent=ct;$('mClose').textContent=ct;
-  if(ST.ends_at){$('recvWhen').textContent='The new token is airdropped to the same wallet after deposits close ('+new Date(ST.ends_at).toUTCString().slice(5,16)+').'}
+  if(ST.ends_at){$('recvWhen').textContent='The new token is airdropped to the same wallet after deposits close ('+etShort(ST.ends_at)+').'}
   if(!ST.open){$('sWallet').innerHTML=`<div class="closed">${ST.configured?'Deposits are closed.':'Deposits are not open yet. The migration wallet will appear here when they open.'}</div>`;$('primary').disabled=true;$('primary').textContent=ST.configured?'deposits are closed':'deposits open soon'}
   else{$('sWallet').innerHTML=`<div class="it">Wallet<code>${esc(ST.migration_wallet)}</code><button class="ic" id="mwCopy" type="button">[ copy ]</button> <a href="${solscan('account',ST.migration_wallet)}" target="_blank" rel="noopener">explorer ↗</a></div>
     <div class="it">Its $SB account<code>${esc(ST.deposit_account)}</code></div><div class="it">Token<code>${esc(ST.mint)}</code></div>`;
@@ -280,7 +283,7 @@ $('go').onclick=async()=>{
     for(let i=0;i<40;i++){
       await new Promise(r=>setTimeout(r,i<5?2500:4000));
       const r=await (await fetch('/api/migrate/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({signature:sig})})).json();
-      if(r.status==='recorded'){$('dRecv').textContent=ui(r.deposit.amount,prep.decimals);$('dWhen').textContent=ST&&ST.ends_at?'after deposits close ('+new Date(ST.ends_at).toUTCString().slice(5,16)+')':'after deposits close';
+      if(r.status==='recorded'){$('dRecv').textContent=ui(r.deposit.amount,prep.decimals);$('dWhen').textContent=ST&&ST.ends_at?'after deposits close ('+etShort(ST.ends_at)+')':'after deposits close';
         $('amount').value='';await refreshWallet();await loadStatus();view('vDone');return}
       if(r.status==='failed'||r.status==='none'||r.status==='rejected'){say('sayRev',r.reason||'that did not go through.','bad');return}
     }
