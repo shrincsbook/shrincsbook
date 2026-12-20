@@ -135,6 +135,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
       <div class="head">YOUR DEPOSIT</div>
       <div class="list">
         <div><span>$SB deposited</span><b id="mDep">0</b></div>
+        <div id="mRefRow" hidden><span>refunded to you</span><b id="mRef">0</b></div>
         <div><span>you receive</span><b id="mRecv">0</b></div>
         <div><span>arrives</span><b id="mArr">after deposits close</b></div>
         <div><span>deposits close</span><b id="mClose">announced soon</b></div>
@@ -209,8 +210,11 @@ async function loadStatus(){
   else{$('sWallet').innerHTML=`<div class="it">Wallet<code>${esc(ST.migration_wallet)}</code><button class="ic" id="mwCopy" type="button">[ copy ]</button> <a href="${solscan('account',ST.migration_wallet)}" target="_blank" rel="noopener">explorer ↗</a></div>
     <div class="it">Its $SB account<code>${esc(ST.deposit_account)}</code></div><div class="it">Token<code>${esc(ST.mint)}</code></div>`;
     const c=$('mwCopy');c.onclick=()=>copy(ST.migration_wallet,c);if(!wallet){$('primary').disabled=false;$('primary').textContent='connect wallet'}}
-  if(ST.mine&&ST.mine.deposits.length){$('vMine').hidden=false;const t=Number(ST.mine.total).toLocaleString('en-US',{maximumFractionDigits:6});$('mDep').textContent=t+' $SB';$('mRecv').textContent=t+' new $SB';
-    $('mineList').innerHTML=ST.mine.deposits.slice().reverse().map(d=>`<li><b>${Number(d.amount).toLocaleString('en-US',{maximumFractionDigits:6})} $SB</b><span>${d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span><a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a></li>`).join('')}
+  if(ST.mine&&ST.mine.deposits.length){$('vMine').hidden=false;const n=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:6}),refs=ST.mine.refunds||[];
+    $('mDep').textContent=n(ST.mine.deposited??ST.mine.total)+' $SB';$('mRecv').textContent=n(ST.mine.total)+' new $SB';
+    $('mRefRow').hidden=!refs.length;if(refs.length)$('mRef').textContent='−'+n(ST.mine.refunded)+' $SB';
+    const rows=[...ST.mine.deposits.map(d=>({...d,k:'d'})),...refs.map(r=>({...r,k:'r'}))].sort((a,b)=>(b.at||0)-(a.at||0));
+    $('mineList').innerHTML=rows.map(d=>`<li><b>${d.k==='r'?'refunded −':''}${n(d.amount)} $SB</b><span>${d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span>${d.signature?`<a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a>`:'<span></span>'}</li>`).join('')}
   else $('vMine').hidden=true;
 }
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);const o=btn.textContent;btn.textContent=o.startsWith('[')?'[ copied ]':'✓';setTimeout(()=>btn.textContent=o,1400)}catch(e){}}

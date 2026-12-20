@@ -73,8 +73,50 @@ test('the scanner records tokens sent straight to the migration wallet', async (
   assert.equal(r.added, 1);
   assert.equal((await migrate.scan()).scanned, 0, 'next scan starts after what it saw');
   const csv = migrate.csv();
-  assert.match(csv, new RegExp(`^${ALICE},2000,2000000000,1,5000,`, 'm'));
-  assert.match(csv, new RegExp(`^${BOB},700,700000000,1,700,`, 'm'));
+  assert.match(csv, new RegExp(`^${ALICE},2000,2000000000,2000,0,1,0,5000,`, 'm'));
+  assert.match(csv, new RegExp(`^${BOB},700,700000000,700,0,1,0,700,`, 'm'));
   assert.equal(migrate.csv('deposit').trim().split('\n').length, 3);
   assert.equal((await migrate.status()).totals.amount, '2700');
+});
+
+test('refunds: found by the scanner, recorded by signature or by hand, and taken off the airdrop', async () => {
+  const carol = b58encode(crypto.randomBytes(32));
+  const prev = SIGS[0].signature;
+  // the migration wallet sends 500 back to ALICE, and 100 to carol (who never deposited)
+  const r1 = sig(), r2 = sig();
+  TX.set(r1, { slot: 30, blockTime: 1797801000, meta: { err: null, preTokenBalances: [bal(MW, 2700000000, 1), bal(ALICE, 3000000000, 2)], postTokenBalances: [bal(MW, 2200000000, 1), bal(ALICE, 3500000000, 2)] } });
+  TX.set(r2, { slot: 31, blockTime: 1797801100, meta: { err: null, preTokenBalances: [bal(MW, 2200000000, 1)], postTokenBalances: [bal(MW, 2100000000, 1), bal(carol, 100000000, 2)] } });
+  SIGS = [{ signature: r2, err: null }, { signature: r1, err: null }, { signature: prev, err: null }];
+  const sc = await migrate.scan();
+  assert.equal(sc.refunds, 1); assert.equal(sc.added, 0);
+  let st = await migrate.status(ALICE);
+  assert.deepEqual([st.mine.total, st.mine.deposited, st.mine.refunded, st.mine.refunds.length], ['1500', '2000', '500', 1]);
+  assert.equal(st.totals.amount, '2200'); assert.equal(st.totals.refunded, '500');
+  assert.match(migrate.csv(), new RegExp(`^${ALICE},1500,1500000000,2000,500,1,1,5000,`, 'm'));
+
+  // by signature: already recorded, a deposit is not a refund, carol is not a depositor, wrong wallet
+  assert.equal((await migrate.recordRefund(r1)).already, true);
+  assert.match((await migrate.recordRefund(prev)).reason, /deposit, not a refund/);
+  assert.equal((await migrate.recordRefund(r2)).status, 'not_depositor');
+  const r3 = sig();
+  TX.set(r3, { slot: 32, meta: { err: null, preTokenBalances: [bal(MW, 2100000000, 1), bal(BOB, 0, 2)], postTokenBalances: [bal(MW, 2000000000, 1), bal(BOB, 100000000, 2)] } });
+  assert.match((await migrate.recordRefund(r3, { wallet: ALICE })).reason, /not to/);
+  assert.equal((await migrate.recordRefund(r3, { note: 'asked on X' })).status, 'recorded');
+  assert.equal((await migrate.status(BOB)).mine.total, '600');
+
+  // by hand: BOB was paid the rest another way
+  assert.match((await migrate.manualRefund({ wallet: BOB, amount: '1.1234567' })).reason, /decimals/);
+  assert.equal((await migrate.manualRefund({ wallet: carol, amount: '5' })).status, 'not_depositor');
+  const m = await migrate.manualRefund({ wallet: BOB, amount: '600', note: '=paid, from the team wallet' });
+  assert.equal(m.status, 'recorded'); assert.match(m.refund.id, /^manual-/);
+  st = await migrate.status(BOB);
+  assert.equal(st.mine.total, '0'); assert.equal(st.totals.wallets, 1);
+  const rc = migrate.csv('refund');
+  assert.equal(rc.trim().split('\n').length, 4);
+  assert.match(rc, /"'=paid, from the team wallet"/, 'notes are quoted and never read as a formula');
+
+  // undo
+  assert.equal(migrate.undoRefund(m.refund.id).status, 'removed');
+  assert.equal((await migrate.status(BOB)).mine.total, '600');
+  assert.equal(migrate.undoRefund('nope').status, 'not_found');
 });

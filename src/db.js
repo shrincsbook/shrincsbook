@@ -444,3 +444,13 @@ export const insertMigrateDeposit = (d) => db.prepare('INSERT OR IGNORE INTO mig
   .run(d.signature, d.wallet, d.amount, d.held_before, d.held_after, d.slot ?? null, d.block_time ?? null, d.source, Date.now());
 export const migrateDeposit = (sig) => db.prepare('SELECT * FROM migrate_deposits WHERE signature = ?').get(sig) || null;
 export const migrateDeposits = () => db.prepare('SELECT * FROM migrate_deposits ORDER BY COALESCE(block_time, 0), recorded_at').all();
+export const migrateDepositsOf = (wallet) => db.prepare('SELECT * FROM migrate_deposits WHERE wallet = ? ORDER BY COALESCE(block_time, 0), recorded_at').all(wallet);
+// refunds: $SB sent back from the migration wallet to a depositor. id is the refund's transaction signature, or manual-… for one entered by hand
+db.exec(`CREATE TABLE IF NOT EXISTS migrate_refunds (id TEXT PRIMARY KEY, wallet TEXT NOT NULL, amount TEXT NOT NULL, signature TEXT, slot INTEGER,
+  block_time INTEGER, source TEXT NOT NULL, note TEXT, recorded_at INTEGER NOT NULL)`);
+db.exec('CREATE INDEX IF NOT EXISTS migrate_refunds_wallet ON migrate_refunds (wallet)');
+export const insertMigrateRefund = (r) => db.prepare('INSERT OR IGNORE INTO migrate_refunds (id, wallet, amount, signature, slot, block_time, source, note, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  .run(r.id, r.wallet, r.amount, r.signature ?? null, r.slot ?? null, r.block_time ?? null, r.source, r.note ?? null, Date.now());
+export const migrateRefund = (id) => db.prepare('SELECT * FROM migrate_refunds WHERE id = ? OR signature = ?').get(id, id) || null;
+export const migrateRefunds = () => db.prepare('SELECT * FROM migrate_refunds ORDER BY COALESCE(block_time, recorded_at / 1000), recorded_at').all();
+export const deleteMigrateRefund = (id) => db.prepare('DELETE FROM migrate_refunds WHERE id = ?').run(id).changes;

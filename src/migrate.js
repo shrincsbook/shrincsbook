@@ -2,6 +2,8 @@
 // Nothing a browser says is trusted: every deposit is read back from the chain, and the amount is what the
 // migration wallet actually received in that transaction. A scanner also watches the migration wallet's token
 // account, so tokens sent there directly (not through the page) are recorded too.
+// Refunds: $SB the migration wallet sends back to a wallet that deposited is recorded against that wallet (the scanner
+// finds these by itself; the admin can also record one by signature or by hand). The airdrop is deposited minus refunded.
 import crypto from 'node:crypto';
 import { cfg } from './config.js';
 import * as store from './db.js';
@@ -90,10 +92,11 @@ export async function prepare(wallet) {
   };
 }
 
-/** Read one transaction back from the chain and work out the deposit in it, if any.
- *  The amount is what the migration wallet's balance of the token went up by; the depositor is the wallet whose
- *  balance went down the most. Their balance before and after is kept as well ("what they held"). */
-export async function readDeposit(signature) {
+/** Read one transaction back from the chain and work out how $SB moved for the migration wallet in it.
+ *  In: the amount is what the migration wallet's balance went up by; the depositor is the wallet whose balance went
+ *  down the most (their balance before and after is kept as well, "what they held").
+ *  Out: the amount is what left the migration wallet, up to what the wallet that gained the most received. */
+async function readMove(signature) {
   const tx = await rpc('getTransaction', [signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0, commitment: 'confirmed' }]);
   if (!tx) return { status: 'pending' };
   if (tx.meta?.err) return { status: 'failed', reason: 'that transaction failed on chain, so nothing moved.' };
@@ -107,13 +110,27 @@ export async function readDeposit(signature) {
   };
   add(tx.meta?.preTokenBalances, 'pre'); add(tx.meta?.postTokenBalances, 'post');
   const mine = sums.get(cfg.migrationWallet);
-  const got = mine ? mine.post - mine.pre : 0n;
-  if (got <= 0n) return { status: 'none', reason: 'that transaction did not send $SB to the migration wallet.' };
-  let from = null, drop = 0n;
-  for (const [owner, e] of sums) if (owner !== cfg.migrationWallet && e.pre - e.post > drop) { drop = e.pre - e.post; from = owner; }
-  if (!from) return { status: 'none', reason: 'could not tell who sent it.' };
-  const s = sums.get(from);
-  return { status: 'deposit', deposit: { signature, wallet: from, amount: got.toString(), held_before: s.pre.toString(), held_after: s.post.toString(), slot: tx.slot, block_time: tx.blockTime || null } };
+  const delta = mine ? mine.post - mine.pre : 0n;
+  if (delta > 0n) {
+    let from = null, drop = 0n;
+    for (const [owner, e] of sums) if (owner !== cfg.migrationWallet && e.pre - e.post > drop) { drop = e.pre - e.post; from = owner; }
+    if (!from) return { status: 'none', reason: 'could not tell who sent it.' };
+    const f = sums.get(from);
+    return { status: 'deposit', deposit: { signature, wallet: from, amount: delta.toString(), held_before: f.pre.toString(), held_after: f.post.toString(), slot: tx.slot, block_time: tx.blockTime || null } };
+  }
+  if (delta < 0n) {
+    let to = null, rise = 0n;
+    for (const [owner, e] of sums) if (owner !== cfg.migrationWallet && e.post - e.pre > rise) { rise = e.post - e.pre; to = owner; }
+    if (!to) return { status: 'none', reason: '$SB left the migration wallet but no wallet received it.' };
+    const amt = -delta < rise ? -delta : rise;
+    return { status: 'outgoing', out: { signature, wallet: to, amount: amt.toString(), slot: tx.slot, block_time: tx.blockTime || null } };
+  }
+  return { status: 'none', reason: 'that transaction did not send $SB to the migration wallet.' };
+}
+export async function readDeposit(signature) {
+  const r = await readMove(signature);
+  if (r.status === 'outgoing') return { status: 'none', reason: 'that transaction sent $SB out of the migration wallet, not in.', out: r.out };
+  return r;
 }
 
 /** Record a deposit from its signature (the page calls this right after the wallet sends it). */
@@ -127,6 +144,52 @@ export async function record(signature, source = 'page') {
   store.insertMigrateDeposit({ ...r.deposit, source });
   console.log(`migrate: ${r.deposit.wallet} deposited ${r.deposit.amount} raw (${source}) in ${signature.slice(0, 12)}…`);
   return { status: 'recorded', deposit: store.migrateDeposit(signature) };
+}
+
+// ---- refunds ----
+const validSig = (x) => typeof x === 'string' && b58decode(x)?.length === 64;
+const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+function saveRefund(out, source, note) {
+  if (!store.migrateDepositsOf(out.wallet).length) return { status: 'not_depositor', reason: `${short(out.wallet)} never deposited, so that is not a refund.`, out };
+  store.insertMigrateRefund({ id: out.signature, ...out, source, note });
+  console.log(`migrate: refunded ${out.amount} raw to ${out.wallet} (${source}) in ${out.signature.slice(0, 12)}…`);
+  return { status: 'recorded', refund: store.migrateRefund(out.signature) };
+}
+/** Record a refund from the signature of the transaction that sent $SB back from the migration wallet. */
+export async function recordRefund(signature, { source = 'admin', note = null, wallet = null } = {}) {
+  if (!validSig(signature)) return { status: 'rejected', reason: 'that is not a transaction signature.' };
+  const have = store.migrateRefund(signature);
+  if (have) return { status: 'recorded', refund: have, already: true };
+  if (store.migrateDeposit(signature)) return { status: 'rejected', reason: 'that transaction is a deposit, not a refund.' };
+  if (!configured()) return { status: 'closed', reason: 'MIGRATION_WALLET is not set.' };
+  const r = await readMove(signature);
+  if (r.status === 'deposit') return { status: 'rejected', reason: 'that transaction sent $SB into the migration wallet, not out.' };
+  if (r.status !== 'outgoing') return r;
+  if (wallet && wallet !== r.out.wallet) return { status: 'rejected', reason: `that transaction sent $SB to ${short(r.out.wallet)}, not to ${short(wallet)}.` };
+  return saveRefund(r.out, source, note);
+}
+/** A refund entered by hand: for one paid from another wallet, or in another way. Nothing on chain is checked. */
+export async function manualRefund({ wallet, amount, signature = null, note = null }) {
+  if (!isAddress(wallet)) return { status: 'rejected', reason: 'that is not a Solana wallet address.' };
+  if (!store.migrateDepositsOf(wallet).length) return { status: 'not_depositor', reason: `${short(wallet)} never deposited.` };
+  if (signature && !validSig(signature)) return { status: 'rejected', reason: 'that is not a transaction signature.' };
+  if (signature && (store.migrateRefund(signature) || store.migrateDeposit(signature))) return { status: 'rejected', reason: 'that signature is already recorded.' };
+  const dec = (mintCache || await mintInfo().catch(() => null))?.decimals ?? 6;
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(String(amount ?? '').trim().replace(/,/g, ''));
+  if (!m || (m[2] || '').length > dec) return { status: 'rejected', reason: `amount must be a number of $SB with up to ${dec} decimals.` };
+  const raw = BigInt(m[1] + (m[2] || '').padEnd(dec, '0'));
+  if (raw <= 0n) return { status: 'rejected', reason: 'amount must be more than 0.' };
+  const id = signature || `manual-${crypto.randomBytes(6).toString('hex')}`;
+  store.insertMigrateRefund({ id, wallet, amount: raw.toString(), signature, source: 'manual', note });
+  console.log(`migrate: refund of ${raw} raw to ${wallet} entered by hand (${id.slice(0, 16)})`);
+  return { status: 'recorded', refund: store.migrateRefund(id) };
+}
+export function undoRefund(id) {
+  const r = store.migrateRefund(String(id || ''));
+  if (!r) return { status: 'not_found', reason: 'no refund with that id or signature.' };
+  store.deleteMigrateRefund(r.id);
+  console.log(`migrate: refund ${r.id.slice(0, 16)} to ${r.wallet} removed by the admin`);
+  return { status: 'removed', refund: r };
 }
 
 /** Catch deposits sent straight to the migration wallet: walk its token account's new transactions. */
@@ -145,15 +208,20 @@ export async function scan() {
       sigs.push(...r); before = r[r.length - 1].signature;
       if (r.length < 1000) break;
     }
-    let added = 0;
+    let added = 0, refunds = 0;
     for (const s of sigs.slice().reverse()) {
-      if (s.err || store.migrateDeposit(s.signature)) continue;
+      if (s.err || store.migrateDeposit(s.signature) || store.migrateRefund(s.signature)) continue;
       const r = await record(s.signature, 'scan').catch((e) => ({ status: 'error', reason: e.message }));
       if (r.status === 'recorded' && !r.already) added++;
-      if (r.status === 'pending' || r.status === 'error') return { scanned: sigs.length, added, stopped: s.signature };   // retry from here next time
+      if (r.out) {   // $SB sent out of the migration wallet: a refund if it went to a depositor
+        const f = saveRefund(r.out, 'scan', null);
+        if (f.status === 'recorded') refunds++;
+        else console.log(`migrate: ${r.out.amount} raw sent from the migration wallet to ${r.out.wallet}, not a depositor, so not counted (${s.signature.slice(0, 12)}…)`);
+      }
+      if (r.status === 'pending' || r.status === 'error') return { scanned: sigs.length, added, refunds, stopped: s.signature };   // retry from here next time
     }
     if (sigs.length) store.setState('migrate_scan_until', sigs[0].signature);
-    return { scanned: sigs.length, added };
+    return { scanned: sigs.length, added, refunds };
   } finally { scanning = false; }
 }
 let timer = null;
@@ -165,19 +233,22 @@ export function startScanner() {
   console.log(`migrate: watching deposits to ${cfg.migrationWallet}`);
 }
 
-/** Per-wallet totals (what the airdrop of the new token is built from). */
+/** Per-wallet totals (what the airdrop of the new token is built from): deposited minus refunded, never below 0. */
 export function summary() {
-  const rows = store.migrateDeposits();
+  const rows = store.migrateDeposits(), refs = store.migrateRefunds();
   const by = new Map();
+  const get = (w, d) => by.get(w) || by.set(w, { wallet: w, deposited: 0n, refunded: 0n, deposits: 0, refunds: 0, held_before: d?.held_before ?? '0', first_at: d?.block_time ?? null, last_at: d?.block_time ?? null, signatures: [], refund_ids: [] }).get(w);
   for (const d of rows) {
-    const e = by.get(d.wallet) || { wallet: d.wallet, total: 0n, deposits: 0, held_before: d.held_before, first_at: d.block_time, last_at: d.block_time, signatures: [] };
-    e.total += BigInt(d.amount); e.deposits++; e.signatures.push(d.signature);
+    const e = get(d.wallet, d);
+    e.deposited += BigInt(d.amount); e.deposits++; e.signatures.push(d.signature);
     if ((d.block_time || 0) < (e.first_at || Infinity)) { e.first_at = d.block_time; e.held_before = d.held_before; }
     if ((d.block_time || 0) > (e.last_at || 0)) e.last_at = d.block_time;
-    by.set(d.wallet, e);
   }
+  for (const r of refs) { const e = get(r.wallet); e.refunded += BigInt(r.amount); e.refunds++; e.refund_ids.push(r.id); }
+  for (const e of by.values()) { e.total = e.deposited > e.refunded ? e.deposited - e.refunded : 0n; }
   const wallets = [...by.values()].sort((a, b) => (b.total > a.total ? 1 : b.total < a.total ? -1 : 0));
-  return { wallets, deposits: rows.length, total: wallets.reduce((s, w) => s + w.total, 0n) };
+  const sum = (k) => wallets.reduce((t, w) => t + w[k], 0n);
+  return { wallets, deposits: rows.length, refunds: refs.length, total: sum('total'), deposited: sum('deposited'), refunded: sum('refunded') };
 }
 export async function status(wallet) {
   const s = summary(), m = mintCache || (configured() ? await mintInfo().catch(() => null) : null);
@@ -186,22 +257,33 @@ export async function status(wallet) {
     open: isOpen(), configured: configured(), mint: cfg.migrateMint, decimals: dec, ends_at: cfg.migrateEndsAt || null, help_url: cfg.migrateHelpUrl,
     migration_wallet: configured() ? cfg.migrationWallet : null,
     deposit_account: configured() && m ? ataOf(cfg.migrationWallet, m.mint, m.tokenProgram) : null,
-    totals: { wallets: s.wallets.length, deposits: s.deposits, amount: ui(s.total, dec) },
+    totals: { wallets: s.wallets.filter((w) => w.total > 0n).length, deposits: s.deposits, amount: ui(s.total, dec), refunds: s.refunds, refunded: ui(s.refunded, dec) },
   };
   if (wallet && isAddress(wallet)) {
-    const mine = store.migrateDeposits().filter((d) => d.wallet === wallet);
-    out.mine = { total: ui(mine.reduce((t, d) => t + BigInt(d.amount), 0n), dec), deposits: mine.map((d) => ({ signature: d.signature, amount: ui(d.amount, dec), at: d.block_time })) };
+    const mine = store.migrateDepositsOf(wallet), refs = store.migrateRefunds().filter((r) => r.wallet === wallet);
+    const dep = mine.reduce((t, d) => t + BigInt(d.amount), 0n), back = refs.reduce((t, r) => t + BigInt(r.amount), 0n);
+    out.mine = {
+      total: ui(dep > back ? dep - back : 0n, dec), deposited: ui(dep, dec), refunded: ui(back, dec),
+      deposits: mine.map((d) => ({ signature: d.signature, amount: ui(d.amount, dec), at: d.block_time })),
+      refunds: refs.map((r) => ({ signature: r.signature, amount: ui(r.amount, dec), at: r.block_time || Math.floor(r.recorded_at / 1000) })),
+    };
   }
   return out;
 }
 const iso = (t) => (t ? new Date(t * 1000).toISOString() : '');
+// CSV cells: quote when needed, and keep spreadsheet apps from reading a cell as a formula
+const cell = (v) => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x)) x = `'${x}`; return /[",\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+const line = (a) => a.map(cell).join(',');
 export function csv(per = 'wallet') {
   const dec = mintCache?.decimals ?? 6;
   if (per === 'deposit') {
-    const rows = store.migrateDeposits();
-    return ['signature,wallet,amount,held_before,held_after,amount_raw,slot,time,source',
-      ...rows.map((d) => [d.signature, d.wallet, ui(d.amount, dec), ui(d.held_before, dec), ui(d.held_after, dec), d.amount, d.slot, iso(d.block_time), d.source].join(','))].join('\n') + '\n';
+    return [line(['signature', 'wallet', 'amount', 'held_before', 'held_after', 'amount_raw', 'slot', 'time', 'source']),
+      ...store.migrateDeposits().map((d) => line([d.signature, d.wallet, ui(d.amount, dec), ui(d.held_before, dec), ui(d.held_after, dec), d.amount, d.slot, iso(d.block_time), d.source]))].join('\n') + '\n';
   }
-  return ['wallet,total_deposited,total_deposited_raw,deposits,held_before_first_deposit,first_deposit,last_deposit,signatures',
-    ...summary().wallets.map((w) => [w.wallet, ui(w.total, dec), w.total.toString(), w.deposits, ui(w.held_before, dec), iso(w.first_at), iso(w.last_at), w.signatures.join(' ')].join(','))].join('\n') + '\n';
+  if (per === 'refund') {
+    return [line(['id', 'wallet', 'amount', 'amount_raw', 'signature', 'time', 'source', 'note', 'recorded']),
+      ...store.migrateRefunds().map((r) => line([r.id, r.wallet, ui(r.amount, dec), r.amount, r.signature || '', iso(r.block_time), r.source, r.note || '', new Date(r.recorded_at).toISOString()]))].join('\n') + '\n';
+  }
+  return [line(['wallet', 'airdrop', 'airdrop_raw', 'deposited', 'refunded', 'deposits', 'refunds', 'held_before_first_deposit', 'first_deposit', 'last_deposit', 'signatures', 'refund_ids']),
+    ...summary().wallets.map((w) => line([w.wallet, ui(w.total, dec), w.total.toString(), ui(w.deposited, dec), ui(w.refunded, dec), w.deposits, w.refunds, ui(w.held_before, dec), iso(w.first_at), iso(w.last_at), w.signatures.join(' '), w.refund_ids.join(' ')]))].join('\n') + '\n';
 }

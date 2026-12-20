@@ -378,13 +378,27 @@ const server = http.createServer(async (req, res) => {
       try { return json(res, 200, await migrate.record(String(b.signature || ''))); }
       catch (e) { console.error(`migrate submit: ${e.message}`); return json(res, 200, { status: 'pending' }); }
     }
-    if (url.pathname === '/api/admin/migrate/deposits.csv' || url.pathname === '/api/admin/migrate/scan') {
+    if (url.pathname === '/api/admin/migrate/deposits.csv' || url.pathname === '/api/admin/migrate/scan' || (url.pathname === '/api/admin/migrate/refund' && req.method === 'POST')) {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
       if (url.pathname.endsWith('/scan')) return json(res, 200, await migrate.scan());
+      if (url.pathname.endsWith('/refund')) {
+        // {signature, wallet?, note?}: a refund sent from the migration wallet, read from the chain
+        // {wallet, amount, signature?, note?, manual: true}: one paid another way, entered by hand
+        // {undo: id or signature}: remove a refund record
+        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 4000) return json(res, 413, { error: 'too big' }); }
+        let b = {}; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
+        const note = b.note ? String(b.note).slice(0, 300) : null;
+        try {
+          if (b.undo) return json(res, 200, migrate.undoRefund(String(b.undo)));
+          if (b.manual) return json(res, 200, await migrate.manualRefund({ wallet: String(b.wallet || ''), amount: b.amount, signature: b.signature ? String(b.signature) : null, note }));
+          return json(res, 200, await migrate.recordRefund(String(b.signature || ''), { source: 'admin', note, wallet: b.wallet ? String(b.wallet) : null }));
+        } catch (e) { console.error(`migrate refund: ${e.message}`); return json(res, 502, { status: 'error', reason: 'could not reach Solana just now. try again in a moment.' }); }
+      }
       await migrate.mintInfo().catch(() => null);
-      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="sb-migration-${url.searchParams.get('per') === 'deposit' ? 'deposits' : 'wallets'}.csv"`, 'cache-control': 'no-store' });
-      return res.end(migrate.csv(url.searchParams.get('per') === 'deposit' ? 'deposit' : 'wallet'));
+      const per = ['deposit', 'refund'].includes(url.searchParams.get('per')) ? url.searchParams.get('per') : 'wallet';
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="sb-migration-${per}s.csv"`, 'cache-control': 'no-store' });
+      return res.end(migrate.csv(per));
     }
     if (url.pathname === '/api/admin/factions/image' && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
