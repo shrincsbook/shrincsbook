@@ -8,6 +8,7 @@ import * as store from './db.js';
 import { memeNow, topicNow, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import * as factionPfp from './factionpfp.js';
+import * as migrate from './migrate.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
@@ -60,6 +61,14 @@ function whoOf(req) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
   let salt = store.getState('who_salt'); if (!salt) { salt = crypto.randomBytes(16).toString('hex'); store.setState('who_salt', salt); }
   return crypto.createHash('sha256').update(salt + ip).digest('hex').slice(0, 24);
+}
+
+/** A small per-visitor limit: at most `max` calls a minute to one kind of endpoint. */
+const rates = new Map();
+function rateOk(req, kind, max) {
+  const k = kind + ':' + whoOf(req), now = Date.now(), r = rates.get(k);
+  if (!r || now - r.at > 60_000) { rates.set(k, { at: now, n: 1 }); if (rates.size > 5000) rates.clear(); return true; }
+  return ++r.n <= max;
 }
 
 const PUB = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
@@ -353,6 +362,30 @@ const server = http.createServer(async (req, res) => {
     }
     // ---- factions: public list; the operator edits them with the admin key ----
     if (url.pathname === '/api/factions' && req.method === 'GET') return json(res, 200, { factions: factions.publicList() });
+    // ---- $SB migration deposits ----
+    if (url.pathname === '/api/migrate/status') return json(res, 200, await migrate.status(url.searchParams.get('wallet') || ''));
+    if (url.pathname === '/api/migrate/prepare' && req.method === 'POST') {
+      if (!rateOk(req, 'migprep', 30)) return json(res, 429, { status: 'rejected', reason: 'slow down a little and try again.' });
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2000) return json(res, 413, { error: 'too big' }); }
+      let b = {}; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
+      try { return json(res, 200, await migrate.prepare(String(b.wallet || ''))); }
+      catch (e) { console.error(`migrate prepare: ${e.message}`); return json(res, 502, { status: 'error', reason: 'could not reach Solana just now. try again in a moment.' }); }
+    }
+    if (url.pathname === '/api/migrate/submit' && req.method === 'POST') {
+      if (!rateOk(req, 'migsub', 60)) return json(res, 429, { status: 'rejected', reason: 'slow down a little and try again.' });
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2000) return json(res, 413, { error: 'too big' }); }
+      let b = {}; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
+      try { return json(res, 200, await migrate.record(String(b.signature || ''))); }
+      catch (e) { console.error(`migrate submit: ${e.message}`); return json(res, 200, { status: 'pending' }); }
+    }
+    if (url.pathname === '/api/admin/migrate/deposits.csv' || url.pathname === '/api/admin/migrate/scan') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
+      if (url.pathname.endsWith('/scan')) return json(res, 200, await migrate.scan());
+      await migrate.mintInfo().catch(() => null);
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="sb-migration-${url.searchParams.get('per') === 'deposit' ? 'deposits' : 'wallets'}.csv"`, 'cache-control': 'no-store' });
+      return res.end(migrate.csv(url.searchParams.get('per') === 'deposit' ? 'deposit' : 'wallet'));
+    }
     if (url.pathname === '/api/admin/factions/image' && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
@@ -580,6 +613,7 @@ const server = http.createServer(async (req, res) => {
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
     else if (/^\/launchpad(\/|$)/.test(path)) path = '/launchpad.html';
+    else if (/^\/migrate\/?$/.test(path)) path = '/migrate.html';
     else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
@@ -595,5 +629,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(cfg.port, () => {
   console.log(`SHRINCSBOOK on :${cfg.port}`);
-  if (process.env.NO_ENGINE !== '1') start();
+  if (process.env.NO_ENGINE !== '1') { start(); migrate.startScanner(); }
 });

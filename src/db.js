@@ -435,3 +435,12 @@ export const memeLine = (text) => String(text ?? '').replace(/\[meme:(\d+)\]/g, 
   const m = getMeme(+id);
   return m ? `[posted an image meme. caption: "${m.caption}". picture: ${m.scene}]` : '[posted an image meme]';
 }).replace(/\[xpost:[^\]]*\]/g, '');
+
+// ---- $SB migration deposits (src/migrate.js): one row per on-chain deposit, amounts as raw integer strings ----
+db.exec(`CREATE TABLE IF NOT EXISTS migrate_deposits (signature TEXT PRIMARY KEY, wallet TEXT NOT NULL, amount TEXT NOT NULL, held_before TEXT NOT NULL,
+  held_after TEXT NOT NULL, slot INTEGER, block_time INTEGER, source TEXT NOT NULL, recorded_at INTEGER NOT NULL)`);
+db.exec('CREATE INDEX IF NOT EXISTS migrate_deposits_wallet ON migrate_deposits (wallet)');
+export const insertMigrateDeposit = (d) => db.prepare('INSERT OR IGNORE INTO migrate_deposits (signature, wallet, amount, held_before, held_after, slot, block_time, source, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  .run(d.signature, d.wallet, d.amount, d.held_before, d.held_after, d.slot ?? null, d.block_time ?? null, d.source, Date.now());
+export const migrateDeposit = (sig) => db.prepare('SELECT * FROM migrate_deposits WHERE signature = ?').get(sig) || null;
+export const migrateDeposits = () => db.prepare('SELECT * FROM migrate_deposits ORDER BY COALESCE(block_time, 0), recorded_at').all();

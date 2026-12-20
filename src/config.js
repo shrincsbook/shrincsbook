@@ -299,6 +299,12 @@ export const cfg = {
   portraitPollMs: num('PORTRAIT_POLL_SECONDS', 30) * 1000,
 
   solanaRpc: env.SOLANA_RPC || 'https://api.mainnet-beta.solana.com',
+  // $SB migration deposits (/migrate): the wallet holders send their current $SB to. Unset = the page says deposits aren't open.
+  migrationWallet: (env.MIGRATION_WALLET || '').trim(),
+  migrateMint: env.MIGRATE_MINT || 'BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH',
+  migrateEnabled: env.MIGRATE !== 'off',
+  migrateEndsAt: env.MIGRATE_ENDS_AT || '',
+  migrateScanMs: Number(env.MIGRATE_SCAN_MS || 120_000),
   // SHRINCSBOOK's launchpad and block painter
   // a share of every launchpad coin's creator fees goes to the dev wallet, through pump.fun's fee sharing ($SB-paired coins;
   // WBTC-paired coins keep holder rewards). The launcher sees the split before signing, and pump.fun locks it for good.

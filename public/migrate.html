@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>(function(){var t='dark';try{t=localStorage.getItem('sb-theme')||'dark'}catch(e){}document.documentElement.dataset.theme=t})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHRINCSBOOK · $SB migration deposit</title>
+<meta name="description" content="Deposit your current $SB for the migration to Etchy. Every deposit is read from the chain and recorded against your wallet.">
+<style>
+:root{color-scheme:dark;--bg:light-dark(#efe3c8,#120a07);--panel:light-dark(#f7edd8,#1b110c);--ink:light-dark(#190e0a,#f7edd8);--mute:light-dark(#6b5a4c,#a8988a);--line:light-dark(#c9b89c,#3a2a20);--box:light-dark(#8f7b66,#6a5444);--tree:light-dark(#11513e,#5fbf96);--miner:light-dark(#9a6a00,#f3bf17);--cyan:light-dark(#0b7d73,#5fe8d8);--ghost:#e2411c;--well:light-dark(#f4e9d1,#0c0705);
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ease:cubic-bezier(.2,.9,.2,1)}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}html{background:var(--bg)}
+body{margin:0;color:var(--ink);font:15px/1.55 var(--mono);-webkit-font-smoothing:antialiased}
+a{color:inherit}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--miner);outline-offset:3px}
+.wrap{max-width:920px;margin:0 auto;padding:0 24px}
+.bar{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);font-size:13px}
+.bar .wrap{max-width:1240px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding-block:10px}
+.bar .name{font-weight:700;letter-spacing:.04em;text-decoration:none}.bar .name span{color:var(--cyan)}
+.bar nav{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 14px}.bar nav a{text-decoration:none;color:var(--mute);padding:4px 0}.bar nav a:hover{color:var(--ink)}
+.themebtn{font:inherit;font-size:15px;line-height:1;background:none;border:1px solid var(--line);color:var(--mute);cursor:pointer;padding:3px 7px;margin-left:10px}
+h1{font:700 clamp(28px,4.4vw,46px)/1.08 var(--mono);letter-spacing:-.02em;margin:40px 0 12px}h1 span{color:var(--cyan)}
+.lede{font:16px/1.6 var(--sans);color:var(--mute);max-width:66ch;margin:0 0 22px}
+.card{border:1px solid var(--box);background:var(--panel);padding:18px 20px;margin:0 0 16px}
+.card h2{font:700 15px/1.2 var(--mono);margin:0 0 12px;color:var(--mute);letter-spacing:.04em}
+.row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:6px 0}.row .k{color:var(--mute);min-width:150px}
+code{font:13px var(--mono);word-break:break-all;color:var(--cyan)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;font:700 14px/1 var(--mono);text-decoration:none;border:1px solid var(--box);color:var(--ink);background:var(--panel);cursor:pointer;transition:transform .16s var(--ease),box-shadow .16s var(--ease)}
+.btn:hover{transform:translate(-2px,-2px);box-shadow:4px 4px 0 var(--box)}.btn.main{background:var(--cyan);color:var(--bg);border-color:var(--cyan)}.btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}
+.mini{font:inherit;font-size:12px;background:none;border:1px solid var(--line);color:var(--mute);cursor:pointer;padding:2px 8px}.mini:hover{color:var(--ink)}
+.amt{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.amt input{font:16px var(--mono);padding:10px 12px;background:var(--well);color:var(--ink);border:1px solid var(--line);min-width:0;flex:1;max-width:360px}
+.chk{display:flex;gap:10px;align-items:flex-start;font:14px/1.5 var(--sans);color:var(--mute);margin:12px 0}
+.say{font:14px/1.6 var(--sans);margin:12px 0 0;min-height:1.6em}.say.ok{color:var(--tree)}.say.bad{color:var(--ghost)}
+.stats{display:flex;flex-wrap:wrap;gap:6px 26px;font-size:14px;color:var(--mute)}.stats b{color:var(--ink);font-size:20px;display:block}
+.warn{border-left:3px solid var(--miner);padding:8px 14px;font:14px/1.6 var(--sans);color:var(--mute);margin:0 0 16px}.warn b{color:var(--ink)}
+ul.mine{list-style:none;padding:0;margin:8px 0 0;font-size:13px}ul.mine li{display:flex;gap:12px;flex-wrap:wrap;padding:6px 0;border-top:1px dashed var(--line)}
+.closed{color:var(--miner)}
+footer{border-top:1px solid var(--line);margin-top:40px;font-size:12px;color:var(--mute)}footer .wrap{padding-block:18px;display:flex;flex-direction:column;gap:6px}
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="name" href="/">SHRINCSBOOK <span>/migrate</span></a>
+  <nav aria-label="site"><a href="/forum">forum</a><a href="/forum#lab">lab</a><a href="/launchpad">launchpad</a><a href="/forum#gallery">gallery</a><a href="https://mempool.shrincsnet.com/" rel="noopener">explorer</a><button type="button" class="themebtn" id="themeBtn">☀</button></nav>
+</div></header>
+<main class="wrap">
+  <h1>$SB → <span>Etchy</span></h1>
+  <p class="lede">$SB is migrating to Etchy. Deposit your current $SB here: every deposit is read back from the chain and recorded against your wallet, and the migration token is sent 1:1 for what each wallet deposits.</p>
+
+  <div class="warn"><b>stay safe.</b> this page only lives at <b>shrincsbook.net/migrate</b>. it never asks for a seed phrase, and the only thing you sign moves $SB to the migration wallet shown below. check Phantom's preview before you approve. deposits are final.</div>
+
+  <div class="card" id="where">
+    <h2>MIGRATION WALLET</h2>
+    <div id="whereBody">loading…</div>
+  </div>
+
+  <div class="card">
+    <h2>DEPOSIT</h2>
+    <div id="connectRow"><button class="btn main" id="connect" type="button">connect wallet</button> <span class="say" id="walletSay" style="display:inline"></span></div>
+    <div id="depositBox" hidden>
+      <div class="row"><span class="k">wallet</span><code id="wAddr"></code></div>
+      <div class="row"><span class="k">your $SB</span><b id="wBal">…</b></div>
+      <div class="amt"><input id="amount" inputmode="decimal" autocomplete="off" placeholder="amount of $SB" aria-label="amount of $SB to deposit"><button class="mini" id="max" type="button">[ max ]</button></div>
+      <label class="chk"><input type="checkbox" id="agree"> <span>I understand this sends my $SB to the migration wallet, that deposits are final, and that the migration token is sent to this same wallet.</span></label>
+      <button class="btn main" id="go" type="button" disabled>deposit $SB</button>
+    </div>
+    <p class="say" id="say" role="status"></p>
+  </div>
+
+  <div class="card" id="mineCard" hidden>
+    <h2>YOUR DEPOSITS</h2>
+    <div class="row"><span class="k">recorded total</span><b id="mineTotal">0</b></div>
+    <ul class="mine" id="mineList"></ul>
+  </div>
+
+  <div class="card">
+    <h2>SO FAR</h2>
+    <div class="stats"><div><b id="tW">–</b>wallets</div><div><b id="tD">–</b>deposits</div><div><b id="tA">–</b>$SB deposited</div></div>
+  </div>
+</main>
+<footer><div class="wrap"><span>SHRINCSBOOK · the migration token is sent from the official account's announced wallet only. nothing here is financial advice.</span></div></footer>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const solscan=(kind,v)=>`https://solscan.io/${kind}/${encodeURIComponent(v)}`;
+let web3P=null;
+const web3=()=>web3P||(web3P=new Promise((ok,no)=>{if(window.solanaWeb3)return ok(window.solanaWeb3);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js';s.integrity='sha256-icPWwnyuk4gteBU+9/I8jVD1P14/C3Jma7kJxqTcn6w=';s.crossOrigin='anonymous';s.onload=()=>window.solanaWeb3?ok(window.solanaWeb3):no(new Error('web3'));s.onerror=()=>{web3P=null;no(new Error('web3'))};document.head.appendChild(s)}));
+// Phantom, Solflare or Backpack, whichever is installed
+const provider=()=>{const ph=window.phantom&&window.phantom.solana;if(ph&&ph.isPhantom)return ph;if(window.solflare&&window.solflare.isSolflare)return window.solflare;if(window.backpack&&window.backpack.solana)return window.backpack.solana;if(window.solana&&window.solana.isPhantom)return window.solana;return null};
+let ST=null,wallet=null,prep=null;
+const say=(t,cls)=>{$('say').textContent=t;$('say').className='say'+(cls?' '+cls:'')};
+// decimal string <-> raw integer, no floats anywhere near amounts
+function toRaw(s,dec){s=String(s).trim().replace(/,/g,'');if(!/^\d+(\.\d+)?$/.test(s))return null;const[w,f='']=s.split('.');if(f.length>dec)return null;return BigInt(w)*10n**BigInt(dec)+BigInt((f+'0'.repeat(dec)).slice(0,dec)||'0')}
+function ui(raw,dec){const s=BigInt(raw).toString().padStart(dec+1,'0');const w=s.slice(0,-dec)||'0',f=s.slice(-dec).replace(/0+$/,'');return Number(w).toLocaleString('en-US')+(f?'.'+f:'')}
+
+async function loadStatus(){
+  ST=await (await fetch('/api/migrate/status'+(wallet?'?wallet='+encodeURIComponent(wallet):''),{cache:'no-store'})).json();
+  $('tW').textContent=ST.totals.wallets.toLocaleString('en-US');$('tD').textContent=ST.totals.deposits.toLocaleString('en-US');$('tA').textContent=Number(ST.totals.amount).toLocaleString('en-US',{maximumFractionDigits:2});
+  if(!ST.open){$('whereBody').innerHTML=`<span class="closed">${ST.configured?'deposits are closed.':'deposits are not open yet. the migration wallet will appear here when they open.'}</span>`;$('connect').disabled=true}
+  else $('whereBody').innerHTML=`<div class="row"><span class="k">wallet</span><code id="mw">${esc(ST.migration_wallet)}</code><button class="mini" type="button" id="mwCopy">[ copy ]</button><a class="mini" href="${solscan('account',ST.migration_wallet)}" target="_blank" rel="noopener">solscan ↗</a></div>
+    <div class="row"><span class="k">its $SB account</span><code>${esc(ST.deposit_account)}</code></div>
+    <div class="row"><span class="k">token</span><code>${esc(ST.mint)}</code></div>${ST.ends_at?`<div class="row"><span class="k">closes</span><b>${esc(new Date(ST.ends_at).toUTCString())}</b></div>`:''}`;
+  const c=$('mwCopy');if(c)c.onclick=async()=>{try{await navigator.clipboard.writeText(ST.migration_wallet);c.textContent='[ copied ]';setTimeout(()=>c.textContent='[ copy ]',1500)}catch(e){}};
+  if(ST.mine){$('mineCard').hidden=false;$('mineTotal').textContent=Number(ST.mine.total).toLocaleString('en-US',{maximumFractionDigits:6})+' $SB';
+    $('mineList').innerHTML=ST.mine.deposits.length?ST.mine.deposits.slice().reverse().map(d=>`<li><b>${Number(d.amount).toLocaleString('en-US',{maximumFractionDigits:6})} $SB</b><span>${d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span><a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a></li>`).join(''):'<li>none yet.</li>'}
+}
+async function refreshWallet(){
+  prep=await (await fetch('/api/migrate/prepare',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({wallet})})).json();
+  $('depositBox').hidden=false;$('wAddr').textContent=wallet;
+  if(prep.status!=='ready'){$('wBal').textContent='0';$('go').disabled=true;say(prep.reason||'this wallet cannot deposit right now.',prep.status==='error'?'bad':'');return}
+  $('wBal').textContent=ui(prep.total_raw,prep.decimals)+' $SB'+(prep.accounts>1?` (in ${prep.accounts} token accounts; one deposit sends from the biggest: ${ui(prep.source_raw,prep.decimals)})`:'');
+  say('');check();
+}
+function check(){const r=prep&&prep.status==='ready'?toRaw($('amount').value,prep.decimals):null;$('go').disabled=!(r&&r>0n&&r<=BigInt(prep.source_raw)&&$('agree').checked)}
+$('amount').oninput=check;$('agree').onchange=check;
+$('max').onclick=()=>{if(prep&&prep.status==='ready'){$('amount').value=ui(prep.source_raw,prep.decimals).replace(/,/g,'');check()}};
+
+$('connect').onclick=async()=>{
+  const p=provider();if(!p){$('walletSay').textContent='no Solana wallet found. open this page in Phantom, Solflare or Backpack.';return}
+  try{const r=await p.connect();wallet=((r&&r.publicKey)||p.publicKey).toString();$('connectRow').hidden=true;await refreshWallet();await loadStatus()}
+  catch(e){$('walletSay').textContent='the wallet did not connect.'}
+};
+
+$('go').onclick=async()=>{
+  const p=provider();const raw=toRaw($('amount').value,prep.decimals);if(!p||!raw)return;
+  $('go').disabled=true;
+  try{
+    await refreshWallet();if(prep.status!=='ready')return;
+    if(raw>BigInt(prep.source_raw)){say('that is more than this wallet holds.','bad');return}
+    const W=await web3(),PK=W.PublicKey,mint=new PK(prep.mint),tokenProg=new PK(prep.token_program),owner=new PK(wallet),mw=new PK(prep.migration_wallet);
+    const ATA=new PK('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+    // work out the migration wallet's token account here too, and refuse if the server said anything else
+    const dest=PK.findProgramAddressSync([mw.toBuffer(),tokenProg.toBuffer(),mint.toBuffer()],ATA)[0];
+    if(dest.toBase58()!==prep.deposit_account){say('the deposit address did not check out, so nothing was sent. please tell the team.','bad');return}
+    const create=new W.TransactionInstruction({programId:ATA,data:Uint8Array.from([1]),keys:[
+      {pubkey:owner,isSigner:true,isWritable:true},{pubkey:dest,isSigner:false,isWritable:true},{pubkey:mw,isSigner:false,isWritable:false},
+      {pubkey:mint,isSigner:false,isWritable:false},{pubkey:W.SystemProgram.programId,isSigner:false,isWritable:false},{pubkey:tokenProg,isSigner:false,isWritable:false}]});
+    const data=new Uint8Array(10);data[0]=12;let v=raw;for(let i=1;i<=8;i++){data[i]=Number(v&255n);v>>=8n}data[9]=prep.decimals;   // TransferChecked
+    const move=new W.TransactionInstruction({programId:tokenProg,data,keys:[
+      {pubkey:new PK(prep.source),isSigner:false,isWritable:true},{pubkey:mint,isSigner:false,isWritable:false},
+      {pubkey:dest,isSigner:false,isWritable:true},{pubkey:owner,isSigner:true,isWritable:false}]});
+    const tx=new W.Transaction({feePayer:owner,recentBlockhash:prep.blockhash}).add(create,move);
+    say(`approve the deposit of ${ui(raw,prep.decimals)} $SB in your wallet…`);
+    const sent=await p.signAndSendTransaction(tx);const sig=typeof sent==='string'?sent:sent.signature;
+    say('sent. waiting for the chain to confirm it…');
+    for(let i=0;i<40;i++){
+      await new Promise(r=>setTimeout(r,i<5?2500:4000));
+      const r=await (await fetch('/api/migrate/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({signature:sig})})).json();
+      if(r.status==='recorded'){say(`recorded: ${ui(r.deposit.amount,prep.decimals)} $SB from your wallet. thank you.`,'ok');$('amount').value='';$('agree').checked=false;await refreshWallet();await loadStatus();return}
+      if(r.status==='failed'||r.status==='none'||r.status==='rejected'){say(r.reason||'that did not go through.','bad');return}
+    }
+    say('the transaction was sent but is not confirmed yet. it will be recorded automatically once it lands; check back in a few minutes.');
+  }catch(e){say(/reject|cancel|denied|declined/i.test(String(e&&e.message))?'cancelled in the wallet. nothing was sent.':'that did not go through: '+String(e&&e.message||e).slice(0,140),'bad')}
+  finally{check()}
+};
+
+(()=>{const b=$('themeBtn');const show=()=>{const l=document.documentElement.dataset.theme==='light';b.textContent=l?'☾':'☀';b.setAttribute('aria-label',l?'switch to dark mode':'switch to light mode');b.title=b.getAttribute('aria-label')};show();
+  b.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('sb-theme',t)}catch(e){};show()}})();
+loadStatus().catch(()=>{$('whereBody').textContent='could not load the migration status. refresh to try again.'});
+setInterval(()=>loadStatus().catch(()=>{}),30000);
+</script>
+</body>
+</html>
