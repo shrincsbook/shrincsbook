@@ -183,7 +183,7 @@ export async function status(wallet) {
   const s = summary(), m = mintCache || (configured() ? await mintInfo().catch(() => null) : null);
   const dec = m?.decimals ?? 6;
   const out = {
-    open: isOpen(), configured: configured(), mint: cfg.migrateMint, decimals: dec, ends_at: cfg.migrateEndsAt || null,
+    open: isOpen(), configured: configured(), mint: cfg.migrateMint, decimals: dec, ends_at: cfg.migrateEndsAt || null, help_url: cfg.migrateHelpUrl,
     migration_wallet: configured() ? cfg.migrationWallet : null,
     deposit_account: configured() && m ? ataOf(cfg.migrationWallet, m.mint, m.tokenProgram) : null,
     totals: { wallets: s.wallets.length, deposits: s.deposits, amount: ui(s.total, dec) },

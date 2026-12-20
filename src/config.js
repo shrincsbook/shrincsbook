@@ -305,6 +305,7 @@ export const cfg = {
   migrateEnabled: env.MIGRATE !== 'off',
   migrateEndsAt: env.MIGRATE_ENDS_AT || '',
   migrateScanMs: Number(env.MIGRATE_SCAN_MS || 120_000),
+  migrateHelpUrl: env.MIGRATE_HELP_URL || 'https://x.com/shrincsbook',
   // SHRINCSBOOK's launchpad and block painter
   // a share of every launchpad coin's creator fees goes to the dev wallet, through pump.fun's fee sharing ($SB-paired coins;
   // WBTC-paired coins keep holder rewards). The launcher sees the split before signing, and pump.fun locks it for good.
