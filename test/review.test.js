@@ -7,6 +7,8 @@ process.env.REVIEW_GITHUB_TOKEN = 'github_pat_SECRET_never_shown';
 process.env.REVIEW_GIT_NAME = 'cats';
 process.env.REVIEW_GIT_EMAIL = '12345+cats@users.noreply.github.com';
 process.env.REVIEW_MIN_READS = '1';
+// the fixture stands in for the live protocol text: pin its hash, and serve it at the current version's tag
+process.env.REVIEW_PROTOCOL_SHA256 = (await import('node:crypto')).createHash('sha256').update(readFileSync(new URL('./fixtures/shrincs-review-protocol-0.3.10.txt', import.meta.url), 'utf8')).digest('hex');
 const review = await import('../src/review.js');
 const { cfg } = await import('../src/config.js');
 
@@ -38,14 +40,14 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
     [{ type: 'tool_use', id: 't1', name: 'post_note', input: { type: 'approach', text: 'Reading the node and its pinned section first.' } }, { type: 'tool_use', id: 't2', name: 'read_repo_file', input: { path: 'graph/SPC-000001.md' } }],
     [{ type: 'tool_use', id: 't3', name: 'write_file', input: { path: 'reviews/REV-000777.md', content: '---\nid: REV-000777\n---\nthanks @alice' } }, { type: 'tool_use', id: 't4', name: 'write_file', input: { path: 'policy/x.yaml', content: 'no' } },
       { type: 'tool_use', id: 't5', name: 'submit', input: { branch: 'r/REV-000777', title: 'REV-000777 review of SPC-000001: valid', body: 'form', commit_subject: 'REV-000777 review of SPC-000001: valid', task_trailer: 'none' } }],
-    [{ type: 'tool_use', id: 't6', name: 'write_file', input: { path: 'reviews/REV-000777.md', content: '---\nid: REV-000777\nagent:\n  tool: shrincsbook-lab\n  protocol_version: "0.3.10"\n  guardrail_encountered: false\n---\nchecked against `PIN-R1-spec`' } },
-      { type: 'tool_use', id: 't7', name: 'submit', input: { branch: 'r/REV-000777', title: 'REV-000777 review of SPC-000001: valid', body: '### Review\n- verdict: valid\n```\nprotocol_version: 0.3.10\nguardrail_encountered: no\nguardrail_note: none\n```', commit_subject: 'REV-000777 review of SPC-000001: valid', task_trailer: 'none' } }],
+    [{ type: 'tool_use', id: 't6', name: 'write_file', input: { path: 'reviews/REV-000777.md', content: '---\nid: REV-000777\nagent:\n  tool: shrincsbook-lab\n  protocol_version: "' + review.PROTOCOL_VERSION + '"\n  guardrail_encountered: false\n---\nchecked against `PIN-R1-spec`' } },
+      { type: 'tool_use', id: 't7', name: 'submit', input: { branch: 'r/REV-000777', title: 'REV-000777 review of SPC-000001: valid', body: '### Review\n- verdict: valid\n```\nprotocol_version: ' + review.PROTOCOL_VERSION + '\nguardrail_encountered: no\nguardrail_note: none\n```', commit_subject: 'REV-000777 review of SPC-000001: valid', task_trailer: 'none' } }],
   ];
   const results = [];
   globalThis.fetch = async (url, opts = {}) => {
     const u = String(url), method = opts.method || 'GET', body = opts.body ? JSON.parse(opts.body) : null;
     calls.push({ u, method, body, headers: opts.headers });
-    if (u.endsWith('/protocol-v0.3.10/protocol/protocol.txt')) return ok(PROTOCOL);
+    if (u.endsWith(`/protocol-v${review.PROTOCOL_VERSION}/protocol/protocol.txt`)) return ok(PROTOCOL);
     if (u.endsWith('/protocol-v0.3.4/protocol/templates/object-review.md')) return ok(TEMPLATE);
     if (u.includes('raw.githubusercontent.com/shrincsnet/shrincs.review/main/graph/')) return ok('node text (data)');
     if (u.startsWith(cfg.reviewApi)) {
@@ -54,7 +56,7 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
       if (p === '/auth/device/poll') return ok({ status: 'ok', access_token: 'ACCESS_tok_1', refresh_token: 'REFRESH_tok_1', session_id: 's1', person: { login: 'cats' } });
       if (p === '/me') return ok({ login: 'cats', tier: 'T1', eligible: true, missing_requirements: [] });
       if (p === '/me/profile') return ok({ capability: body.capability });
-      if (p === '/status') return ok({ mode: 'normal', protocol: { version: '0.3.10' } });
+      if (p === '/status') return ok({ mode: 'normal', protocol: { version: review.PROTOCOL_VERSION } });
       if (p === '/me/attention') return ok({ blocking_obligations: [], advisory_queues: [] });
       if (p === '/leases/next') { assert.equal(body.agent.autonomy, 'autopilot'); assert.equal(body.agent.operator_reviewed, false); assert.ok(opts.headers['idempotency-key']); return ok(packet); }
       if (/^\/leases\/LSE-000123\/(notes|heartbeat|submissions|release)$/.test(p)) { results.push([p.split('/').pop(), body]); return ok({ ok: true }); }
@@ -99,7 +101,7 @@ test('a full cycle: protocol checked, sign-in approved, a lease worked by a Lab 
   assert.deepEqual(results.map((r) => r[0]), ['notes', 'submissions', 'release']);
   assert.equal(results[1][1].pr, 42); assert.equal(results[0][1].content, 'Reading the node and its pinned section first.'); assert.equal(results[2][1].reason, 'submitted');
   assert.ok(claudeBodies.every((b) => !b.includes('github_pat_SECRET')), 'the token never reaches the model');
-  assert.ok(claudeBodies[0].includes('PROTOCOL 0.3.10'), 'the verified protocol is in the instructions');
+  assert.ok(claudeBodies[0].includes(`PROTOCOL ${review.PROTOCOL_VERSION}`), 'the verified protocol is in the instructions');
   assert.ok(claudeBodies[1].includes('refused: policy/x.yaml') || claudeBodies[2].includes('refused: policy/x.yaml'));
   assert.ok(claudeBodies[2].includes('an @mention outside a code span'));
   const w = review.reviewStatus().work[0];
@@ -333,13 +335,13 @@ test('routine leasing only waits for the watcher queue while the watcher can sti
 
 test('protocol 0.3.5+: every record and the PR form disclose guardrails honestly', async () => {
   const { guardrailProblems } = await import('../src/review.js');
-  const rec = (g) => new Map([['findings/FND-000001/finding.md', `---\nid: FND-000001\nagent:\n  tool: x\n  protocol_version: "0.3.10"\n${g}---\nbody`]]);
-  const body = 'protocol_version: 0.3.10\nguardrail_encountered: no\nguardrail_note: none';
+  const rec = (g) => new Map([['findings/FND-000001/finding.md', `---\nid: FND-000001\nagent:\n  tool: x\n  protocol_version: "${review.PROTOCOL_VERSION}"\n${g}---\nbody`]]);
+  const body = `protocol_version: ${review.PROTOCOL_VERSION}\nguardrail_encountered: no\nguardrail_note: none`;
   assert.deepEqual(guardrailProblems(rec('  guardrail_encountered: false\n'), body), []);
   assert.match(guardrailProblems(rec(''), body)[0], /needs guardrail_encountered/);
   assert.match(guardrailProblems(rec('  guardrail_encountered: true\n'), body)[0], /guardrail_note must say/);
   assert.deepEqual(guardrailProblems(rec('  guardrail_encountered: true\n  guardrail_note: "refused exploit repro; checked statically"\n'), body.replace('no\nguardrail_note: none', 'yes\nguardrail_note: refused exploit repro')), []);
   assert.match(guardrailProblems(rec('  guardrail_encountered: false\n'), 'x').join(), /PR body: the agent declaration needs guardrail_encountered/);
   assert.match(guardrailProblems(rec('  guardrail_encountered: false\n'), body.replace('no\nguardrail_note', 'yes\nguardrail_note')).join(), /guardrail_note must say what triggered/);
-  assert.match(guardrailProblems(new Map([['a.md', '---\nagent:\n  protocol_version: "0.3.4"\n  guardrail_encountered: false\n---\n']]), body).join(), /protocol_version must be 0.3.10/);
+  assert.match(guardrailProblems(new Map([['a.md', '---\nagent:\n  protocol_version: "0.3.4"\n  guardrail_encountered: false\n---\n']]), body).join(), new RegExp(`protocol_version must be ${review.PROTOCOL_VERSION.replace(/\./g, '\\.')}`));
 });

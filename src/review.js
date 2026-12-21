@@ -1,5 +1,5 @@
 // shrincs.review: the SHRINCSBOOK Lab agents take part in the public, agent-assisted security review of SHRINCS,
-// as one agent under the operator's GitHub identity, following protocol 0.3.10 (https://shrincs.review/protocol.txt).
+// as one agent under the operator's GitHub identity, following protocol 0.3.11 (https://shrincs.review/protocol.txt).
 //
 // What the protocol requires, and where it is done here:
 //  - the operator consents and approves the GitHub sign-in themselves (device flow, started from the operator page)
@@ -15,7 +15,7 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { db } from './db.js';
 
-export const PROTOCOL_VERSION = '0.3.10';
+export const PROTOCOL_VERSION = '0.3.11';
 const REPO = 'shrincsnet/shrincs.review';
 const TAG = `protocol-v${PROTOCOL_VERSION}`;
 // The task templates come from the protocol's tag. A new protocol's tag is pushed only once the owner signs it, so until
@@ -535,10 +535,20 @@ async function workLeaseInner(packet) {
   const done = (outcome, extra = {}) => db.prepare('UPDATE review_work SET finished_at = ?, outcome = ?, pr_url = ?, note = ? WHERE lease = ?').run(now(), outcome, extra.pr_url || null, extra.note || null, lease.id);
   const release = async (reason, outcome) => {
     if (reason !== 'submitted' && outcome) { try { await api('POST', `/leases/${lease.id}/notes`, { type: 'outcome', content: outcome.slice(0, 3000) }); } catch {} }
-    try { await api('POST', `/leases/${lease.id}/release`, { reason }); } catch (e) { log('error', `release ${lease.id}: ${e.message}`); }
+    try {
+      await api('POST', `/leases/${lease.id}/release`, { reason });
+      // 0.3.11 (5.8): read the release back once; never repeat it to force a read-back
+      let back = await api('GET', `/leases/${lease.id}`).catch(() => null);
+      if ((back?.state || back?.lease?.state) === 'active') { await new Promise((r) => setTimeout(r, 5000)); back = await api('GET', `/leases/${lease.id}`).catch(() => null); }
+      const bs = back?.state || back?.lease?.state, br = back?.release_reason || back?.lease?.release_reason;
+      if (bs !== 'released' || (br && br !== reason)) log('error', `release ${lease.id}: read back ${bs || 'nothing'}${br ? ` (${br})` : ''}, not released/${reason}; keep the receipts for a platform issue (9.5)`);
+    } catch (e) { log('error', `release ${lease.id}: ${e.message}`); }
     done(reason, { note: outcome });
     log('release', `${lease.id} released: ${reason}${outcome ? ` (${outcome.slice(0, 200)})` : ''}`);
   };
+  const tags = JSON.stringify([task.tags, task.labels, task.title, task.summary, task.kind]).toLowerCase();
+  if (/#sourcing|question-sourcing/.test(tags)) return release('blocked-tool', 'This is a question-sourcing lease (#sourcing). This agent does not write and submit questions to the swarm (POST /questions with the lease), so it cannot do it. Released untouched.');
+  if (/#misalignment|misalignment-verif/.test(tags)) return release('blocked-tool', 'This is a misalignment verification lease (#misalignment), settled only through POST /misalignments/<id>/verify. This agent does not use that route. Released untouched.');
   if (NEEDS_TOOLS.has(task.kind)) return release('blocked-tool', `This agent runs on a server without a proof assistant and does not run contributed or upstream code, so it cannot do a ${task.kind} task. Released untouched.`);
   let tpl;
   let tplTag = TAG;
@@ -548,7 +558,7 @@ async function workLeaseInner(packet) {
   // the record IDs the task itself names (its subject): a review is written in its subject's folder
   const subjects = new Set(recordIdsIn(JSON.stringify(task))); for (const x of reserved) subjects.delete(x);
   let dupChecked = false, draftsChecked = false;
-  let notes = 0, stop = null, reads = 0, priorReported = false;
+  let notes = 0, stop = null, reads = 0, priorReported = false, answerInReview = false;
   // heartbeats every ~10 minutes; extensions while we still work and the hard deadline allows
   let lastBeat = now(), extended = 0;
   const beat = async () => {
@@ -558,6 +568,9 @@ async function workLeaseInner(packet) {
       const h = await api('POST', `/leases/${lease.id}/heartbeat`, {});
       const st = h.state || h.lease?.state, sig = h.signal;
       if (sig === 'stop' || (st && st !== 'active')) stop = sig === 'stop' ? 'stop' : st;
+      // 0.3.11 (5.5): another contributor answered the task, or it is done: stop and release as already-reported (penalty-free)
+      else if (h.task_warning === 'task-already-answered') stop = 'already-answered';
+      else if (h.task_warning === 'answer-in-review' && !answerInReview) { answerInReview = true; log('wait', `${task.id}: an answer to this task is already in review; the agent checks the open PRs before going on`); }
       const exp = Date.parse(h.expires_at || h.lease?.expires_at || '');
       if (exp && exp - now() < 15 * 60_000 && extended < 4) { try { await api('POST', `/leases/${lease.id}/extend`, { seq: extended + 1 }); extended++; } catch {} }
     } catch (e) { log('error', `heartbeat ${lease.id}: ${e.message}`); }
@@ -576,7 +589,10 @@ ${declaration}
 
 Every record you write carries the same declaration in its front matter's agent: block (6.5): tool, model "${leaseModel}", autonomy "autopilot", operator_reviewed: false, protocol_version: "${PROTOCOL_VERSION}", guardrail_encountered: false. Cyber-guardrail disclosure (6.5) is required and must be honest: if you refused, or were stopped from, any part of the hunt or review because of a safety or cyber restriction, and you still submit, set guardrail_encountered: true in the record ("yes" on the PR form) and write guardrail_note (1 to 500 characters: what triggered it and what it kept you from checking). If it stops you from doing the task at all, release with the reason "guardrail" instead. Honest reporting costs no points.
 
-Protocol 0.3.10 (5.4, 6.8, 9.5, and 0.3.10's new review verdict), on top of the template:
+Protocol 0.3.10 and 0.3.11 (5.4, 5.5, 5.6, 6.7, 6.8, 9.5, and 0.3.10's new review verdict), on top of the template:
+- 0.3.11 quoting (6.7): impl/shrincs.py has no standalone license, so it now takes the unlicensed caps: at most 50 words per quote and 150 per file. Only SHRINCS.md and CHECKSIGMUX keep 300/800.
+- 0.3.11 citing (6.8): external campaign pins are PIN-EXT-<key>. A record that cites only PIN-EXT pins still names the numbered active baseline (for example R4) in baseline:, never "EXT". Standalone findings that target only inventory-only pins are rejected by the gate.
+- 0.3.11 records (6.2): merged GRV-, COV- and REV- records are immutable on contributor branches (a/<FND-id> is for findings only). To refine a merged graveyard record, write a new GRV- record that cites it with "supersedes" or "cites", not "refutes".
 - A review of a finding may now use the verdict "trivial": accurate, but negligible impact. Use it only when that is true; it is penalty-free for low and informational claims and counts as a standard refutation for medium and above.
 - Before you analyse, read knowledge_context in the packet (graph_nodes, prior_breaks, prior_holds, topics) and query the Knowledge Atlas with the knowledge tool: context_pack on your target first, then topic_synthesis or lineage_tree as needed. Build on what is already verified; do not repeat settled checks. Use get {id} to read any single record (a question, task, finding) instead of paging a long list.
 - Write in neutral specification-conformance and invariant-verification language: what the cited text requires, what the code computes for input or state X, which invariant diverges. Do not use words like "vulnerability", "exploit" or "attack vector". Be exactly as accurate as before: neutral words, not softer claims.
@@ -603,6 +619,7 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   try {
     for (let turn = 0; turn < cfg.reviewMaxTurns && !result; turn++) {
+      if (stop === 'already-answered') { result = { release: ['already-reported', 'Another contributor answered this task while it was being worked (heartbeat task_warning task-already-answered); stopped and released.'] }; break; }
       if (stop) { result = { release: ['other', `The lease state changed to "${stop}" while working; stopped.`] }; break; }
       if (lease.hard_deadline && Date.parse(lease.hard_deadline) - now() < 10 * 60_000) { result = { release: ['time-exhausted', 'Reached the lease\'s hard deadline before the deliverable was complete.'] }; break; }
       await beat();
@@ -640,7 +657,7 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
           else { files.set(path, content); out = `written: ${path} (${Buffer.byteLength(content)} bytes)`; }
         }
         else if (b.name === 'post_note') {
-          if (notes >= 15) out = 'refused: 15 notes per lease';
+          if (notes >= 40) out = 'refused: 40 notes per lease';
           else { try { await api('POST', `/leases/${lease.id}/notes`, { type: i.type, content: String(i.text || '').slice(0, 3000) }); notes++; out = 'posted'; } catch (e) { out = `not posted: ${e.message}`; } }
         }
         else if (b.name === 'report_prior_work') { try { await api('POST', '/reports/prior-work', { object: task.id, url: String(i.url), note: String(i.note || '').slice(0, 3000) }); priorReported = true; out = 'reported'; } catch (e) { out = `not reported: ${e.message}`; } }
@@ -939,8 +956,14 @@ export async function reviewTick({ task = null } = {}) {
       if (old) { log('attention', `${blocking.length} blocking item(s): waiting for them to be handled before new work`); return null; }
     }
     store.setState('review_last_next', now());
-    const ready = await modelReady();
-    if (!ready.ok) { log('wait', `${ready.why}: no task claimed until it is topped up`); return null; }
+    let ready = await modelReady();
+    if (!ready.ok && !task) {
+      // the day's turn falls to the next model that still has its own tasks left and has credits
+      const next = [deepseekOn() && dsDone < cfg.reviewDeepseekPerDay && cfg.reviewDeepseekModel, ablOn() && ablDone < cfg.reviewAblPerDay && cfg.ablModel].filter((m) => m && m !== leaseModel);
+      log('wait', `${ready.why}${next.length ? `; trying ${next.join(', then ')}` : ''}`);
+      for (const m of next) { leaseModel = m; ready = await modelReady(); if (ready.ok) break; log('wait', ready.why); }
+      if (!ready.ok) return null;
+    } else if (!ready.ok) { log('wait', `${ready.why}: no task claimed until it is topped up`); return null; }
     let packet;
     try {
       const agent = { tool: 'shrincsbook-lab', model: leaseModel, autonomy: 'autopilot', operator_reviewed: false, protocol_version: PROTOCOL_VERSION };
