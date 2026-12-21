@@ -9,6 +9,7 @@ import { memeNow, topicNow, runSpecWatchNow, runFrontierNow, factCheckTick, bus,
 import * as factions from './factions.js';
 import * as factionPfp from './factionpfp.js';
 import * as migrate from './migrate.js';
+import * as swap from './swap.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { xStatus } from './xbot.js';
@@ -375,13 +376,26 @@ const server = http.createServer(async (req, res) => {
       if (!rateOk(req, 'migsub', 60)) return json(res, 429, { status: 'rejected', reason: 'slow down a little and try again.' });
       let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2000) return json(res, 413, { error: 'too big' }); }
       let b = {}; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
-      try { return json(res, 200, await migrate.record(String(b.signature || ''))); }
+      try { return json(res, 200, await migrate.record(String(b.signature || ''), 'page', b.mode === 'airdrop' ? 'airdrop' : 'swap')); }
       catch (e) { console.error(`migrate submit: ${e.message}`); return json(res, 200, { status: 'pending' }); }
     }
-    if (url.pathname === '/api/admin/migrate/deposits.csv' || url.pathname === '/api/admin/migrate/scan' || (url.pathname === '/api/admin/migrate/refund' && req.method === 'POST')) {
+    if (url.pathname === '/api/admin/migrate/deposits.csv' || url.pathname === '/api/admin/migrate/scan' || (['/api/admin/migrate/refund', '/api/admin/migrate/swap'].includes(url.pathname) && req.method === 'POST')) {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
       if (url.pathname.endsWith('/scan')) return json(res, 200, await migrate.scan());
+      if (url.pathname.endsWith('/swap')) {
+        // {pause: true|false}: stop or restart new swap payouts (deposits are still recorded)
+        // {retry: "<deposit signature>"}: send a held or failed payout again
+        // {allowances: "wallet,amount\n…", mode: "add"|"replace"}: load allowances in old $SB; {wallet, amount, note?}: set one
+        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2_000_000) return json(res, 413, { error: 'too big' }); }
+        let b = {}; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
+        const dec = (await migrate.mintInfo().catch(() => null))?.decimals ?? 6;
+        if (typeof b.pause === 'boolean') { swap.setPaused(b.pause); if (!b.pause) swap.kick(); return json(res, 200, { status: b.pause ? 'paused' : 'resumed' }); }
+        if (b.retry) return json(res, 200, swap.retry(String(b.retry)));
+        if (typeof b.allowances === 'string') return json(res, 200, swap.loadAllowances(b.allowances, { mode: b.mode === 'replace' ? 'replace' : 'add', source: 'admin', oldDecimals: dec }));
+        if (b.wallet) return json(res, 200, swap.loadAllowances(`${String(b.wallet)},${String(b.amount ?? '')}`, { mode: 'add', source: 'admin', oldDecimals: dec, note: b.note ? String(b.note).slice(0, 300) : null }));
+        return json(res, 400, { error: 'send pause, retry, allowances, or wallet and amount' });
+      }
       if (url.pathname.endsWith('/refund')) {
         // {signature, wallet?, note?}: a refund sent from the migration wallet, read from the chain
         // {wallet, amount, signature?, note?, manual: true}: one paid another way, entered by hand
@@ -396,7 +410,7 @@ const server = http.createServer(async (req, res) => {
         } catch (e) { console.error(`migrate refund: ${e.message}`); return json(res, 502, { status: 'error', reason: 'could not reach Solana just now. try again in a moment.' }); }
       }
       await migrate.mintInfo().catch(() => null);
-      const per = ['deposit', 'refund'].includes(url.searchParams.get('per')) ? url.searchParams.get('per') : 'wallet';
+      const per = ['deposit', 'refund', 'payout'].includes(url.searchParams.get('per')) ? url.searchParams.get('per') : 'wallet';
       res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="sb-migration-${per}s.csv"`, 'cache-control': 'no-store' });
       return res.end(migrate.csv(per));
     }

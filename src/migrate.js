@@ -4,10 +4,13 @@
 // account, so tokens sent there directly (not through the page) are recorded too.
 // Refunds: $SB the migration wallet sends back to a wallet that deposited is recorded against that wallet (the scanner
 // finds these by itself; the admin can also record one by signature or by hand). The airdrop is deposited minus refunded.
+// Swap: while the instant swap is live (swap.js), a deposit is a swap unless the page asked for the airdrop, and the new
+// token is sent at once. Deposits from before the swap, and airdrop ones, are paid by the airdrop after deposits close.
 import crypto from 'node:crypto';
 import { cfg } from './config.js';
 import * as store from './db.js';
 import { b58decode, b58encode, isAddress } from './solana.js';
+import * as swap from './swap.js';
 
 const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 
@@ -133,17 +136,26 @@ export async function readDeposit(signature) {
   return r;
 }
 
-/** Record a deposit from its signature (the page calls this right after the wallet sends it). */
-export async function record(signature, source = 'page') {
+/** Record a deposit from its signature (the page calls this right after the wallet sends it). `want` is what the page asked
+ *  for, 'swap' or 'airdrop'; a deposit found by the scanner is a swap while swaps are live. */
+export async function record(signature, source = 'page', want = null) {
   if (typeof signature !== 'string' || b58decode(signature)?.length !== 64) return { status: 'rejected', reason: 'that is not a transaction signature.' };
   const have = store.migrateDeposit(signature);
-  if (have) return { status: 'recorded', deposit: have, already: true };
+  if (have) return { status: 'recorded', deposit: have, payout: store.migratePayout(signature), already: true };
   if (!configured()) return { status: 'closed', reason: 'deposits are not open.' };
   const r = await readDeposit(signature);
   if (r.status !== 'deposit') return r;
+  let mode = want === 'airdrop' || !swap.live() ? 'airdrop' : 'swap';
+  let newDec = null;
+  if (mode === 'swap') newDec = (await swap.newMint().catch(() => null))?.decimals ?? null;
+  if (mode === 'swap' && newDec === null) mode = 'airdrop';   // the new token could not be read: count it for the airdrop rather than lose it
+  if (store.migrateDeposit(signature)) return { status: 'recorded', deposit: store.migrateDeposit(signature), payout: store.migratePayout(signature), already: true };
   store.insertMigrateDeposit({ ...r.deposit, source });
-  console.log(`migrate: ${r.deposit.wallet} deposited ${r.deposit.amount} raw (${source}) in ${signature.slice(0, 12)}…`);
-  return { status: 'recorded', deposit: store.migrateDeposit(signature) };
+  store.setMigrateDepositMode(signature, mode);
+  console.log(`migrate: ${r.deposit.wallet} deposited ${r.deposit.amount} raw (${source}, ${mode}) in ${signature.slice(0, 12)}…`);
+  const dep = store.migrateDeposit(signature);
+  const payout = mode === 'swap' ? swap.enqueue(dep, (await mintInfo()).decimals, newDec) : null;
+  return { status: 'recorded', deposit: dep, payout };
 }
 
 // ---- refunds ----
@@ -231,6 +243,7 @@ export function startScanner() {
   setTimeout(tick, 15_000);
   timer = setInterval(tick, cfg.migrateScanMs);
   console.log(`migrate: watching deposits to ${cfg.migrationWallet}`);
+  mintInfo().then((m) => swap.start(m.decimals)).catch(() => swap.start(6));
 }
 
 /** Per-wallet totals (what the airdrop of the new token is built from): deposited minus refunded, never below 0. */
@@ -239,6 +252,7 @@ export function summary() {
   const by = new Map();
   const get = (w, d) => by.get(w) || by.set(w, { wallet: w, deposited: 0n, refunded: 0n, deposits: 0, refunds: 0, held_before: d?.held_before ?? '0', first_at: d?.block_time ?? null, last_at: d?.block_time ?? null, signatures: [], refund_ids: [] }).get(w);
   for (const d of rows) {
+    if (d.mode === 'swap') continue;   // paid by the instant swap, not the airdrop
     const e = get(d.wallet, d);
     e.deposited += BigInt(d.amount); e.deposits++; e.signatures.push(d.signature);
     if ((d.block_time || 0) < (e.first_at || Infinity)) { e.first_at = d.block_time; e.held_before = d.held_before; }
@@ -248,7 +262,7 @@ export function summary() {
   for (const e of by.values()) { e.total = e.deposited > e.refunded ? e.deposited - e.refunded : 0n; }
   const wallets = [...by.values()].sort((a, b) => (b.total > a.total ? 1 : b.total < a.total ? -1 : 0));
   const sum = (k) => wallets.reduce((t, w) => t + w[k], 0n);
-  return { wallets, deposits: rows.length, refunds: refs.length, total: sum('total'), deposited: sum('deposited'), refunded: sum('refunded') };
+  return { wallets, deposits: rows.filter((d) => d.mode !== 'swap').length, swaps: rows.filter((d) => d.mode === 'swap').length, refunds: refs.length, total: sum('total'), deposited: sum('deposited'), refunded: sum('refunded') };
 }
 export async function status(wallet) {
   const s = summary(), m = mintCache || (configured() ? await mintInfo().catch(() => null) : null);
@@ -257,17 +271,19 @@ export async function status(wallet) {
     open: isOpen(), configured: configured(), mint: cfg.migrateMint, decimals: dec, ends_at: cfg.migrateEndsAt || null, help_url: cfg.migrateHelpUrl,
     migration_wallet: configured() ? cfg.migrationWallet : null,
     deposit_account: configured() && m ? ataOf(cfg.migrationWallet, m.mint, m.tokenProgram) : null,
-    totals: { wallets: s.wallets.filter((w) => w.total > 0n).length, deposits: s.deposits, amount: ui(s.total, dec), refunds: s.refunds, refunded: ui(s.refunded, dec) },
+    totals: { wallets: s.wallets.filter((w) => w.total > 0n).length, deposits: s.deposits, amount: ui(s.total, dec), refunds: s.refunds, refunded: ui(s.refunded, dec),
+      swaps: s.swaps, swapped: ui(store.migrateDeposits().filter((d) => d.mode === 'swap').reduce((t, d) => t + BigInt(d.amount), 0n), dec) },
   };
   if (wallet && isAddress(wallet)) {
     const mine = store.migrateDepositsOf(wallet), refs = store.migrateRefunds().filter((r) => r.wallet === wallet);
-    const dep = mine.reduce((t, d) => t + BigInt(d.amount), 0n), back = refs.reduce((t, r) => t + BigInt(r.amount), 0n);
+    const dep = mine.filter((d) => d.mode !== 'swap').reduce((t, d) => t + BigInt(d.amount), 0n), back = refs.reduce((t, r) => t + BigInt(r.amount), 0n);
     out.mine = {
       total: ui(dep > back ? dep - back : 0n, dec), deposited: ui(dep, dec), refunded: ui(back, dec),
-      deposits: mine.map((d) => ({ signature: d.signature, amount: ui(d.amount, dec), at: d.block_time })),
+      deposits: mine.map((d) => ({ signature: d.signature, amount: ui(d.amount, dec), at: d.block_time, mode: d.mode || 'airdrop' })),
       refunds: refs.map((r) => ({ signature: r.signature, amount: ui(r.amount, dec), at: r.block_time || Math.floor(r.recorded_at / 1000) })),
     };
   }
+  out.swap = await swap.info(wallet, dec, ui).catch((e) => ({ live: false, error: e.message }));
   return out;
 }
 const iso = (t) => (t ? new Date(t * 1000).toISOString() : '');
@@ -277,9 +293,10 @@ const line = (a) => a.map(cell).join(',');
 export function csv(per = 'wallet') {
   const dec = mintCache?.decimals ?? 6;
   if (per === 'deposit') {
-    return [line(['signature', 'wallet', 'amount', 'held_before', 'held_after', 'amount_raw', 'slot', 'time', 'source']),
-      ...store.migrateDeposits().map((d) => line([d.signature, d.wallet, ui(d.amount, dec), ui(d.held_before, dec), ui(d.held_after, dec), d.amount, d.slot, iso(d.block_time), d.source]))].join('\n') + '\n';
+    return [line(['signature', 'wallet', 'amount', 'held_before', 'held_after', 'amount_raw', 'slot', 'time', 'source', 'mode']),
+      ...store.migrateDeposits().map((d) => line([d.signature, d.wallet, ui(d.amount, dec), ui(d.held_before, dec), ui(d.held_after, dec), d.amount, d.slot, iso(d.block_time), d.source, d.mode || 'airdrop']))].join('\n') + '\n';
   }
+  if (per === 'payout') return swap.csv(ui, dec);
   if (per === 'refund') {
     return [line(['id', 'wallet', 'amount', 'amount_raw', 'signature', 'time', 'source', 'note', 'recorded']),
       ...store.migrateRefunds().map((r) => line([r.id, r.wallet, ui(r.amount, dec), r.amount, r.signature || '', iso(r.block_time), r.source, r.note || '', new Date(r.recorded_at).toISOString()]))].join('\n') + '\n';

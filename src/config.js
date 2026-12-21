@@ -306,6 +306,16 @@ export const cfg = {
   migrateEndsAt: env.MIGRATE_ENDS_AT || '',
   migrateScanMs: Number(env.MIGRATE_SCAN_MS || 120_000),
   migrateHelpUrl: env.MIGRATE_HELP_URL || 'https://x.com/shrincsbook',
+  // instant swap (/migrate's default): holders' old $SB goes to MIGRATION_WALLET as before, and the new token is sent right away
+  // from the swap wallet. Live only with SWAP_MINT and SWAP_WALLET_SECRET set (the secret is never logged or shown).
+  swapMint: (env.SWAP_MINT || '').trim(),
+  swapSecret: env.SWAP_WALLET_SECRET || '',
+  swapEnabled: env.MIGRATE_SWAP !== 'off',
+  swapSnapshotFile: env.SWAP_SNAPSHOT_FILE || '',
+  swapSnapshotLabel: env.SWAP_SNAPSHOT_LABEL || 'Dec 21, 2026, 11:57 AM ET',
+  swapMaxPerPayout: env.SWAP_MAX_PER_PAYOUT || '',   // in new tokens; a payout above it waits for the admin
+  swapPriority: Number(env.SWAP_PRIORITY_MICROLAMPORTS || 20_000),
+  swapTickMs: Number(env.SWAP_TICK_MS || 15_000),
   // SHRINCSBOOK's launchpad and block painter
   // a share of every launchpad coin's creator fees goes to the dev wallet, through pump.fun's fee sharing ($SB-paired coins;
   // WBTC-paired coins keep holder rewards). The launcher sees the split before signing, and pump.fun locks it for good.

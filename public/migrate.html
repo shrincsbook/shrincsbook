@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <script>(function(){var t='dark';try{t=localStorage.getItem('sb-theme')||'dark'}catch(e){}document.documentElement.dataset.theme=t})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SHRINCSBOOK · $SB migration deposit</title>
-<meta name="description" content="Deposit your current $SB for the migration to Etchy. Every deposit is read from the chain and recorded against your wallet; the new token is airdropped to the same wallet after deposits close.">
+<title>SHRINCSBOOK · $SB migration: swap to the new token</title>
+<meta name="description" content="Swap your current $SB for the new token on Etchy, 1:1. Your old $SB goes to the migration wallet and the new token arrives in the same wallet within minutes, up to what you held at the snapshot.">
 <style>
 :root{color-scheme:dark;--bg:light-dark(#efe3c8,#120a07);--panel:light-dark(#f7edd8,#1b110c);--ink:light-dark(#190e0a,#f7edd8);--mute:light-dark(#6b5a4c,#a8988a);--line:light-dark(#c9b89c,#3a2a20);--box:light-dark(#8f7b66,#6a5444);--tree:light-dark(#11513e,#5fbf96);--miner:light-dark(#9a6a00,#f3bf17);--cyan:light-dark(#0b7d73,#5fe8d8);--ghost:#e2411c;--well:light-dark(#f4e9d1,#0c0705);
 --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ease:cubic-bezier(.2,.9,.2,1)}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -64,6 +64,14 @@ h1{font:700 clamp(30px,3.6vw,44px)/1.05 var(--mono);letter-spacing:-.02em;margin
 .side .it a{color:var(--cyan);font-size:12px}
 .stats{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:12px;color:var(--mute)}.stats b{color:var(--ink);font-size:18px;display:block}
 .closed{color:var(--miner);font:14px/1.6 var(--sans)}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:0 0 16px;border:1px solid var(--line)}
+.modes button{font:700 13px var(--mono);background:none;border:none;color:var(--mute);padding:11px 8px;cursor:pointer;min-height:44px}
+.modes button[aria-pressed=true]{background:var(--cyan);color:var(--bg)}.modes button small{display:block;font:400 11px var(--sans);opacity:.85;margin-top:2px}
+.soon{font:13px/1.55 var(--sans);color:var(--miner);margin:12px 0 0;text-align:center}
+.pay{display:flex;align-items:center;gap:10px;font:600 15px var(--mono);margin:10px 0 0}.pay .spin{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--cyan);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.pay .spin{animation:none}}
+.chk2{display:flex;gap:6px;margin:4px 0 0}.chk2 input{flex:1;min-width:0;font:12px var(--mono);background:var(--well);border:1px solid var(--line);color:var(--ink);padding:8px}.chk2 button{font:700 12px var(--mono);background:none;border:1px solid var(--line);color:var(--ink);padding:0 10px;cursor:pointer}
+#chkOut{font:12px/1.5 var(--sans);color:var(--mute);margin:8px 0 0;min-height:1.5em}#chkOut b{color:var(--ink)}
 #guide{padding-block:30px 10px;max-width:820px}#guide h2{font:700 20px var(--mono);margin:0 0 10px}#guide ol{font:15px/1.7 var(--sans);color:var(--mute);padding-left:20px}#guide ol b{color:var(--ink)}#guide p{font:14px/1.6 var(--sans);color:var(--mute)}
 footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var(--mute)}footer .wrap{padding-block:18px}
 </style>
@@ -80,10 +88,10 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
     <h1>$SB → <span>Etchy</span></h1>
     <ol class="steps" id="steps">
       <li data-s="1"><span class="n">1</span><b>Prepare</b><small>Connect your wallet and choose an amount.</small></li>
-      <li data-s="2"><span class="n">2</span><b>Deposit</b><small>Review it, then approve one transaction.</small></li>
-      <li data-s="3"><span class="n">3</span><b>Receive</b><small id="recvWhen">The new token is airdropped to the same wallet after deposits close.</small></li>
+      <li data-s="2"><span class="n">2</span><b id="s2b">Swap</b><small>Review it, then approve one transaction.</small></li>
+      <li data-s="3"><span class="n">3</span><b>Receive</b><small id="recvWhen">The new token arrives in the same wallet within minutes.</small></li>
     </ol>
-    <p class="lede">Every deposit is read back from the Solana chain and recorded against your wallet. You get the new token 1:1 for what you deposit, airdropped to the wallet you deposit from. Nothing to claim.</p>
+    <p class="lede" id="lede">Your old $SB goes to the migration wallet, and the new token is sent back to the same wallet, 1:1, within minutes. You can swap up to what the wallet held at the snapshot. Every swap is read back from the Solana chain.</p>
   </section>
 
   <section>
@@ -91,6 +99,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
     <div class="card" id="vPrep">
       <div class="head">STEP 1 OF 3<span class="notc" id="notConn">● not connected</span>
         <span class="chip" id="chip" hidden><span class="dot"></span><span id="chipAddr"></span><button class="ic" id="cCopy" type="button" title="copy address" aria-label="copy address">⧉</button><button class="ic" id="cRefresh" type="button" title="refresh balance" aria-label="refresh balance">↻</button><button class="ic" id="cOut" type="button" title="disconnect" aria-label="disconnect">⏻</button></span></div>
+      <div class="modes" role="group" aria-label="how to migrate"><button type="button" id="mSwap" aria-pressed="true">Swap now<small>new token within minutes</small></button><button type="button" id="mDrop" aria-pressed="false">Deposit for airdrop<small>sent after deposits close</small></button></div>
       <div class="well">
         <div class="lbl"><span>From</span></div>
         <div class="val"><input id="amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="amount of $SB to deposit"><span class="tok">$SB</span></div>
@@ -98,24 +107,25 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
       </div>
       <div class="arrow"><span>↓</span></div>
       <div class="well">
-        <div class="lbl"><span>To · you receive</span></div>
+        <div class="lbl"><span>To · you receive</span><span id="arrives">within minutes</span></div>
         <div class="val"><span class="big" id="outAmt">0</span><span class="tok">new $SB</span></div>
-        <div class="lbl"><span>1 $SB = 1 new $SB</span><span>Solana</span></div>
+        <div class="lbl"><span>1 $SB = 1 new $SB</span><span id="allowLine"></span></div>
       </div>
       <button class="btn main" id="primary" type="button">connect wallet</button>
       <p class="note" id="connNote">Connecting doesn't move your tokens. Only the deposit you approve does.</p>
+      <p class="soon" id="swapSoon" hidden>The instant swap opens when the new token launches on Etchy. Until then you can deposit for the airdrop.</p>
       <p class="say" id="sayPrep" role="status"></p>
       <p class="note">Questions or stuck transaction? <a class="helpLink" href="#" target="_blank" rel="noopener">Get help ↗</a></p>
     </div>
 
     <!-- step 2: review + deposit -->
     <div class="card" id="vReview" hidden>
-      <div class="head">STEP 2 OF 3 · REVIEW YOUR DEPOSIT</div>
+      <div class="head" id="rHead">STEP 2 OF 3 · REVIEW YOUR SWAP</div>
       <div class="swap"><span id="rFrom">0 $SB</span><i>→</i><span id="rTo">0 new $SB</span></div>
-      <p class="sub">The new token is airdropped to this wallet after deposits close.</p>
+      <p class="sub" id="rSub">The new token is sent to this wallet within minutes.</p>
       <div class="kv"><div>Network<b>Solana</b></div><div>Network fee<b>paid in SOL · shown in your wallet</b></div><div>From wallet<b id="rWallet"></b></div><div>Goes to<b id="rDest"></b></div></div>
-      <label class="chk"><input type="checkbox" id="agree"> <span>I understand this sends my $SB to the migration wallet, that deposits are final, and that the new token is airdropped to this same wallet.</span></label>
-      <div class="row2"><button class="btn" id="back" type="button">back</button><button class="btn main" id="go" type="button" disabled>deposit $SB</button></div>
+      <label class="chk"><input type="checkbox" id="agree"> <span id="agreeTxt">I understand this sends my $SB to the migration wallet, that it is final, and that the new token is sent back to this same wallet.</span></label>
+      <div class="row2"><button class="btn" id="back" type="button">back</button><button class="btn main" id="go" type="button" disabled>swap $SB</button></div>
       <p class="say" id="sayRev" role="status"></p>
       <p class="note">Your wallet shows the exact network fee before you approve. Questions? <a class="helpLink" href="#" target="_blank" rel="noopener">Get help ↗</a></p>
     </div>
@@ -123,22 +133,24 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
     <!-- step 3: recorded -->
     <div class="card" id="vDone" hidden>
       <div class="head">STEP 3 OF 3</div>
-      <div class="done-h"><span class="tick">✓</span>Your deposit is recorded</div>
+      <div class="done-h"><span class="tick">✓</span><span id="dHead">Your deposit is recorded</span></div>
       <div class="eyebrow">YOU RECEIVE</div>
       <div style="font:600 30px var(--mono);margin:4px 0 8px"><span id="dRecv">0</span> new $SB</div>
-      <p style="font:14px/1.6 var(--sans);color:var(--mute);margin:0 0 12px">No action needed. The new token is airdropped to this wallet <span id="dWhen">after deposits close</span>. Keep this wallet; you don't need to come back.</p>
+      <div class="pay" id="dPay" hidden></div>
+      <p style="font:14px/1.6 var(--sans);color:var(--mute);margin:10px 0 12px" id="dNote">No action needed. The new token is airdropped to this wallet <span id="dWhen">after deposits close</span>. Keep this wallet; you don't need to come back.</p>
       <button class="btn" id="more" type="button">migrate more $SB</button>
       <p class="note">Questions? <a class="helpLink" href="#" target="_blank" rel="noopener">Get help ↗</a></p>
     </div>
 
     <div class="card" id="vMine" hidden>
-      <div class="head">YOUR DEPOSIT</div>
+      <div class="head">YOUR MIGRATION</div>
       <div class="list">
-        <div><span>$SB deposited</span><b id="mDep">0</b></div>
+        <div id="mSwRow" hidden><span>swapped, new token sent</span><b id="mSw">0</b></div>
+        <div class="dr"><span>$SB deposited for the airdrop</span><b id="mDep">0</b></div>
         <div id="mRefRow" hidden><span>refunded to you</span><b id="mRef">0</b></div>
-        <div><span>you receive</span><b id="mRecv">0</b></div>
-        <div><span>arrives</span><b id="mArr">after deposits close</b></div>
-        <div><span>deposits close</span><b id="mClose">announced soon</b></div>
+        <div class="dr"><span>airdrop: you receive</span><b id="mRecv">0</b></div>
+        <div class="dr"><span>airdrop arrives</span><b id="mArr">after deposits close</b></div>
+        <div class="dr"><span>deposits close</span><b id="mClose">announced soon</b></div>
         <div><span>network</span><b>Solana</b></div>
       </div>
       <ul class="mine" id="mineList"></ul>
@@ -149,7 +161,11 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
     <div class="card">
       <h3>SCHEDULE</h3>
       <div class="it">Deposits close<b id="sClose">announced soon</b></div>
-      <div class="it">New token airdropped<b>after deposits close</b></div>
+      <div class="it">Swap<b id="sSwap">opens when the new token launches</b></div>
+      <div class="it">Airdrop deposits<b>new token sent after deposits close</b></div>
+      <div id="sNew"></div>
+      <h3 style="margin-top:16px">CHECK A WALLET</h3>
+      <div class="it">How much a wallet can swap, without connecting it.<div class="chk2"><input id="chkIn" placeholder="wallet address" aria-label="wallet address to check" autocomplete="off" spellcheck="false"><button type="button" id="chkBtn">check</button></div><div id="chkOut" role="status"></div></div>
       <h3 style="margin-top:16px">MIGRATION WALLET</h3>
       <div id="sWallet"><div class="it">loading…</div></div>
       <h3 style="margin-top:16px">HELP</h3>
@@ -157,7 +173,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
     </div>
     <div class="card">
       <h3>SO FAR</h3>
-      <div class="stats"><div><b id="tW">–</b>wallets</div><div><b id="tD">–</b>deposits</div><div><b id="tA">–</b>$SB</div></div>
+      <div class="stats"><div><b id="tS">–</b>swaps</div><div><b id="tP">–</b>new $SB sent</div><div><b id="tD">–</b>airdrop deposits</div><div><b id="tA">–</b>$SB for the airdrop</div></div>
     </div>
   </aside>
  </div>
@@ -166,14 +182,14 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
   <h2>Migration guide</h2>
   <ol>
     <li><b>Prepare.</b> Open shrincsbook.net/migrate and connect the wallet that holds your $SB. Connecting doesn't move anything.</li>
-    <li><b>Choose an amount.</b> Type it, or tap 25%, 50% or MAX. The rate is 1:1.</li>
-    <li><b>Review and deposit.</b> Check the summary, tick the box, and approve the one transaction in your wallet. It moves your $SB to the migration wallet shown on this page.</li>
-    <li><b>Receive.</b> Once it confirms, your deposit is recorded. After deposits close, the new token is airdropped to the same wallet. There is nothing to claim.</li>
+    <li><b>Choose an amount.</b> Type it, or tap 25%, 50% or MAX. The rate is 1:1, up to what the wallet held at the snapshot. Check any wallet's amount on the right without connecting.</li>
+    <li><b>Review and swap.</b> Check the summary, tick the box, and approve the one transaction in your wallet. It moves your old $SB to the migration wallet shown on this page.</li>
+    <li><b>Receive.</b> Once it confirms, the new token is sent to the same wallet, usually within a minute or two. There is nothing to claim.</li>
   </ol>
-  <p>Deposit through this page. Tokens sent straight to the migration wallet are still counted, but the page checks the address for you. This page only lives at shrincsbook.net/migrate, it never asks for a seed phrase, and deposits are final.</p>
+  <p>Prefer to wait? Choose "Deposit for airdrop" and the new token is sent after deposits close instead. Swap through this page: tokens sent straight to the migration wallet are still counted, but the page checks the address and your amount for you. This page only lives at shrincsbook.net/migrate, it never asks for a seed phrase, and every swap and deposit is final.</p>
  </section>
 </main>
-<footer><div class="wrap">SHRINCSBOOK · the new token is only ever sent from the announced migration wallet. nothing here is financial advice.</div></footer>
+<footer><div class="wrap">SHRINCSBOOK · the new token is only ever sent from the swap wallet shown on this page. nothing here is financial advice.</div></footer>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -183,7 +199,23 @@ let web3P=null;
 const web3=()=>web3P||(web3P=new Promise((ok,no)=>{if(window.solanaWeb3)return ok(window.solanaWeb3);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js';s.integrity='sha256-icPWwnyuk4gteBU+9/I8jVD1P14/C3Jma7kJxqTcn6w=';s.crossOrigin='anonymous';s.onload=()=>window.solanaWeb3?ok(window.solanaWeb3):no(new Error('web3'));s.onerror=()=>{web3P=null;no(new Error('web3'))};document.head.appendChild(s)}));
 // Phantom, Solflare or Backpack, whichever is installed
 const provider=()=>{const ph=window.phantom&&window.phantom.solana;if(ph&&ph.isPhantom)return ph;if(window.solflare&&window.solflare.isSolflare)return window.solflare;if(window.backpack&&window.backpack.solana)return window.backpack.solana;if(window.solana&&window.solana.isPhantom)return window.solana;return null};
-let ST=null,wallet=null,prep=null,raw=0n;
+let ST=null,wallet=null,prep=null,raw=0n,mode='swap';
+const swapLive=()=>!!(ST&&ST.swap&&ST.swap.live);
+// what this wallet can send in one go: its biggest token account, and in swap mode no more than its allowance left
+const cap=()=>{if(!prep||prep.status!=='ready')return 0n;const src=BigInt(prep.source_raw);if(mode!=='swap'||!ST||!ST.swap||!ST.swap.mine)return src;const left=BigInt(ST.swap.mine.left_raw||'0');return left<src?left:src};
+const nf=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:6});
+function setMode(m){mode=m;$('mSwap').setAttribute('aria-pressed',m==='swap');$('mDrop').setAttribute('aria-pressed',m!=='swap');
+  const sw=m==='swap';
+  $('s2b').textContent=sw?'Swap':'Deposit';
+  $('recvWhen').textContent=sw?'The new token arrives in the same wallet within minutes.':'The new token is airdropped to the same wallet after deposits close'+(ST&&ST.ends_at?' ('+etShort(ST.ends_at)+').':'.');
+  $('lede').textContent=sw?'Your old $SB goes to the migration wallet, and the new token is sent back to the same wallet, 1:1, within minutes. You can swap up to what the wallet held at the snapshot. Every swap is read back from the Solana chain.':'Every deposit is read back from the Solana chain and recorded against your wallet. You get the new token 1:1 for what you deposit, airdropped to the wallet you deposit from after deposits close. Nothing to claim.';
+  $('arrives').textContent=sw?'within minutes':'after deposits close';
+  $('swapSoon').hidden=!(sw&&ST&&!swapLive());
+  if(wallet)$('amount').value='';
+  sync();showAllow()}
+$('mSwap').onclick=()=>setMode('swap');$('mDrop').onclick=()=>setMode('airdrop');
+function showAllow(){const m=ST&&ST.swap&&ST.swap.mine;
+  $('allowLine').textContent=mode==='swap'&&wallet&&m?(m.in_snapshot?'you can swap '+nf(m.left)+' $SB':'not in the snapshot'):'Solana'}
 const DEC=()=>prep&&prep.decimals!=null?prep.decimals:(ST?ST.decimals:6);
 // decimal string <-> raw integer: no floats anywhere near amounts
 function toRaw(s,dec){s=String(s).trim().replace(/,/g,'');if(!s)return 0n;if(!/^\d*(\.\d*)?$/.test(s)||s==='.')return null;const[w,f='']=s.split('.');if(f.length>dec)return null;return BigInt(w||'0')*10n**BigInt(dec)+BigInt((f+'0'.repeat(dec)).slice(0,dec)||'0')}
@@ -202,19 +234,31 @@ const say=(id,t,cls)=>{$(id).textContent=t;$(id).className='say'+(cls?' '+cls:''
 
 async function loadStatus(){
   ST=await (await fetch('/api/migrate/status'+(wallet?'?wallet='+encodeURIComponent(wallet):''),{cache:'no-store'})).json();
-  $('tW').textContent=ST.totals.wallets.toLocaleString('en-US');$('tD').textContent=ST.totals.deposits.toLocaleString('en-US');$('tA').textContent=Number(ST.totals.amount).toLocaleString('en-US',{maximumFractionDigits:0});
+  const sw=ST.swap||{};
+  $('tS').textContent=(sw.totals?sw.totals.payouts:0).toLocaleString('en-US');$('tP').textContent=Number(sw.totals?sw.totals.paid:0).toLocaleString('en-US',{maximumFractionDigits:0});
+  $('tD').textContent=ST.totals.deposits.toLocaleString('en-US');$('tA').textContent=Number(ST.totals.amount).toLocaleString('en-US',{maximumFractionDigits:0});
+  $('sSwap').textContent=sw.live?'open now · new token within minutes':sw.paused?'paused for a moment':'opens when the new token launches';
+  $('sNew').innerHTML=sw.live?`<div class="it">New token<code>${esc(sw.mint)}</code><a href="${solscan('token',sw.mint)}" target="_blank" rel="noopener">explorer ↗</a></div><div class="it">Sent from (swap wallet)<code>${esc(sw.swap_wallet)}</code></div><div class="it">Snapshot<b>${esc(sw.snapshot||'')}</b></div>`:'';
+  $('swapSoon').hidden=!(mode==='swap'&&!sw.live);showAllow();
   document.querySelectorAll('.helpLink').forEach(a=>a.href=ST.help_url||'#');
   const ct=closeText();$('sClose').textContent=ct;$('mClose').textContent=ct;
-  if(ST.ends_at){$('recvWhen').textContent='The new token is airdropped to the same wallet after deposits close ('+etShort(ST.ends_at)+').'}
+  if(ST.ends_at&&mode!=='swap'){$('recvWhen').textContent='The new token is airdropped to the same wallet after deposits close ('+etShort(ST.ends_at)+').'}
   if(!ST.open){$('sWallet').innerHTML=`<div class="closed">${ST.configured?'Deposits are closed.':'Deposits are not open yet. The migration wallet will appear here when they open.'}</div>`;$('primary').disabled=true;$('primary').textContent=ST.configured?'deposits are closed':'deposits open soon'}
   else{$('sWallet').innerHTML=`<div class="it">Wallet<code>${esc(ST.migration_wallet)}</code><button class="ic" id="mwCopy" type="button">[ copy ]</button> <a href="${solscan('account',ST.migration_wallet)}" target="_blank" rel="noopener">explorer ↗</a></div>
     <div class="it">Its $SB account<code>${esc(ST.deposit_account)}</code></div><div class="it">Token<code>${esc(ST.mint)}</code></div>`;
     const c=$('mwCopy');c.onclick=()=>copy(ST.migration_wallet,c);if(!wallet){$('primary').disabled=false;$('primary').textContent='connect wallet'}}
-  if(ST.mine&&ST.mine.deposits.length){$('vMine').hidden=false;const n=v=>Number(v).toLocaleString('en-US',{maximumFractionDigits:6}),refs=ST.mine.refunds||[];
+  if(ST.mine&&ST.mine.deposits.length){$('vMine').hidden=false;const n=nf,refs=ST.mine.refunds||[],pays=(sw.mine&&sw.mine.payouts)||[];
+    const sent=pays.filter(p=>p.state==='sent').reduce((t,p)=>t+Number(p.amount),0);
+    $('mSwRow').hidden=!pays.length;$('mSw').textContent=n(sent)+' new $SB';
+    const anyDrop=ST.mine.deposits.some(d=>d.mode!=='swap');document.querySelectorAll('#vMine .dr').forEach(e=>e.hidden=!anyDrop);
     $('mDep').textContent=n(ST.mine.deposited??ST.mine.total)+' $SB';$('mRecv').textContent=n(ST.mine.total)+' new $SB';
     $('mRefRow').hidden=!refs.length;if(refs.length)$('mRef').textContent='−'+n(ST.mine.refunded)+' $SB';
+    const payOf=Object.fromEntries(pays.map(p=>[p.deposit,p]));
+    const word={sent:'new token sent',sending:'sending new token…',pending:'sending new token…',held:'being checked, sends shortly',failed:'not sent yet, we are on it',none:'over the snapshot amount: not swapped'};
     const rows=[...ST.mine.deposits.map(d=>({...d,k:'d'})),...refs.map(r=>({...r,k:'r'}))].sort((a,b)=>(b.at||0)-(a.at||0));
-    $('mineList').innerHTML=rows.map(d=>`<li><b>${d.k==='r'?'refunded −':''}${n(d.amount)} $SB</b><span>${d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span>${d.signature?`<a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a>`:'<span></span>'}</li>`).join('')}
+    $('mineList').innerHTML=rows.map(d=>{const py=d.k==='d'&&d.mode==='swap'?payOf[d.signature]:null;
+      const what=d.k==='r'?'refunded −':d.mode==='swap'?'swapped ':'for the airdrop ';
+      return `<li><b>${what}${n(d.amount)} $SB</b><span>${py?esc(word[py.state]||py.state)+(py.tx&&py.state==='sent'?` · <a href="${solscan('tx',py.tx)}" target="_blank" rel="noopener">payout ↗</a>`:''):d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span>${d.signature?`<a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a>`:'<span></span>'}</li>`}).join('')}
   else $('vMine').hidden=true;
 }
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);const o=btn.textContent;btn.textContent=o.startsWith('[')?'[ copied ]':'✓';setTimeout(()=>btn.textContent=o,1400)}catch(e){}}
@@ -225,7 +269,7 @@ async function refreshWallet(){
   const ready=prep.status==='ready';
   document.querySelectorAll('.pcts button').forEach(b=>b.disabled=!ready);
   if(!ready){$('balLine').textContent='Balance: 0 $SB';say('sayPrep',prep.reason||'this wallet cannot deposit right now.',prep.status==='error'?'bad':'');sync();return}
-  $('balLine').textContent='Balance: '+ui(prep.total_raw,prep.decimals)+' $SB'+(prep.accounts>1?` · one deposit sends up to ${ui(prep.source_raw,prep.decimals)}`:'');
+  $('balLine').textContent='Balance: '+ui(prep.total_raw,prep.decimals)+' $SB'+(prep.accounts>1?` · one transaction sends up to ${ui(prep.source_raw,prep.decimals)}`:'');
   say('sayPrep','');sync();
 }
 function sync(){
@@ -233,15 +277,19 @@ function sync(){
   $('outAmt').textContent=r===null?'–':ui(raw,DEC());
   const p=$('primary');
   if(!ST||!ST.open)return;
+  const sw=mode==='swap';
+  if(sw&&!swapLive()){p.textContent='swap opens at launch';p.disabled=true;return}
   if(!wallet){p.textContent='connect wallet';p.disabled=false;return}
-  if(!prep||prep.status!=='ready'){p.textContent='no $SB to deposit';p.disabled=true;return}
+  if(!prep||prep.status!=='ready'){p.textContent=sw?'no $SB to swap':'no $SB to deposit';p.disabled=true;return}
+  if(sw&&cap()===0n){p.textContent=ST.swap.mine&&ST.swap.mine.in_snapshot?'nothing left to swap':'not in the snapshot';p.disabled=true;return}
   if(r===null){p.textContent='enter a valid amount';p.disabled=true;return}
   if(raw===0n){p.textContent='enter an amount';p.disabled=true;return}
   if(raw>BigInt(prep.source_raw)){p.textContent='more than this wallet holds';p.disabled=true;return}
-  p.textContent='review deposit ›';p.disabled=false;
+  if(sw&&raw>cap()){p.textContent='more than this wallet can swap';p.disabled=true;return}
+  p.textContent=sw?'review swap ›':'review deposit ›';p.disabled=false;
 }
 $('amount').oninput=sync;
-document.querySelectorAll('.pcts button').forEach(b=>b.onclick=()=>{if(!prep||prep.status!=='ready')return;const v=BigInt(prep.source_raw)*BigInt(b.dataset.p)/100n;$('amount').value=ui(v,prep.decimals,false);sync()});
+document.querySelectorAll('.pcts button').forEach(b=>b.onclick=()=>{if(!prep||prep.status!=='ready')return;const v=cap()*BigInt(b.dataset.p)/100n;$('amount').value=ui(v,prep.decimals,false);sync()});
 
 async function connect(){
   const p=provider();if(!p){say('sayPrep','no Solana wallet found. open this page in Phantom, Solflare or Backpack.','bad');return}
@@ -254,11 +302,36 @@ $('cRefresh').onclick=async()=>{await refreshWallet();await loadStatus()};
 $('cOut').onclick=async()=>{try{const p=provider();p&&p.disconnect&&await p.disconnect()}catch(e){}wallet=null;prep=null;$('chip').hidden=true;$('notConn').hidden=false;$('connNote').hidden=false;$('balLine').textContent='Connect to view balance';$('amount').value='';document.querySelectorAll('.pcts button').forEach(b=>b.disabled=true);$('vMine').hidden=true;view('vPrep');sync()};
 
 function review(){
+  const sw=mode==='swap';
   $('rFrom').textContent=ui(raw,DEC())+' $SB';$('rTo').textContent=ui(raw,DEC())+' new $SB';
   $('rWallet').textContent=short(wallet);$('rDest').textContent='migration wallet '+short(prep.migration_wallet);
+  $('rHead').textContent=sw?'STEP 2 OF 3 · REVIEW YOUR SWAP':'STEP 2 OF 3 · REVIEW YOUR DEPOSIT';
+  $('rSub').textContent=sw?'The new token is sent to this wallet within minutes.':'The new token is airdropped to this wallet after deposits close.';
+  $('agreeTxt').textContent=sw?'I understand this sends my $SB to the migration wallet, that it is final, and that the new token is sent back to this same wallet.':'I understand this sends my $SB to the migration wallet, that deposits are final, and that the new token is airdropped to this same wallet after deposits close.';
+  $('go').textContent=sw?'swap $SB':'deposit $SB';
   $('agree').checked=false;$('go').disabled=true;say('sayRev','');view('vReview');
 }
 $('agree').onchange=()=>{$('go').disabled=!$('agree').checked};
+// after a swap: follow its payout until the new token is sent
+let payTimer=null;
+function paint(pay){const d=$('dPay');d.hidden=false;
+  if(pay.state==='sent'){d.innerHTML=`<span class="tick" style="color:var(--tree)">✓</span><span>New token sent${pay.tx?` · <a href="${solscan('tx',pay.tx)}" target="_blank" rel="noopener">view ↗</a>`:''}</span>`;$('dHead').textContent='Swap complete';return true}
+  if(pay.state==='none'){d.innerHTML='<span>This was more than the wallet can swap, so no new token is sent for it. Please get help.</span>';return true}
+  if(pay.state==='held'||pay.state==='failed'){d.innerHTML='<span class="spin"></span><span>Your swap is recorded. The new token sends shortly; nothing more to do.</span>';return false}
+  d.innerHTML='<span class="spin"></span><span>Sending your new token…</span>';return false}
+function showSwapDone(dep,pay){clearInterval(payTimer);
+  $('dHead').textContent='Your swap is recorded';$('dRecv').textContent=pay.amount!=null?ui(pay.amount,ST&&ST.swap?ST.swap.decimals:DEC()):ui(dep.amount,DEC());
+  $('dNote').textContent=BigInt(pay.over||'0')>0n?'Part of this was more than the wallet can swap at the snapshot; only the part shown is sent. Questions? Use Get help below.':'It goes to this same wallet. Keep this page open to watch it land, or come back any time.';
+  if(paint(pay))return;
+  let n=0;payTimer=setInterval(async()=>{n++;try{await loadStatus();const p=(ST.swap&&ST.swap.mine&&ST.swap.mine.payouts||[]).find(x=>x.deposit===dep.signature);
+    if(p&&paint({...p,amount:null}))clearInterval(payTimer)}catch(e){}if(n>60)clearInterval(payTimer)},5000)}
+// check a wallet without connecting it
+$('chkBtn').onclick=async()=>{const w=$('chkIn').value.trim(),o=$('chkOut');if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(w)){o.textContent='that is not a Solana wallet address.';return}
+  o.textContent='checking…';try{const r=await (await fetch('/api/migrate/status?wallet='+encodeURIComponent(w),{cache:'no-store'})).json();const m=r.swap&&r.swap.mine;
+    if(!m){o.textContent='could not check right now.';return}
+    o.innerHTML=m.in_snapshot?`Held <b>${esc(nf(m.allowance))} $SB</b> at the snapshot. Can still swap <b>${esc(nf(m.left))} $SB</b>.`:'This wallet is not in the snapshot, so it has nothing to swap. Bought after the snapshot? Please get help.'}
+  catch(e){o.textContent='could not check right now.'}};
+$('chkIn').onkeydown=e=>{if(e.key==='Enter')$('chkBtn').click()};
 $('back').onclick=()=>view('vPrep');
 $('more').onclick=async()=>{$('amount').value='';await refreshWallet();view('vPrep')};
 
@@ -268,6 +341,7 @@ $('go').onclick=async()=>{
   try{
     await refreshWallet();if(prep.status!=='ready'){say('sayRev',prep.reason||'this wallet cannot deposit right now.','bad');return}
     if(raw>BigInt(prep.source_raw)){say('sayRev','that is more than this wallet holds.','bad');return}
+    if(mode==='swap'){await loadStatus();if(!swapLive()){say('sayRev','the swap is paused for a moment, so nothing was sent. try again shortly, or deposit for the airdrop.','bad');return}if(raw>cap()){say('sayRev','that is more than this wallet can swap.','bad');return}}
     const W=await web3(),PK=W.PublicKey,mint=new PK(prep.mint),tokenProg=new PK(prep.token_program),owner=new PK(wallet),mw=new PK(prep.migration_wallet);
     const ATA=new PK('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
     // work out the migration wallet's token account here too, and refuse if the server said anything else
@@ -281,13 +355,17 @@ $('go').onclick=async()=>{
       {pubkey:new PK(prep.source),isSigner:false,isWritable:true},{pubkey:mint,isSigner:false,isWritable:false},
       {pubkey:dest,isSigner:false,isWritable:true},{pubkey:owner,isSigner:true,isWritable:false}]});
     const tx=new W.Transaction({feePayer:owner,recentBlockhash:prep.blockhash}).add(create,move);
-    say('sayRev',`approve the deposit of ${ui(raw,prep.decimals)} $SB in your wallet…`);
+    say('sayRev',`approve the ${mode==='swap'?'swap':'deposit'} of ${ui(raw,prep.decimals)} $SB in your wallet…`);
     const sent=await p.signAndSendTransaction(tx);const sig=typeof sent==='string'?sent:sent.signature;
     say('sayRev','sent. waiting for Solana to confirm it…');
     for(let i=0;i<40;i++){
       await new Promise(r=>setTimeout(r,i<5?2500:4000));
-      const r=await (await fetch('/api/migrate/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({signature:sig})})).json();
-      if(r.status==='recorded'){$('dRecv').textContent=ui(r.deposit.amount,prep.decimals);$('dWhen').textContent=ST&&ST.ends_at?'after deposits close ('+etShort(ST.ends_at)+')':'after deposits close';
+      const r=await (await fetch('/api/migrate/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({signature:sig,mode})})).json();
+      if(r.status==='recorded'){
+        if(r.payout){showSwapDone(r.deposit,r.payout)}
+        else{$('dHead').textContent='Your deposit is recorded';$('dPay').hidden=true;$('dRecv').textContent=ui(r.deposit.amount,prep.decimals);
+          $('dNote').innerHTML='No action needed. The new token is airdropped to this wallet <span id="dWhen"></span>. Keep this wallet; you don\'t need to come back.';
+          $('dWhen').textContent=ST&&ST.ends_at?'after deposits close ('+etShort(ST.ends_at)+')':'after deposits close'}
         $('amount').value='';await refreshWallet();await loadStatus();view('vDone');return}
       if(r.status==='failed'||r.status==='none'||r.status==='rejected'){say('sayRev',r.reason||'that did not go through.','bad');return}
     }
@@ -299,7 +377,7 @@ $('go').onclick=async()=>{
 (()=>{const b=$('themeBtn');const show=()=>{const l=document.documentElement.dataset.theme==='light';b.textContent=l?'☾':'☀';b.setAttribute('aria-label',l?'switch to dark mode':'switch to light mode');b.title=b.getAttribute('aria-label')};show();
   b.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('sb-theme',t)}catch(e){};show()}})();
 view('vPrep');
-loadStatus().then(sync).catch(()=>{$('sWallet').innerHTML='<div class="it">could not load the migration status. refresh to try again.</div>'});
+loadStatus().then(()=>setMode('swap')).catch(()=>{$('sWallet').innerHTML='<div class="it">could not load the migration status. refresh to try again.</div>'});
 setInterval(()=>loadStatus().catch(()=>{}),30000);
 </script>
 </body>
