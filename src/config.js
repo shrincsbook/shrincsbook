@@ -123,6 +123,8 @@ export const cfg = {
   reviewGitName: env.REVIEW_GIT_NAME || '',
   reviewGitEmail: env.REVIEW_GIT_EMAIL || '',
   reviewModel: env.REVIEW_MODEL || 'claude-opus-5-5', // the model most accepted shrincs.review records name
+  reviewClaude: env.REVIEW_CLAUDE === 'on', // off: reviews are worked by DeepSeek and Abliteration only, and REVIEW_TASKS_PER_DAY is unused
+  reviewMaxUsd: num('REVIEW_MAX_USD', 8), // one task stops past this (models with known pricing)
   reviewEffort: env.REVIEW_EFFORT || 'high',
   reviewMaxTurns: num('REVIEW_MAX_TURNS', 90),
   reviewMinReads: num('REVIEW_MIN_READS', 6), // own reads of sources before any release (bar blocked-tool) or submit

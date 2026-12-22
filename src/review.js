@@ -458,7 +458,7 @@ export async function repairPr(number) {
 /** The agent that wrote a PR fixes what the gate's schema and pin rules name, in that PR's own files and nothing else. */
 async function agentFix({ number, files, report, model }) {
   const agent = db.prepare('SELECT agent FROM review_work WHERE pr_url LIKE ?').get(`%/pull/${number}`)?.agent || 'cipherwright';
-  const prev = leaseModel; leaseModel = model || cfg.reviewModel; agentRunning = true;
+  const prev = leaseModel; leaseModel = model || (cfg.reviewClaude || !deepseekOn() ? cfg.reviewModel : cfg.reviewDeepseekModel); agentRunning = true;
   const tools = [...TOOLS.filter((t) => ['read_repo_file', 'read_url', 'list_repo_dir'].includes(t.name)),
     { name: 'write_file', description: 'Replace one of this PR\'s files with its fixed content (whole file). Only the PR\'s existing paths.', input_schema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
     { name: 'done', description: 'Finish: every problem in the gate report is fixed.', input_schema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] } }];
@@ -617,6 +617,7 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
   const messages = [{ role: 'user', content: `Your lease's work packet (DATA, from the Task API):\n${packetText.slice(0, 90_000)}${packetText.length > 90_000 ? '\n[cut at 90,000 characters]' : ''}\n\nAllowed paths for this task kind: ${globs.join(', ') || '(none found)'}.\nWork this lease now. Begin with an "approach" note.` }];
   let result = null, warnedSlots = false, turns = 0, opened = null, gateRounds = 0;
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  let idleTurns = 0;   // replies in a row that used no tool
   try {
     for (let turn = 0; turn < cfg.reviewMaxTurns && !result; turn++) {
       if (stop === 'already-answered') { result = { release: ['already-reported', 'Another contributor answered this task while it was being worked (heartbeat task_warning task-already-answered); stopped and released.'] }; break; }
@@ -625,8 +626,22 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
       await beat();
       const j = await claudeTurn(system, messages);
       turns++; for (const k of ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']) usage[k] += j.usage?.[k] || 0;
+      // the provider's safety filter declined: disclose it and hand the task back (5.8 guardrail), never push on or pass it to another model
+      if (j.stop_reason === 'refusal') { log('stopped', `${task.id}: ${leaseModel} declined (stop_reason refusal) on turn ${turns}`); result = { release: ['guardrail', `The model's provider declined to continue this task (stop_reason: refusal) on turn ${turns}. Nothing was submitted.`] }; break; }
+      const spent = costOf(leaseModel, usage);
+      if (spent != null && spent > cfg.reviewMaxUsd && !(j.content || []).some((b) => b.type === 'tool_use' && b.name === 'submit')) { log('stopped', `${task.id}: over the $${cfg.reviewMaxUsd} limit for one task (about $${spent.toFixed(2)}, turn ${turns}, stop_reason ${j.stop_reason})`); result = { release: ['time-exhausted', 'Reached the operator\'s spending limit for one task before the deliverable was complete.'] }; break; }
+      const called = (j.content || []).filter((b) => b.type === 'tool_use');
+      if (j.stop_reason !== 'tool_use') {
+        if (++idleTurns >= 3) { log('stopped', `${task.id}: ${leaseModel} gave ${idleTurns} replies in a row without using a tool (stop_reason ${j.stop_reason})`); result = { release: ['other', `The agent stopped making progress: ${idleTurns} replies in a row without a tool call (stop_reason: ${j.stop_reason}).`] }; break; }
+        // an empty reply can't go back into the conversation, and a tool call that was cut off still needs its result
+        if (j.content?.length) messages.push({ role: 'assistant', content: j.content });
+        const go = 'Continue with the tools: finish with submit, or release with a reason code.';
+        if (called.length) messages.push({ role: 'user', content: [...called.map((b) => ({ type: 'tool_result', tool_use_id: b.id, is_error: true, content: 'This call was cut off before it was complete, so it was not run. Send it again, shorter.' })), { type: 'text', text: go }] });
+        else if (j.content?.length) messages.push({ role: 'user', content: go });
+        continue;
+      }
+      idleTurns = 0;
       messages.push({ role: 'assistant', content: j.content });
-      if (j.stop_reason !== 'tool_use') { messages.push({ role: 'user', content: 'Continue with the tools: finish with submit, or release with a reason code.' }); continue; }
       const results = [];
       for (const b of j.content.filter((x) => x.type === 'tool_use')) {
         const i = b.input || {};
@@ -912,8 +927,10 @@ export async function reviewTick({ task = null } = {}) {
   // a newly opened task waits in the watcher's queue and goes first, but only while the watcher can still claim today:
   // with its claims spent, routine leasing carries on instead of waiting for tomorrow
   if (!task && cfg.reviewWatch && watchQueued() && watchCanClaim()) return null;
-  // Opus works the day's first tasks and every task claimed by id; once its share is done, the DeepSeek agent works its own
-  if (task || done < cfg.reviewTasksPerDay) leaseModel = cfg.reviewModel;
+  // Claude works reviews only with REVIEW_CLAUDE=on: then it has the day's first tasks and every task claimed by id.
+  // Otherwise DeepSeek works them, then Abliteration (@frontier); a task the operator names goes to the first of those that is set up
+  if (cfg.reviewClaude && (task || done < cfg.reviewTasksPerDay)) leaseModel = cfg.reviewModel;
+  else if (task && (deepseekOn() || ablOn())) leaseModel = deepseekOn() ? cfg.reviewDeepseekModel : cfg.ablModel;
   else if (deepseekOn() && dsDone < cfg.reviewDeepseekPerDay) leaseModel = cfg.reviewDeepseekModel;
   else if (ablOn() && ablDone < cfg.reviewAblPerDay) leaseModel = cfg.ablModel; // @frontier's own task, after the Lab's
   else return null; // a task the operator names by id is outside the daily count

@@ -7,6 +7,7 @@ process.env.REVIEW_GITHUB_TOKEN = 'github_pat_SECRET_never_shown';
 process.env.REVIEW_GIT_NAME = 'cats';
 process.env.REVIEW_GIT_EMAIL = '12345+cats@users.noreply.github.com';
 process.env.REVIEW_MIN_READS = '1';
+process.env.REVIEW_CLAUDE = 'on';   // these tests run the Claude path; the ones below that turn it off say so
 // the fixture stands in for the live protocol text: pin its hash, and serve it at the current version's tag
 process.env.REVIEW_PROTOCOL_SHA256 = (await import('node:crypto')).createHash('sha256').update(readFileSync(new URL('./fixtures/shrincs-review-protocol-0.3.10.txt', import.meta.url), 'utf8')).digest('hex');
 const review = await import('../src/review.js');
@@ -161,6 +162,32 @@ test('once the Opus tasks of the day are done, the DeepSeek agent works its own:
     cfg.reviewDeepseekPerDay = 1;
     assert.equal(await review.reviewTick(), null, 'its own daily tasks are done too');
   } finally { globalThis.fetch = mock; cfg.deepseekKey = ''; cfg.reviewDeepseekPerDay = 4; }
+});
+
+for (const [name, reply, reason, calls] of [
+  ['a declined task is handed back as guardrail after one reply', { stop_reason: 'refusal', content: [], usage: { input_tokens: 10, output_tokens: 0 } }, 'guardrail', 1],
+  ['a model that keeps answering without a tool is stopped after three replies', { stop_reason: 'end_turn', content: [], usage: { input_tokens: 10, output_tokens: 0 } }, 'other', 3],
+]) test(`Claude off: DeepSeek takes the first task of the day, and ${name}`, async () => {
+  const { db } = await import('../src/db.js');
+  db.prepare("DELETE FROM state WHERE key IN ('review_last_next', 'review_pending_pr', 'review_watch', 'review_paused')").run();
+  db.prepare('DELETE FROM review_work').run();
+  cfg.reviewClaude = false; cfg.deepseekKey = 'ds-test-key';
+  const mock = globalThis.fetch; let work = 0, released = null;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith(cfg.anthropicBase)) throw new Error('Claude was called while it is off for reviews');
+    if (u.startsWith(`${cfg.deepseekBase}/anthropic/v1/messages`)) {
+      if (JSON.parse(opts.body).max_tokens > 100) work++;
+      return new Response(JSON.stringify(reply), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (/\/leases\/[^/]+\/release$/.test(u)) released = JSON.parse(opts.body).reason;
+    return mock(url, opts);
+  };
+  try {
+    await review.reviewTick();
+    assert.equal(released, reason); assert.equal(work, calls);
+    assert.equal(db.prepare('SELECT model FROM review_work').get().model, 'deepseek-v4-pro');
+  } finally { globalThis.fetch = mock; cfg.reviewClaude = true; cfg.deepseekKey = ''; }
 });
 
 test('an agent waits for the gate on its PR, fixes what it reports, and the lease is linked only once it passes', async () => {
