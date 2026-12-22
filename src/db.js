@@ -465,10 +465,12 @@ export const migrateAllowances = () => db.prepare('SELECT * FROM migrate_allowan
 export const putMigrateAllowance = (w, amount, source, note = null) => db.prepare(`INSERT INTO migrate_allowances (wallet, amount, source, note, updated_at) VALUES (?, ?, ?, ?, ?)
   ON CONFLICT(wallet) DO UPDATE SET amount = excluded.amount, source = excluded.source, note = excluded.note, updated_at = excluded.updated_at`).run(w, amount, source, note, Date.now());
 export const clearMigrateAllowances = () => db.prepare('DELETE FROM migrate_allowances').run().changes;
+export const clearSnapshotAllowances = () => db.prepare("DELETE FROM migrate_allowances WHERE source = 'snapshot'").run().changes;
 // one payout of the new token per swap deposit. old_amount = the old $SB it covers, over = old $SB past the wallet's allowance (not paid)
 // state: none (nothing to pay) | pending | sending (signed, tx recorded before it is broadcast) | sent | held (over the per-payout cap) | failed
 db.exec(`CREATE TABLE IF NOT EXISTS migrate_payouts (deposit TEXT PRIMARY KEY, wallet TEXT NOT NULL, old_amount TEXT NOT NULL, over TEXT NOT NULL, amount TEXT NOT NULL,
   state TEXT NOT NULL, tx TEXT, last_valid INTEGER, attempts INTEGER NOT NULL DEFAULT 0, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sent_at INTEGER)`);
+export const migratePayoutCount = () => db.prepare('SELECT COUNT(*) AS n FROM migrate_payouts').get().n;
 db.exec('CREATE INDEX IF NOT EXISTS migrate_payouts_wallet ON migrate_payouts (wallet)');
 db.exec('CREATE INDEX IF NOT EXISTS migrate_payouts_state ON migrate_payouts (state)');
 export const insertMigratePayout = (p) => db.prepare(`INSERT OR IGNORE INTO migrate_payouts (deposit, wallet, old_amount, over, amount, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)

@@ -314,7 +314,7 @@ export const cfg = {
   swapSecret: env.SWAP_WALLET_SECRET || '',
   swapEnabled: env.MIGRATE_SWAP !== 'off',
   swapSnapshotFile: env.SWAP_SNAPSHOT_FILE || '',
-  swapSnapshotLabel: env.SWAP_SNAPSHOT_LABEL || 'Dec 21, 2026, 11:57 AM ET',
+  swapSnapshotLabel: env.SWAP_SNAPSHOT_LABEL || 'Dec 22, 2026, 11:22 AM ET',
   swapMaxPerPayout: env.SWAP_MAX_PER_PAYOUT || '',   // in new tokens; a payout above it waits for the admin
   swapPriority: Number(env.SWAP_PRIORITY_MICROLAMPORTS || 20_000),
   swapTickMs: Number(env.SWAP_TICK_MS || 15_000),

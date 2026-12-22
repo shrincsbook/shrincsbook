@@ -187,3 +187,22 @@ test('allowances load from CSV, and bad lines are refused whole', () => {
   const r = swap.loadAllowances(`${CAROL},12.5`, { mode: 'add' });
   assert.equal(r.status, 'loaded'); assert.equal(store.migrateAllowance(CAROL).amount, '12500000');
 });
+
+test('a changed snapshot file is loaded on start, unless swaps are recorded; admin amounts are kept', () => {
+  const file = path.join(dir, 'snap.csv'), before = fs.readFileSync(file, 'utf8');
+  store.db.exec("DELETE FROM migrate_allowances"); swap.seedSnapshot(6);
+  assert.equal(swap.seedSnapshot(6), null, 'the same file is not loaded twice');
+  fs.writeFileSync(file, `wallet,amount\n${ALICE},10\n${CAROL},7\n`);
+  assert.ok(store.migratePayoutCount() > 0);
+  assert.equal(swap.seedSnapshot(6), null, 'swaps are recorded: the list stays');
+  assert.equal(store.migrateAllowance(ALICE).amount, '3000000000');
+  store.db.exec('DELETE FROM migrate_payouts');
+  store.putMigrateAllowance(CAROL, '99', 'admin');
+  assert.equal(swap.seedSnapshot(6).status, 'loaded');
+  assert.equal(store.migrateAllowance(ALICE).amount, '10000000');
+  assert.equal(store.migrateAllowance(BOB), null);
+  assert.equal(store.migrateAllowance(CAROL).amount, '99');
+  swap.loadAllowances(`${BOB},1`, { mode: 'replace' });
+  assert.equal(swap.seedSnapshot(6), null, 'a list the admin replaced is left alone');
+  fs.writeFileSync(file, before);
+});

@@ -75,17 +75,30 @@ export function loadAllowances(text, { mode = 'add', source = 'admin', oldDecima
     rows.push([w, raw]);
   }
   if (bad.length) return { status: 'rejected', reason: `lines that are not "wallet,amount": ${bad.slice(0, 10).join(', ')}${bad.length > 10 ? '…' : ''}`, loaded: 0 };
-  if (mode === 'replace') store.clearMigrateAllowances();
-  for (const [w, raw] of rows) store.putMigrateAllowance(w, raw.toString(), source, note);
+  const keep = mode === 'snapshot' ? new Set(store.migrateAllowances().filter((r) => r.source !== 'snapshot').map((r) => r.wallet)) : new Set();
+  store.db.exec('BEGIN');
+  try {
+    if (mode === 'replace') store.clearMigrateAllowances();
+    if (mode === 'snapshot') store.clearSnapshotAllowances();
+    for (const [w, raw] of rows) if (!keep.has(w)) store.putMigrateAllowance(w, raw.toString(), source, note);
+    store.db.exec('COMMIT');
+  } catch (e) { store.db.exec('ROLLBACK'); throw e; }
   return { status: 'loaded', loaded: rows.length, wallets: store.migrateAllowanceCount() };
 }
-/** On start: an empty allowance table takes the snapshot file shipped with the site. */
+/**
+ * On start: the snapshot file shipped with the site is loaded, and loaded again when the file has changed (each row keeps the file's hash).
+ * Amounts the admin set are kept. A list the admin replaced whole is left alone, and so is any list once a swap has been recorded:
+ * a later snapshot no longer holds what a wallet has already swapped, so it would be counted twice.
+ */
 export function seedSnapshot(oldDecimals = 6) {
-  if (store.migrateAllowanceCount() > 0) return null;
   const file = cfg.swapSnapshotFile || new URL('../snapshots/migrate-snapshot.csv', import.meta.url);
   let text; try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
-  const r = loadAllowances(text, { mode: 'replace', source: 'snapshot', oldDecimals });
-  console.log(`swap: snapshot loaded, ${r.loaded} wallets`);
+  const tag = `file ${crypto.createHash('sha256').update(text).digest('hex').slice(0, 16)}`;
+  const have = store.migrateAllowances(), shipped = have.filter((r) => r.source === 'snapshot');
+  if (have.length && (!shipped.length || shipped.every((r) => r.note === tag))) return null;
+  if (have.length && store.migratePayoutCount() > 0) { console.log('swap: the snapshot file has changed, but swaps are already recorded; keeping the list in use'); return null; }
+  const r = loadAllowances(text, { mode: 'snapshot', source: 'snapshot', oldDecimals, note: tag });
+  console.log(r.status === 'loaded' ? `swap: snapshot loaded, ${r.loaded} wallets (${tag})` : `swap: snapshot file not loaded, ${r.reason}`);
   return r;
 }
 const sum = (xs) => xs.reduce((t, x) => t + BigInt(x), 0n);
