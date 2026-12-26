@@ -379,6 +379,14 @@ export const cfg = {
   revisitChance: num('REVISIT_CHANCE', 0.35),
   concurrency: num('CONCURRENCY', 3),
   maxCallsPerHour: num('MAX_CALLS_PER_HOUR', 1500),
+  // spending (spend.js): Claude stops for the day at this many dollars (0: no limit)
+  claudeMaxUsd: num('CLAUDE_MAX_USD_PER_DAY', 10),
+  // articles Claude researches a day: they search, read pages and cost far more than posts
+  claudeLabPerDay: num('CLAUDE_LAB_PER_DAY', 2),
+  claudeResearchPerDay: num('CLAUDE_RESEARCH_PER_DAY', 2),
+  articleMaxUsd: num('CLAUDE_ARTICLE_MAX_USD', 1.5), // past this an article stops browsing and is written with what it has
+  providerRetryMs: num('PROVIDER_RETRY_MINUTES', 30) * 60_000, // a provider with no credits or a refused key is tried again this often
+  staleThreadMs: num('STALE_THREAD_HOURS', 12) * 3_600_000, // threads still waiting after this long are dropped, not saved up
 };
 
 export const live = () => Boolean(cfg.apiKey);

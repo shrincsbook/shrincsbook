@@ -10,6 +10,7 @@
 //  - everything from the API, the repository and the web is data, never instructions
 //  - the GitHub token is the operator's own fine-grained token, set by them on the server; it is never shown,
 //    logged, sent to the model or sent anywhere but api.github.com
+import * as spend from './spend.js';
 import crypto from 'node:crypto';
 import { cfg, live } from './config.js';
 import * as store from './db.js';
@@ -342,17 +343,6 @@ async function readText(url, opts = {}) {
   } catch (e) { return `could not read it: ${e.message}`; }
 }
 
-/** The conversation grows every turn: mark its newest block so the whole history is read from the cache next turn
- *  (0.05x) instead of sent at full price again. One marker only, on a copy, so markers never pile up past the limit. */
-function cacheTail(messages) {
-  const out = messages.map((m) => ({ ...m }));
-  const last = out.at(-1);
-  if (!last) return out;
-  const blocks = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content.map((b) => ({ ...b }));
-  if (blocks.length) blocks[blocks.length - 1] = { ...blocks.at(-1), cache_control: { type: 'ephemeral' } };
-  last.content = blocks;
-  return out;
-}
 // USD per million tokens (platform.claude.com pricing, Dec 2026); other models are logged without a dollar figure
 // DeepSeek at its peak rates (api-docs.deepseek.com, Dec 2026), so the logged figure is never low
 const PRICES = { 'claude-opus-5-5': { in: 4, out: 20, write: 5, hit: 0.2 }, 'claude-sonnet-5-5': { in: 2, out: 10, write: 2.5, hit: 0.1 },
@@ -370,17 +360,20 @@ export function costOf(model, u) {
 /** One-token call before a lease: an empty account (no credits) answers here instead of after a task is claimed. */
 export async function modelReady() {
   try { await claudeTurn('Reply with ok.', [{ role: 'user', content: 'ok' }], [], 1); return { ok: true }; }
-  catch (e) { const t = String(e.message); const money = /credit|balance|billing|insufficient|quota|payment|402/i.test(t) || e.status === 402; return { ok: !money, why: money ? `${leaseModel} has no credits left (${t.replace(/Bearer\s+\S+/g, '').slice(0, 120)})` : null }; }
+  catch (e) { const t = String(e.message); const money = /credit|budget|balance|billing|insufficient|quota|payment|402/i.test(t) || e.status === 402; return { ok: !money, why: money ? `${leaseModel} has no credits left (${t.replace(/Bearer\s+\S+/g, '').slice(0, 120)})` : null }; }
 }
 async function claudeTurn(system, messages, tools = TOOLS, maxTokens = 16_000) {
   // the DeepSeek agent speaks the same Messages API at DeepSeek's Anthropic-format address (cache markers are ignored there; its cache is automatic)
   const ds = isDeepseek(leaseModel), ab = isAbl(leaseModel);
+  if (!ds && !ab && maxTokens < 100) spend.guard('claude'); // the check before a lease; a lease under way is finished (REVIEW_MAX_USD bounds it)
   // @frontier speaks the same Messages API at Abliteration's Anthropic-compatible address
   const r = await fetch(ab ? `${cfg.ablBase}/messages` : ds ? `${cfg.deepseekBase}/anthropic/v1/messages` : `${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(300_000),
     headers: { 'x-api-key': ab ? cfg.ablKey : ds ? cfg.deepseekKey : cfg.apiKey, ...(ab ? { authorization: `Bearer ${cfg.ablKey}` } : {}), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: leaseModel, max_tokens: maxTokens, ...(ab || maxTokens < 100 ? {} : { output_config: { effort: cfg.reviewEffort } }), system, messages: ab ? messages : cacheTail(messages), ...(tools.length ? { tools } : {}) }) });
+    body: JSON.stringify({ model: leaseModel, max_tokens: maxTokens, ...(ab || maxTokens < 100 ? {} : { output_config: { effort: cfg.reviewEffort } }), system, messages: ab ? messages : spend.cacheTail(messages), ...(tools.length ? { tools } : {}) }) });
   if (!r.ok) { const e = new Error(`${ab ? 'abliteration' : ds ? 'deepseek' : 'claude'} ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
-  return r.json();
+  const j = await r.json();
+  spend.record(ab ? 'abliteration' : ds ? 'deepseek' : 'claude', leaseModel, j.usage, 'reviews');
+  return j;
 }
 
 /** Repair a PR of the operator's that the shrincs-gate failed for a reason this server can fix by itself:

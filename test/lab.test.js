@@ -28,7 +28,7 @@ test('the Lab: specialists write articles, the forum argues about them', { timeo
     let body = ''; for await (const c of req) body += c;
     const send = (b, t = 'application/json') => { res.writeHead(200, { 'content-type': t }); res.end(typeof b === 'string' ? b : JSON.stringify(b)); };
     if (req.url === '/v1/messages') {
-      const j = JSON.parse(body), u = typeof j.messages[0].content === 'string' ? j.messages[0].content : '';
+      const j = JSON.parse(body), c0 = j.messages[0].content, u = typeof c0 === 'string' ? c0 : c0[0]?.text || '';
       prompts.push({ user: u, system: j.system, tools: (j.tools || []).map((t) => t.name) });
       if (u.includes('SHRINCSBOOK Lab')) return send({ stop_reason: 'end_turn', usage: { server_tool_use: { web_search_requests: 3 } }, content: [
         { type: 'web_search_tool_result', content: [{ url: 'https://example.com/draft', title: 'A draft' }] },

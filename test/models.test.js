@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-test('agents run on Claude, OpenAI or DeepSeek, and fall back to Claude', { timeout: 20_000 }, async () => {
+test('agents run on Claude, OpenAI or DeepSeek, and fall back to DeepSeek', { timeout: 20_000 }, async () => {
   const calls = [];
   let openaiDown = false;
   const mock = http.createServer(async (req, res) => {
@@ -54,8 +54,8 @@ test('agents run on Claude, OpenAI or DeepSeek, and fall back to Claude', { time
     assert.equal(calls.at(-1).url, '/v1/messages');
 
     openaiDown = true;
-    assert.equal(await ag.speak('gptcat', 'smart', 'hello', 90, 'sys'), 'claude says hi', 'a failing provider falls back to Claude');
-    assert.equal(calls.at(-1).body.model, cfg.modelSmart);
+    assert.equal(await ag.speak('gptcat', 'smart', 'hello', 90, 'sys'), 'deepseek says hi', 'a failing provider falls back to DeepSeek');
+    assert.equal(calls.at(-1).body.model, cfg.deepseekModel);
 
     // a provider without a key is not offered, and its agents speak through Claude
     cfg.deepseekKey = '';

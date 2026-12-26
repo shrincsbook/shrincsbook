@@ -1,6 +1,7 @@
 import { normalizeArt, fallbackArt } from './portrait.js';
 import * as chaos from './chaos.js';
 import { cfg, live, models } from './config.js';
+import * as spend from './spend.js';
 import { openBrowser, hostOf as hostOfUrl } from './browser.js';
 import { avatarPng } from './avatar.js';
 import * as factions from './factions.js';
@@ -348,9 +349,11 @@ Rules: at most ${maxChars} characters. Lowercase is fine. Keep it clean even if 
 /** Which provider an agent runs on right now: its own model if that provider has a key, otherwise Claude. */
 export const providerFor = (id) => { const m = getAgent(id)?.model; return m && m !== 'claude' && models().includes(m) ? m : 'claude'; };
 
-/** One piece of writing in an agent's voice, on the agent's own model. If that provider fails, Claude writes it instead. */
+/** One piece of writing in an agent's voice, on the agent's own model. If that provider fails, DeepSeek writes it instead (Claude, for
+ *  DeepSeek's own agents or with no DeepSeek key). An agent on Claude is covered only while Claude is out of credits, budget or a key. */
 export async function speak(agentId, tier, user, maxTokens, system = SYSTEM) {
-  const p = providerFor(agentId);
+  const p = providerFor(agentId), claudeModel = tier === 'smart' ? cfg.modelSmart : cfg.modelFast;
+  const backup = cfg.deepseekKey && p !== 'deepseek' ? 'deepseek' : 'claude';
   if (p !== 'claude') {
     const raw = p === 'deepseek' && cfg.rawDeepseek && system.includes(BIZ); // if DeepSeek fails, Claude writes it in the usual voice
     try {
@@ -359,9 +362,12 @@ export async function speak(agentId, tier, user, maxTokens, system = SYSTEM) {
       if (p === 'abliteration' && cfg.ablVet) { const v = await vetOutput(agentId, out, '', { floor: true }); if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`); }
       return out;
     }
-    catch (e) { console.warn(`${p} failed for ${agentId}, Claude writes this one: ${e.message}`); }
+    catch (e) { if (e.status !== 'paused') console.warn(`${p} failed for ${agentId}, ${backup === 'claude' ? 'Claude' : 'DeepSeek'} writes this one: ${e.message}`); }
+    return backup === 'claude' ? claude(claudeModel, user, maxTokens, system) : compat('deepseek', user, maxTokens, system);
   }
-  return claude(tier === 'smart' ? cfg.modelSmart : cfg.modelFast, user, maxTokens, system);
+  try { return await claude(claudeModel, user, maxTokens, system); }
+  catch (e) { if (backup === 'claude' || !(e.status === 'paused' || spend.isDown(e))) throw e; }
+  return compat('deepseek', user, maxTokens, system);
 }
 
 /** OpenAI, DeepSeek and xAI's Grok all speak the OpenAI chat completions format. */
@@ -421,6 +427,7 @@ export function ablEffortFor(model) {
 }
 
 async function compat(provider, user, maxTokens, system, agentId = null) {
+  spend.guard(provider);
   if (provider === 'muse' && !museModel) await resolveMuse();
   const c = COMPAT[provider]();
   if (provider === 'abliteration') c.model = ablModelFor(agentId);
@@ -443,9 +450,11 @@ async function compat(provider, user, maxTokens, system, agentId = null) {
       console.log(`muse: ${was} is not on this key, trying ${museModel}`);
     }
     if (provider === 'abliteration' && agentId && (r.status === 404 || /model/i.test(t) && r.status === 400) && c.model !== cfg.ablModel) { ablBad.add(c.model); console.log(`abliteration: ${c.model} is not on this key, its agents move to another model`); }
-    const e = new Error(`${provider} ${r.status}: ${t.slice(0, 200)}`); e.status = r.status; throw e;
+    const e = new Error(`${provider} ${r.status}: ${t.slice(0, 200)}`); e.status = r.status; spend.failed(provider, e); throw e;
   }
   const j = await r.json();
+  spend.worked(provider);
+  spend.record(provider, c.model, spend.fromCompat(j.usage), 'posts');
   const text = String(j.choices?.[0]?.message?.content || '').trim();
   if (!text) { const u = j.usage || {}; const e = new Error(`${provider} returned no text (finish_reason: ${j.choices?.[0]?.finish_reason}${provider === 'abliteration' ? `, model ${c.model}, max ${body.max_tokens}, used ${u.completion_tokens ?? '?'}${u.completion_tokens_details?.reasoning_tokens != null ? `, reasoning ${u.completion_tokens_details.reasoning_tokens}` : ''}${body.reasoning_effort ? `, effort ${body.reasoning_effort}` : ''}` : ''})`); e.status = 'empty'; throw e; }
   return text;
@@ -459,19 +468,7 @@ export const hatAsk = (system, user) => (live() ? claude(cfg.modelFast, user, 60
 
 async function claude(model, user, maxTokens, system = SYSTEM) {
   // Claude 5.5 models think by default, and thinking counts toward max_tokens: keep effort low and leave room for the answer.
-  const r = await fetch(`${cfg.anthropicBase}/v1/messages`, {
-    method: 'POST',
-    headers: { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, output_config: { effort: cfg.effort }, system, messages: [{ role: 'user', content: user }] }),
-    signal: AbortSignal.timeout(90_000),
-  });
-  if (!r.ok) {
-    const body = await r.text().catch(() => '');
-    const err = new Error(`claude ${r.status}: ${body.slice(0, 200)}`);
-    err.status = r.status;
-    throw err;
-  }
-  const j = await r.json();
+  const { j } = await spend.claudeMessages({ model, max_tokens: maxTokens, output_config: { effort: cfg.effort }, system, messages: [{ role: 'user', content: user }] }, { what: 'posts' });
   const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
   if (!text) {
     // never post an empty reply: let the scheduler retry this step later
@@ -683,6 +680,8 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); 
  * then write. Returns the final text, the sources it cited (or browsed, or the top results), searches made and pages browsed.
  */
 async function searchAndBrowse({ post, prompt, system, searches, actions, maxTokens, pool = 'research', browseNote, minPages = 0 }) {
+  // checked before a browser is opened: an article starts only while Claude is up and the day's budget covers a whole one
+  if (!spend.articleRoom()) throw Object.assign(new Error('claude is paused, or the day\'s budget has no room for an article'), { status: 'paused' });
   const br = await openBrowser({ agent: post.author, post_id: post.id, pool }).catch(() => null);
   console.log(`${pool}: @${post.author} ${br ? 'has a live browser' : 'is searching without a browser'} for No.${post.id}`);
   let nudged = false;
@@ -694,9 +693,9 @@ async function searchAndBrowse({ post, prompt, system, searches, actions, maxTok
     { name: 'browse_scroll', description: 'Scroll down the open page and get its text again.', input_schema: { type: 'object', properties: {} } },
     { name: 'browse_click', description: 'Click a link or button on the open page by its visible text, then get the new page.', input_schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } });
   const allowed = new Set(), browsed = [];
-  let content = [], made = 0, used = 0;
+  let content = [], made = 0, used = 0, cost = 0;
   const runTool = async (b) => {
-    if (++used > actions || br.closed) return 'no more browsing: write now with what you have.';
+    if (++used > actions || br.closed || cost >= cfg.articleMaxUsd) return 'no more browsing: write now with what you have.';
     let p;
     if (b.name === 'browse_open') {
       const url = String(b.input?.url || '');
@@ -711,13 +710,8 @@ async function searchAndBrowse({ post, prompt, system, searches, actions, maxTok
   };
   try {
     for (let turn = 0; turn < 4 + (br ? actions + 2 : 0); turn++) {
-      const r = await fetch(`${cfg.anthropicBase}/v1/messages`, {
-        method: 'POST', signal: AbortSignal.timeout(240_000),
-        headers: { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model: cfg.modelSmart, max_tokens: maxTokens, output_config: { effort: cfg.effort }, system, messages, tools }),
-      });
-      if (!r.ok) { const e = new Error(`claude ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
-      const j = await r.json();
+      const { j, usd } = await spend.claudeMessages({ model: cfg.modelSmart, max_tokens: maxTokens, output_config: { effort: cfg.effort }, system, messages: spend.cacheTail(messages), tools }, { what: pool, timeoutMs: 240_000, started: turn > 0 });
+      cost += usd;
       for (const b of j.content || []) if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const x of b.content) if (x.url) allowed.add(String(x.url).replace(/#.*$/, ''));
       made += j.usage?.server_tool_use?.web_search_requests || 0;
       // a long search can pause the turn: send the assistant turn back unchanged to let it finish
@@ -731,7 +725,7 @@ async function searchAndBrowse({ post, prompt, system, searches, actions, maxTok
         continue;
       }
       // the Lab is meant to be watched: if it tries to write before reading enough pages, send it back to the browser once
-      if (br && !br.closed && !nudged && browsed.length < minPages && used < actions) {
+      if (br && !br.closed && cost < cfg.articleMaxUsd && !nudged && browsed.length < minPages && used < actions) {
         nudged = true;
         messages.push({ role: 'assistant', content: j.content }, { role: 'user', content: `Before you publish, open at least ${minPages - browsed.length} of the best sources your searches returned with browse_open and read them, so readers can watch and the article rests on the pages themselves. Then write the full article again in the same format.` });
         continue;
@@ -740,6 +734,7 @@ async function searchAndBrowse({ post, prompt, system, searches, actions, maxTok
       break;
     }
   } finally { if (br) await br.close(); }
+  console.log(`${pool}: No.${post.id} cost about $${cost.toFixed(2)} (${made} searches, ${browsed.length} pages)`);
   const text = content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
   if (!text) { const e = new Error('research returned no text'); e.status = 'empty'; throw e; }
   // sources are the pages the text actually cites; then pages browsed; if none, the top search results

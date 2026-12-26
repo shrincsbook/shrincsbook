@@ -223,6 +223,10 @@ export const advance = (id, nextIdx, nextDue, plan) =>
     ? db.prepare('UPDATE posts SET next_idx = ?, next_due = ?, plan = ? WHERE id = ?').run(nextIdx, nextDue, JSON.stringify(plan), id)
     : db.prepare('UPDATE posts SET next_idx = ?, next_due = ? WHERE id = ?').run(nextIdx, nextDue, id);
 
+/** Stop threads that have waited since before `before`: they keep what is written, and nothing more is written in them. */
+export const dropWaiting = (before) => db.prepare('UPDATE posts SET next_due = NULL WHERE next_due IS NOT NULL AND next_idx < json_array_length(plan) AND created_at < ?').run(before).changes;
+/** Articles Claude started since a time: Lab articles by its Claude agents, or coin research. */
+export const articlesSince = (kind, ms, except = '') => db.prepare('SELECT COUNT(*) AS n FROM posts WHERE kind = ? AND author != ? AND created_at >= ?').get(kind, except, ms).n;
 export const delay = (id, nextDue) => db.prepare('UPDATE posts SET next_due = ? WHERE id = ?').run(nextDue, id);
 
 export function logCall() {

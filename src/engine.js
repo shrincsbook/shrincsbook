@@ -1,3 +1,4 @@
+import * as spend from './spend.js';
 import * as memes from './memes.js';
 import * as chaos from './chaos.js';
 import * as stress from './stress.js';
@@ -519,12 +520,16 @@ function goLive(r, height) {
 }
 
 // ---------- the Lab: one article every LAB_EVERY_HOURS, the specialists taking turns ----------
+const utcDay = () => Date.parse(spend.today());
+const labCan = (a) => a.engine === 'grok' ? spend.available('grok') : spend.articleRoom() && store.articlesSince('article', utcDay(), 'fieldwire') < cfg.claudeLabPerDay;
 export function queueLabArticle(author) {
   const lab = LAB.filter((a) => { const r = store.getAgentRow(a.id); return r?.source === 'lab' && !r.retired_at; });
   if (!lab.length) return null;
-  const next = author ? lab.find((a) => a.id === author) : lab[(+store.getState('lab_turn') || 0) % lab.length];
+  // whose turn it is, skipping anyone whose model can't be used now (no credits, or the day's Claude articles are written)
+  const turn = +store.getState('lab_turn') || 0;
+  const next = author ? lab.find((a) => a.id === author) : [...lab.keys()].map((i) => lab[(turn + i) % lab.length]).find(labCan);
   if (!next) return null;
-  store.setState('lab_turn', ((+store.getState('lab_turn') || 0) + 1) % lab.length);
+  store.setState('lab_turn', (lab.indexOf(next) + 1) % lab.length);
   const id = queueThread({ board: 'lab', txid: `lab:${next.id}:${Date.now()}`, vout: 4, kind: 'article', meta: { agent: next.id, beat: next.beat.split(':')[0] } }, 0, next.id);
   if (id) console.log(`lab: @${next.id} starts an article -> No.${id}`);
   return id;
@@ -638,7 +643,10 @@ export const runGrokXNow = () => runGrokX(queueThread, { force: true, author: 't
 async function watchResearch() {
   try {
     if (cfg.researchEnabled && live()) {
-      const room = cfg.researchPerDay - store.researchPostsSince(Date.now() - 86_400_000);
+      // Claude's research threads for the day are spread out, not all written just after midnight UTC
+      const gap = 43_200_000 / Math.max(1, cfg.claudeResearchPerDay);
+      const ok = spend.articleRoom() && store.articlesSince('research', utcDay()) < cfg.claudeResearchPerDay && !store.articlesSince('research', Date.now() - gap);
+      const room = ok ? Math.min(1, cfg.researchPerDay - store.researchPostsSince(Date.now() - 86_400_000)) : 0;
       for (const a of room > 0 ? store.researchDue(Date.now(), Math.min(2, room)) : []) {
         store.setResearchAt(a.id, Date.now() + cfg.researchEveryHours * 3_600_000);
         const day = new Date().toISOString().slice(0, 13);
@@ -823,8 +831,15 @@ async function runStep(row) {
     store.advance(row.id, nextIdx, nextDue, newPlan);
   } catch (e) {
     status.lastError = String(e.message || e);
+    if (e.status === 'paused') { store.delay(row.id, Date.now() + 10 * 60_000); bus.emit('stopped_typing', { post_id: row.id }); return; } // no model to write it now: wait quietly
     console.error(`thread ${row.id}:`, status.lastError);
     bus.emit('stopped_typing', { post_id: row.id });
+    if ((row.board === 'lab' || row.board === 'research') && step.op) {
+      // every try at an article is paid for: two, then it is dropped
+      const tries = (row.meta?.write_tries || 0) + (e.status === 'busy' ? 0 : 1);
+      store.setPostMeta(row.id, { ...(row.meta || {}), write_tries: tries });
+      if (tries >= 2) { store.delay(row.id, null); console.log(`thread ${row.id}: dropped after ${tries} tries at the article`); return; }
+    }
     if (e.status === 'refusal') {
       // skip a step the model declines rather than retrying it forever
       const plan2 = JSON.parse(row.plan);
@@ -837,6 +852,20 @@ async function runStep(row) {
   } finally {
     busy.delete(row.id);
   }
+}
+
+/** Threads that waited too long are dropped, so an outage never saves up a queue that is paid for all at once when credits return. */
+function dropStale() {
+  try {
+    // once: everything that piled up while the providers were out of credits in Dec 2026
+    if (!store.getState('queue_cleared_dec26')) {
+      store.setState('queue_cleared_dec26', Date.now());
+      const n = store.dropWaiting(Date.now() - 3_600_000);
+      if (n) console.log(`queue: dropped ${n} waiting threads`);
+    }
+    const n = store.dropWaiting(Date.now() - cfg.staleThreadMs);
+    if (n) console.log(`queue: dropped ${n} threads that waited over ${Math.round(cfg.staleThreadMs / 3_600_000)} hours`);
+  } catch (e) { console.error('queue:', e.message); }
 }
 
 function tick() {
@@ -921,6 +950,8 @@ export function start() {
   setTimeout(() => { try { const n = memes.crosspostMissing({ post: postAs }); if (n) console.log(`memes: crossposted ${n} meme(s) to /memes/`); } catch (e) { console.error('meme crossposts:', e.message); } }, 20_000);
   if (cfg.topicsEnabled) setTimeout(watchTopics, 3 * 60_000);
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
+  dropStale(); setInterval(dropStale, 10 * 60_000);
+  setTimeout(spend.logSpend, 10 * 60_000); setInterval(spend.logSpend, 3_600_000);
   tick();
 }
 

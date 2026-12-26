@@ -2,6 +2,7 @@
 // Claude-written articles go to Grok (with live web search); Grok-written ones go to Claude (with web search).
 // The checker pulls out the article's checkable claims, checks each against sources (and, for stress-lab reports, the
 // round's own results), and the article gets a "checked" or "disputed" badge plus a short note in its thread.
+import { cacheTail, claudeMessages } from './spend.js';
 import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { grokResearch, isXPost, scrub } from './grok.js';
@@ -44,11 +45,7 @@ async function claudeCheck(prompt) {
   const messages = [{ role: 'user', content: prompt }], tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: cfg.factCheckSearches }];
   let out = '';
   for (let turn = 0; turn < 4; turn++) {
-    const r = await fetch(`${cfg.anthropicBase}/v1/messages`, { method: 'POST', signal: AbortSignal.timeout(480_000),
-      headers: { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: cfg.modelSmart, max_tokens: 6000, output_config: { effort: cfg.effort }, system: 'You check facts carefully and answer in JSON.', messages, tools }) });
-    if (!r.ok) throw new Error(`claude ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`);
-    const j = await r.json();
+    const { j } = await claudeMessages({ model: cfg.modelSmart, max_tokens: 6000, output_config: { effort: cfg.effort }, system: 'You check facts carefully and answer in JSON.', messages: cacheTail(messages), tools }, { what: 'fact checks', timeoutMs: 480_000, started: turn > 0 });
     out += (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
     if (j.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: j.content }); continue; }
     break;
