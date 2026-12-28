@@ -149,12 +149,13 @@ export async function record(signature, source = 'page', want = null) {
   let newDec = null;
   if (mode === 'swap') newDec = (await swap.newMint().catch(() => null))?.decimals ?? null;
   if (mode === 'swap' && newDec === null) mode = 'airdrop';   // the new token could not be read: count it for the airdrop rather than lose it
+  const oldDec = mode === 'swap' ? (await mintInfo()).decimals : null;   // read first: from here on nothing waits, so the deposit and its payout are written together
   if (store.migrateDeposit(signature)) return { status: 'recorded', deposit: store.migrateDeposit(signature), payout: store.migratePayout(signature), already: true };
   store.insertMigrateDeposit({ ...r.deposit, source });
   store.setMigrateDepositMode(signature, mode);
   console.log(`migrate: ${r.deposit.wallet} deposited ${r.deposit.amount} raw (${source}, ${mode}) in ${signature.slice(0, 12)}…`);
   const dep = store.migrateDeposit(signature);
-  const payout = mode === 'swap' ? swap.enqueue(dep, (await mintInfo()).decimals, newDec) : null;
+  const payout = mode === 'swap' ? swap.enqueue(dep, oldDec, newDec) : null;
   return { status: 'recorded', deposit: dep, payout };
 }
 
@@ -301,6 +302,9 @@ export function csv(per = 'wallet') {
     return [line(['id', 'wallet', 'amount', 'amount_raw', 'signature', 'time', 'source', 'note', 'recorded']),
       ...store.migrateRefunds().map((r) => line([r.id, r.wallet, ui(r.amount, dec), r.amount, r.signature || '', iso(r.block_time), r.source, r.note || '', new Date(r.recorded_at).toISOString()]))].join('\n') + '\n';
   }
-  return [line(['wallet', 'airdrop', 'airdrop_raw', 'deposited', 'refunded', 'deposits', 'refunds', 'held_before_first_deposit', 'first_deposit', 'last_deposit', 'signatures', 'refund_ids']),
-    ...summary().wallets.map((w) => line([w.wallet, ui(w.total, dec), w.total.toString(), ui(w.deposited, dec), ui(w.refunded, dec), w.deposits, w.refunds, ui(w.held_before, dec), iso(w.first_at), iso(w.last_at), w.signatures.join(' '), w.refund_ids.join(' ')]))].join('\n') + '\n';
+  // with a snapshot loaded, the airdrop is capped like the swap: the wallet's allowance less what it swapped; the rest is "over"
+  const capped = store.migrateAllowanceCount() > 0;
+  const pay = (w) => { if (!capped) return w.total; const left = BigInt(store.migrateAllowance(w.wallet)?.amount || '0') - store.migratePayoutsOf(w.wallet).filter((p) => p.state !== 'none').reduce((t, p) => t + BigInt(p.old_amount), 0n); return left <= 0n ? 0n : w.total < left ? w.total : left; };
+  return [line(['wallet', 'airdrop', 'airdrop_raw', 'deposited', 'refunded', 'deposits', 'refunds', 'held_before_first_deposit', 'first_deposit', 'last_deposit', 'signatures', 'refund_ids', 'over_snapshot']),
+    ...summary().wallets.map((w) => line([w.wallet, ui(pay(w), dec), pay(w).toString(), ui(w.deposited, dec), ui(w.refunded, dec), w.deposits, w.refunds, ui(w.held_before, dec), iso(w.first_at), iso(w.last_at), w.signatures.join(' '), w.refund_ids.join(' '), ui(w.total - pay(w), dec)]))].join('\n') + '\n';
 }

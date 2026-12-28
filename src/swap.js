@@ -2,8 +2,10 @@
 // and this sends them the new token, 1:1, from the swap wallet (SWAP_WALLET_SECRET), within the wallet's allowance:
 // its balance of the old token in the snapshot (snapshots/migrate-snapshot.csv) or an amount the admin set.
 // Safety: a payout row is written before anything is signed, and the signed transaction's signature is stored before it
-// is broadcast. A transaction is only ever replaced once its blockhash has expired without it landing, so a restart, a
-// timeout or a second worker can never pay a deposit twice. Old $SB past the allowance is recorded as "over" and not paid.
+// is broadcast. A transaction is only ever replaced once its blockhash has expired, by a finalized block, without it landing:
+// not when a node says it refused it, since that is no proof it went nowhere. Every state change is conditional on the state it
+// was read in. So a restart, a timeout, a node that is wrong or a second worker can never pay a deposit twice, and before signing
+// a wallet's payouts are added up again and must fit its allowance. Old $SB past the allowance is recorded as "over" and not paid.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { cfg } from './config.js';
@@ -38,7 +40,7 @@ export function swapKey() {
 }
 export const swapWallet = () => swapKey()?.address || null;
 export const paused = () => store.getState('swap_paused') === '1';
-export const configured = () => cfg.swapEnabled && isAddress(cfg.swapMint) && !!swapKey();
+export const configured = () => cfg.swapEnabled && isAddress(cfg.swapMint) && cfg.swapMint !== cfg.migrateMint && !!swapKey();
 export const live = () => configured() && !paused();
 export function setPaused(on) { store.setState('swap_paused', on ? '1' : '0'); console.log(`swap: ${on ? 'paused' : 'resumed'} by the admin`); }
 
@@ -48,6 +50,13 @@ export async function newMint() {
   if (mintCache && mintCache.mint === cfg.swapMint) return mintCache;
   const a = await call('getAccountInfo', [cfg.swapMint, { encoding: 'jsonParsed', commitment: 'confirmed' }]);
   if (!a?.value) throw new Error('new token mint not found');
+  // a token that takes a fee on transfers would pay holders less than they are owed; a transfer hook or accounts frozen by default would block payouts
+  for (const x of a.value.data?.parsed?.info?.extensions || []) {
+    const s = x.state || {}, bps = Math.max(Number(s.newerTransferFee?.transferFeeBasisPoints || 0), Number(s.olderTransferFee?.transferFeeBasisPoints || 0));
+    if (x.extension === 'transferFeeConfig' && bps > 0) throw new Error(`the new token takes a ${bps / 100}% fee on transfers, so swaps would pay less than 1:1`);
+    if (x.extension === 'transferHook' && s.programId) throw new Error('the new token has a transfer hook, which swaps do not support');
+    if (x.extension === 'defaultAccountState' && s.accountState === 'frozen') throw new Error('the new token freezes new accounts');
+  }
   mintCache = { mint: cfg.swapMint, tokenProgram: a.value.owner, decimals: a.value.data?.parsed?.info?.decimals ?? 6 };
   return mintCache;
 }
@@ -138,7 +147,13 @@ export function buildPayout({ from, to, mint, tokenProgram, decimals, amount, bl
 }
 const sigOf = (raw) => b58encode(raw.subarray(1, 65));   // one signer: compact-u16 count (1 byte), then the signature
 
-let working = false, again = false, lowWarned = 0;
+let working = false, again = false, lowWarned = 0, oldDec = 6;
+const EXPIRED = (p) => ({ state: p.attempts >= 5 ? 'failed' : 'pending', error: 'expired without landing' });
+/** The last check before signing: this wallet's payouts together, this one included, fit its allowance, and this one is 1:1. */
+function fits(p, newDec) {
+  const total = sum(store.migratePayoutsOf(p.wallet).filter((x) => x.state !== 'none').map((x) => x.old_amount));
+  return total <= BigInt(store.migrateAllowance(p.wallet)?.amount || '0') && BigInt(p.amount) === convert(p.old_amount, oldDec, newDec) && BigInt(p.old_amount) <= BigInt(store.migrateDeposit(p.deposit)?.amount || '0');
+}
 export async function processPayouts() {
   if (working) { again = true; return { busy: true }; }
   working = true;
@@ -146,23 +161,25 @@ export async function processPayouts() {
   try {
     if (!configured()) return done;
     const key = swapKey(), m = await newMint();
+    // 0) a deposit recorded as a swap whose payout was never queued (a restart in between)
+    for (const d of store.unqueuedSwaps()) enqueue(d, oldDec, m.decimals);
     // 1) transactions already signed and broadcast: did they land, or did their blockhash expire?
-    const sending = store.migratePayoutsIn(['sending']);
+    const sending = store.migratePayoutsIn(['sending']).slice(0, 200);
     if (sending.length) {
-      const st = (await call('getSignatureStatuses', [sending.map((p) => p.tx), { searchTransactionHistory: true }]))?.value || [];
-      let height = null;
+      // the height is read first, and from finalized blocks: once it is past a transaction's last valid block the transaction can no
+      // longer land, so "not found" read after it is final. The other way round, one landing in between would be paid again.
+      const height = await call('getBlockHeight', [{ commitment: 'finalized' }]);
+      const st = (await call('getSignatureStatuses', [sending.map((p) => p.tx), { searchTransactionHistory: true }]))?.value;
+      if (!Array.isArray(st) || st.length !== sending.length || !Number.isFinite(height)) throw new Error('incomplete answer about sent payouts; checking again shortly');
       for (const [i, p] of sending.entries()) {
         done.checked++;
-        const s = st[i];
-        if (s && !s.err && (s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized')) {
-          store.updateMigratePayout(p.deposit, { state: 'sent', sent_at: Date.now(), error: null }); done.confirmed++;
-          console.log(`swap: paid ${p.amount} raw new to ${p.wallet} in ${p.tx.slice(0, 12)}…`);
-        } else if (s && s.err) {
-          store.updateMigratePayout(p.deposit, { state: p.attempts >= 5 ? 'failed' : 'pending', error: `landed with an error: ${JSON.stringify(s.err).slice(0, 200)}` });
-        } else if (!s) {
-          height ??= await call('getBlockHeight', [{ commitment: 'confirmed' }]);
-          if (height > (p.last_valid || 0)) store.updateMigratePayout(p.deposit, { state: p.attempts >= 5 ? 'failed' : 'pending', error: 'expired without landing' });
-        }
+        const s = st[i], sure = s && (s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized');
+        if (sure && !s.err) {
+          if (!store.settleMigratePayout(p, { state: 'sent', sent_at: Date.now(), error: null })) continue;
+          done.confirmed++; console.log(`swap: paid ${p.amount} raw new to ${p.wallet} in ${p.tx.slice(0, 12)}…`);
+        } else if (s && s.err && s.confirmationStatus === 'finalized') {
+          store.settleMigratePayout(p, { state: p.attempts >= 5 ? 'failed' : 'pending', error: `landed with an error: ${JSON.stringify(s.err).slice(0, 200)}` });
+        } else if (!s && height > (p.last_valid || Infinity) + 20) store.settleMigratePayout(p, EXPIRED(p));   // 20 more blocks, for a node that answers late
       }
     }
     if (paused()) return done;
@@ -176,18 +193,23 @@ export async function processPayouts() {
         if (Date.now() - lowWarned > 30 * 60_000) { lowWarned = Date.now(); console.error(`swap: the swap wallet ${key.address} holds ${have} raw of the new token, short of the next payout (${p.amount} raw). Top it up.`); }
         break;
       }
+      if (!fits(p, m.decimals)) {
+        store.updateMigratePayout(p.deposit, { state: 'held', error: 'does not match the wallet\'s allowance or deposit' });
+        console.error(`swap: payout ${p.deposit.slice(0, 12)}… does not match its wallet's allowance or deposit; held`); continue;
+      }
       const bh = (await call('getLatestBlockhash', [{ commitment: 'confirmed' }]))?.value;
+      if (!bh?.blockhash || !Number.isFinite(bh.lastValidBlockHeight)) throw new Error('no blockhash');
       const msg = buildPayout({ from: key.address, to: p.wallet, mint: m.mint, tokenProgram: m.tokenProgram, decimals: m.decimals, amount: p.amount, blockhash: bh.blockhash });
       const raw = tx.withSignature(msg, key.address, key.privateKey), sig = sigOf(raw);
       // recorded before it is broadcast: from here this deposit is only paid again if this exact transaction expires unlanded
-      store.updateMigratePayout(p.deposit, { state: 'sending', tx: sig, last_valid: bh.lastValidBlockHeight, attempts: (p.attempts || 0) + 1, error: null });
+      if (!store.claimMigratePayout(p, { tx: sig, last_valid: bh.lastValidBlockHeight })) continue;   // another worker took it
+      have -= BigInt(p.amount);
       try {
         await call('sendTransaction', [raw.toString('base64'), { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]);
-        done.sent++; have -= BigInt(p.amount);
+        done.sent++;
       } catch (e) {
-        // the node refused it (failed simulation): it was not broadcast, so it can be tried again
-        if (e.rpc) store.updateMigratePayout(p.deposit, { state: (p.attempts || 0) + 1 >= 5 ? 'failed' : 'pending', error: String(e.message).slice(0, 300) });
-        // a timeout or a dropped connection: it may have gone out. Leave it 'sending'; step 1 settles it once its blockhash expires
+        // a refusal, a timeout or a dropped connection: any of them may still have gone out. Leave it 'sending'; step 1 settles it
+        store.settleMigratePayout({ ...p, tx: sig }, { error: String(e.message).slice(0, 300) });
         console.error(`swap: payout ${p.deposit.slice(0, 12)}…: ${e.message}`);
         if (!e.rpc) break;
       }
@@ -201,6 +223,7 @@ export async function processPayouts() {
 let timer = null, kickT = null;
 export function kick() { if (!timer) return; clearTimeout(kickT); kickT = setTimeout(() => processPayouts().catch((e) => console.error(`swap: ${e.message}`)), 1500); }
 export function start(oldDecimals = 6) {
+  oldDec = oldDecimals;
   seedSnapshot(oldDecimals);
   if (timer) return;
   if (!configured()) { if (cfg.swapMint || cfg.swapSecret) console.log('swap: not live (needs SWAP_MINT and a valid SWAP_WALLET_SECRET)'); return; }
@@ -213,6 +236,7 @@ export function start(oldDecimals = 6) {
 export function retry(deposit) {
   const p = store.migratePayout(String(deposit || ''));
   if (!p) return { status: 'not_found', reason: 'no payout for that deposit.' };
+  if (p.state === 'held' && mintCache && !fits(p, mintCache.decimals)) return { status: 'rejected', reason: 'that payout is more than the wallet is owed. set its allowance first.' };
   if (!['held', 'failed'].includes(p.state)) return { status: 'rejected', reason: `that payout is ${p.state}; only held or failed ones can be sent again.` };
   store.updateMigratePayout(p.deposit, { state: 'pending', attempts: 0, error: null });
   kick();

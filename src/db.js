@@ -487,3 +487,8 @@ export const updateMigratePayout = (dep, f) => {
   const keys = Object.keys(f);
   db.prepare(`UPDATE migrate_payouts SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE deposit = ?`).run(...keys.map((k) => f[k] ?? null), Date.now(), dep);
 };
+// the swap's state changes are conditional, so two workers on one database can never both act on the same payout
+export const claimMigratePayout = (p, f) => db.prepare(`UPDATE migrate_payouts SET state = 'sending', tx = ?, last_valid = ?, attempts = attempts + 1, error = NULL, updated_at = ? WHERE deposit = ? AND state = 'pending' AND attempts = ? AND amount = ?`)
+  .run(f.tx, f.last_valid, Date.now(), p.deposit, p.attempts, p.amount).changes === 1;
+export const settleMigratePayout = (p, f) => { const k = Object.keys(f); return db.prepare(`UPDATE migrate_payouts SET ${k.map((x) => `${x} = ?`).join(', ')}, updated_at = ? WHERE deposit = ? AND state = 'sending' AND tx = ?`).run(...k.map((x) => f[x] ?? null), Date.now(), p.deposit, p.tx).changes === 1; };
+export const unqueuedSwaps = () => db.prepare("SELECT d.* FROM migrate_deposits d LEFT JOIN migrate_payouts p ON p.deposit = d.signature WHERE d.mode = 'swap' AND p.deposit IS NULL ORDER BY d.recorded_at").all();

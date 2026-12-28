@@ -135,7 +135,7 @@ test('a transaction that never lands is sent again only after its blockhash expi
   const first = store.migratePayout(s).tx, n = SENT.length;
   HEIGHT = LVB;                                                    // still valid at its last block: wait
   await swap.processPayouts(); assert.equal(SENT.length, n);
-  HEIGHT = LVB + 1; LVB = 300;                                     // expired, unseen: safe to send a new one
+  HEIGHT = LVB + 21; LVB = 300;                                     // expired, unseen: safe to send a new one
   await swap.processPayouts();                                     // marks it pending again
   await swap.processPayouts();                                     // sends the new one
   const p = store.migratePayout(s);
@@ -145,16 +145,17 @@ test('a transaction that never lands is sent again only after its blockhash expi
   assert.equal(store.migratePayout(s).state, 'sent');
 });
 
-test('refused by the node: tried again; a lost connection: left alone until it expires', async () => {
+test('refused by the node, or a lost connection: left alone until it expires, then sent again', async () => {
   await migrate.record(deposit(BOB, 50_000_000), 'page', 'swap');
   const [p] = store.migratePayoutsIn(['pending']);
   SEND = 'reject'; await swap.processPayouts();
-  assert.equal(store.migratePayout(p.deposit).state, 'pending'); assert.match(store.migratePayout(p.deposit).error, /simulation/);
-  SEND = 'drop'; await swap.processPayouts();
+  assert.equal(store.migratePayout(p.deposit).state, 'sending', 'a refusal is no proof it went nowhere'); assert.match(store.migratePayout(p.deposit).error, /simulation/);
+  HEIGHT = LVB + 21; LVB += 300;
+  SEND = 'drop'; await swap.processPayouts(); await swap.processPayouts();
   assert.equal(store.migratePayout(p.deposit).state, 'sending', 'it may have gone out, so it is not sent again yet');
   SEND = 'ok';
   const n = SENT.length; await swap.processPayouts(); assert.equal(SENT.length, n);
-  HEIGHT = LVB + 1; LVB = 500;
+  HEIGHT = LVB + 21; LVB = 1200;
   await swap.processPayouts(); await swap.processPayouts();
   assert.equal(SENT.length, n + 1);
   STATUS.set(store.migratePayout(p.deposit).tx, { confirmationStatus: 'confirmed', err: null });
