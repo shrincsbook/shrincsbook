@@ -43,7 +43,7 @@ fs.writeFileSync(path.join(dir, 'snap.csv'), `# test snapshot\nwallet,amount\n${
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const b58 = (buf) => { let n = BigInt('0x' + (Buffer.from(buf).toString('hex') || '0')), s = ''; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; } for (const x of buf) { if (x === 0) s = '1' + s; else break; } return s; };
 Object.assign(process.env, { DB_PATH: ':memory:', SOLANA_RPC: `http://127.0.0.1:${mock.address().port}`, X_FEED: 'off', MIGRATION_WALLET: MW,
-  SWAP_MINT: NEW, SWAP_WALLET_SECRET: b58(Buffer.concat([seed, pub])), SWAP_SNAPSHOT_FILE: path.join(dir, 'snap.csv'), SWAP_PRIORITY_MICROLAMPORTS: '0' });
+  SWAP_MINT: NEW, SWAP_WALLET_SECRET: b58(Buffer.concat([seed, pub])), SWAP_SNAPSHOT_FILE: path.join(dir, 'snap.csv'), SWAP_PRIORITY_MICROLAMPORTS: '0', SWAP_APPROVAL: 'off' });
 const migrate = await import('../src/migrate.js');
 const swap = await import('../src/swap.js');
 const store = await import('../src/db.js');

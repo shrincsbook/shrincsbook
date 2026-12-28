@@ -66,7 +66,7 @@ const rpc = http.createServer(async (req, res) => {
 after(() => rpc.close());
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swapsafe-'));
-const ENV = { DB_PATH: path.join(dir, 'a.db'), SOLANA_RPC: `http://127.0.0.1:${rpc.address().port}`, X_FEED: 'off', MIGRATION_WALLET: MW, SWAP_MINT: NEW, SWAP_WALLET_SECRET: b58encode(Buffer.concat([seed, pub])), SWAP_PRIORITY_MICROLAMPORTS: '0', NO_ENGINE: '1' };
+const ENV = { DB_PATH: path.join(dir, 'a.db'), SOLANA_RPC: `http://127.0.0.1:${rpc.address().port}`, X_FEED: 'off', MIGRATION_WALLET: MW, SWAP_MINT: NEW, SWAP_WALLET_SECRET: b58encode(Buffer.concat([seed, pub])), SWAP_PRIORITY_MICROLAMPORTS: '0', SWAP_APPROVAL: 'off', NO_ENGINE: '1' };
 Object.assign(process.env, ENV);
 const migrate = await import('../src/migrate.js'), swap = await import('../src/swap.js'), store = await import('../src/db.js'), tx = await import('../src/pumptx.js');
 swap.seedSnapshot(6);
@@ -164,4 +164,24 @@ test('a new token that takes a transfer fee, or is the old one, never goes live'
 });
 test('1:1 whatever the new token\'s decimals', () => {
   for (const [w, a] of HOLD) { assert.equal(swap.convert(a, 6, 9), a * 1000n); assert.equal(swap.convert(a, 6, 6), a); assert.ok(swap.convert(a, 6, 5) * 10n <= a); }
+});
+
+test('with approval on, nothing is sent until the admin approves that exact amount', async () => {
+  const { cfg } = await import('../src/config.js'); calm(); C.bank = SUPPLY * 3n; cfg.swapApproval = true;
+  const a = await one(), b = await one(2_000_000n), run = async (n = 4) => { for (let i = 0; i < n; i++) { await swap.processPayouts(); step(5); } };
+  assert.equal(store.migratePayout(a.s).state, 'approval');
+  await run(); assert.equal(received(a.w), 0n, 'waiting, not sent');
+  assert.equal(swap.approve([{ deposit: a.s, amount: '999' }]).approved, 0, 'not the amount shown');
+  store.updateMigratePayout(a.s, { state: 'pending' }); await run(); assert.equal(received(a.w), 0n, 'queued without an approval: sent back to waiting'); assert.equal(store.migratePayout(a.s).state, 'approval');
+  store.updateMigratePayout(a.s, { state: 'failed' }); assert.equal(swap.retry(a.s).status, 'needs_approval');
+  const seen = await swap.approvals(6, migrate.ui); const ra = seen.waiting.find((x) => x.deposit === a.s); assert.equal(ra.pays, '1'); assert.equal(ra.snapshot, '1000'); assert.ok(ra.fits);
+  assert.equal(swap.reject(b.s).status, 'rejected_swap'); assert.equal(swap.approve([{ deposit: a.s, amount: ra.amount }, { deposit: a.s, amount: ra.amount }]).approved, 1, 'once');
+  await run(); await drain(); assert.equal(received(a.w), 1_000_000n); assert.equal(received(b.w), 0n, 'turned down: not sent');
+  assert.equal(swap.approve([{ deposit: a.s, amount: ra.amount }]).approved, 0, 'already paid'); await run(); assert.equal(received(a.w), 1_000_000n);
+  assert.equal(swap.approve([{ deposit: b.s, amount: '2000000' }]).approved, 1, 'a turned-down swap can still be approved'); await drain(); assert.equal(received(b.w), 2_000_000n);
+  const c = await one(); store.updateMigratePayout(c.s, { old_amount: '900000000000000', amount: '900000000000000' });
+  assert.match(swap.approve([{ deposit: c.s, amount: '900000000000000' }]).results[0].reason, /more than/, 'an approval cannot lift the cap'); await run(); assert.equal(received(c.w), 0n);
+  // an approved payout that never landed goes again on the same approval
+  const d = await one(); swap.approve([{ deposit: d.s, amount: '1000000' }]); C.mode = 'lost'; await swap.processPayouts(); C.mode = null; await drain(); assert.equal(received(d.w), 1_000_000n);
+  cfg.swapApproval = false;
 });

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>swap approvals · SHRINCSBOOK</title>
+<style>
+:root{color-scheme:dark;--bg:#120a07;--panel:#1b110c;--ink:#f7edd8;--mute:#b3a394;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--red:#ff6b5f;--green:#5fbf96}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+main{max-width:860px;margin:0 auto;padding:28px 18px 120px}h1{font-size:24px;margin:0 0 6px}h2{font-size:16px;margin:32px 0 10px}p{color:var(--mute);margin:0 0 14px}a{color:var(--cyan)}
+input[type=password]{font:inherit;background:#0c0705;color:var(--ink);border:1px solid var(--box);padding:0 12px;min-height:44px;flex:1 1 220px;min-width:0}
+button{font:inherit;font-weight:700;min-height:44px;background:var(--cyan);color:var(--bg);border:1px solid var(--cyan);padding:0 16px;cursor:pointer}button.ghost{background:none;color:var(--ink);border-color:var(--box)}button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sw{border-top:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:6px 12px;align-items:start}.sw input{width:22px;height:22px;margin:3px 0 0;accent-color:var(--cyan)}
+.sw b{font-size:18px}.sw small{display:block;color:var(--mute);font-size:13px;overflow-wrap:anywhere}.warn{color:var(--gold)!important}.bad{color:var(--red)!important}.ok{color:var(--green)!important}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--box);padding:12px 18px}.bar .row{max-width:824px;margin:0 auto;justify-content:space-between}
+@media(max-width:560px){.sw{grid-template-columns:28px minmax(0,1fr)}.sw>div:last-child{grid-column:2}}
+</style></head><body><main>
+<h1>Swap approvals</h1><p>Nobody gets the new token until you approve their swap here. Each amount is already capped at what the wallet held in the snapshot.</p>
+<form class="row" id="f"><input id="key" type="password" autocomplete="off" placeholder="admin key" aria-label="admin key"><button>open</button></form>
+<p id="msg" role="status" style="margin-top:12px"></p>
+<div id="app" hidden><p id="sum"></p><h2 id="wh">Waiting</h2><div id="wait"></div><h2>Recent</h2><div id="done"></div></div></main>
+<div class="bar" id="bar" hidden><div class="row"><span id="picked"></span><span class="row"><button class="ghost" id="all">select all</button><button id="go">approve</button></span></div></div>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D=null,pick=new Map(),busy=false;const n=s=>Number(s).toLocaleString('en-US',{maximumFractionDigits:6}),short=a=>a.slice(0,6)+'…'+a.slice(-6);
+try{$('key').value=sessionStorage.getItem('sb-admin')||''}catch(e){}
+const api=async(path,body)=>{const r=await fetch('/api/admin/migrate/'+path,{method:body?'POST':'GET',cache:'no-store',headers:{'x-sb-admin':$('key').value.trim(),...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});return r.json()};
+const say=(t,c='')=>{$('msg').textContent=t;$('msg').className=c};
+const WORD={pending:'approved, sending',sending:'approved, sending',sent:'sent',held:'stopped for a check',failed:'did not send',rejected:'turned down'};
+const who=p=>`<a href="https://solscan.io/account/${esc(p.wallet)}" target="_blank" rel="noopener">${esc(short(p.wallet))}</a>`;
+function draw(){
+  for(const k of [...pick.keys()])if(!D.waiting.some(p=>p.deposit===k&&p.amount===pick.get(k)))pick.delete(k);
+  $('sum').innerHTML=!D.configured?'<span class="warn">Swaps are not set up yet: the new token and the swap wallet are still missing.</span>':`${D.paused?'<span class="warn">Swaps are paused.</span> ':''}The swap wallet holds <b>${n(D.available||0)}</b>. Waiting swaps need <b>${n(D.waiting_total)}</b>.${Number(D.available||0)<Number(D.waiting_total)?' <span class="bad">Top it up first.</span>':''}${D.approval?'':' <span class="warn">Approval is switched off, so swaps are sent at once.</span>'}`;
+  $('wh').textContent=`Waiting (${D.waiting.length})`;
+  $('wait').innerHTML=D.waiting.map(p=>`<div class="sw"><input type="checkbox" data-d="${esc(p.deposit)}" ${pick.has(p.deposit)?'checked':''} ${p.fits?'':'disabled'} aria-label="select ${esc(short(p.wallet))}"><div><b>${n(p.pays)}</b> new tokens to ${who(p)}
+    <small>sent in ${n(p.sent_in)} $SB · held ${n(p.snapshot)} at the snapshot${Number(p.paid_before)?` · ${n(p.paid_before)} approved before`:''}</small>${Number(p.over)?`<small class="warn">${n(p.over)} $SB is over the snapshot and will not be paid</small>`:''}${p.fits?'':'<small class="bad">more than this wallet is owed, so it cannot be approved</small>'}
+    <small><a href="https://solscan.io/tx/${esc(p.deposit)}" target="_blank" rel="noopener">see the deposit</a> · ${esc(new Date(p.at).toLocaleString())}</small></div><div class="row"><button data-a="${esc(p.deposit)}" ${p.fits?'':'disabled'}>approve</button><button class="ghost" data-r="${esc(p.deposit)}">turn down</button></div></div>`).join('')||'<p>Nothing is waiting.</p>';
+  $('done').innerHTML=D.others.map(p=>`<div class="sw" style="grid-template-columns:minmax(0,1fr) auto"><div>${n(p.pays)} to ${who(p)}<small class="${p.state==='sent'?'ok':['failed','held'].includes(p.state)?'bad':''}">${esc(WORD[p.state]||p.state)}${p.error?` · ${esc(p.error)}`:''}${p.state==='sent'?` · <a href="https://solscan.io/tx/${esc(p.tx)}" target="_blank" rel="noopener">see it</a>`:''}</small></div><div>${p.state==='rejected'&&p.fits?`<button class="ghost" data-u="${esc(p.deposit)}">approve after all</button>`:p.state==='failed'?`<button class="ghost" data-t="${esc(p.deposit)}">try again</button>`:''}</div></div>`).join('')||'<p>Nothing yet.</p>';bar()}
+function bar(){const L=D.waiting.filter(p=>pick.has(p.deposit));$('bar').hidden=!D.waiting.length;$('picked').textContent=L.length?`${L.length} selected · ${n(L.reduce((t,p)=>t+Number(p.pays),0))} new tokens`:'none selected';$('go').disabled=!L.length||busy;$('go').textContent=L.length?`approve ${L.length}`:'approve';const can=D.waiting.filter(p=>p.fits);$('all').textContent=can.length&&can.every(p=>pick.has(p.deposit))?'select none':'select all'}
+async function load(first){try{const r=await api('approvals');if(r.error){$('app').hidden=$('bar').hidden=true;return say(r.error==='admin only'?'That key is not right.':r.error,'bad')}D=r;try{sessionStorage.setItem('sb-admin',$('key').value.trim())}catch(e){}$('app').hidden=false;if(first)say('');draw()}catch(e){say('Could not reach the site. Trying again shortly.','bad')}}
+async function approve(L){if(busy||!L.length)return;const tot=n(L.reduce((t,p)=>t+Number(p.pays),0));if(!confirm(`Send ${tot} new tokens to ${L.length===1?short(L[0].wallet):L.length+' swaps'}? This cannot be undone.`))return;
+  busy=true;bar();try{const r=await api('swap',{approve:L.map(p=>({deposit:p.deposit,amount:p.amount}))});const bad=(r.results||[]).filter(x=>!x.ok);say(r.error||r.reason||`Approved ${r.approved}.${bad.length?` ${bad.length} not approved: ${bad[0].reason}.`:''}`,r.approved&&!bad.length?'ok':'bad');L.forEach(p=>pick.delete(p.deposit))}catch(e){say('That did not go through. Check the list before you try again.','bad')}finally{busy=false;await load()}}
+$('f').onsubmit=e=>{e.preventDefault();load(true)};
+$('wait').onchange=e=>{const d=e.target.dataset.d;if(!d)return;const p=D.waiting.find(x=>x.deposit===d);e.target.checked?pick.set(d,p.amount):pick.delete(d);bar()};
+$('all').onclick=()=>{const can=D.waiting.filter(p=>p.fits),on=can.every(p=>pick.has(p.deposit));pick=on?new Map():new Map(can.map(p=>[p.deposit,p.amount]));draw()};
+$('go').onclick=()=>approve(D.waiting.filter(p=>pick.has(p.deposit)));
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset;
+  if(s.a)approve(D.waiting.filter(p=>p.deposit===s.a));if(s.u)approve(D.others.filter(p=>p.deposit===s.u));
+  if(s.r&&confirm('Turn this swap down? No new token is sent. You would refund their old $SB yourself.')){const r=await api('swap',{reject:s.r});say(r.status==='rejected_swap'?'Turned down.':r.reason||r.error,r.status==='rejected_swap'?'ok':'bad');load()}
+  if(s.t){const r=await api('swap',{retry:s.t});say(r.reason||r.error||'Queued again.');load()}});
+if($('key').value)load(true);setInterval(()=>{if(D&&!busy&&document.visibilityState==='visible')load()},10000);
+</script></body></html>

@@ -6,12 +6,15 @@
 // not when a node says it refused it, since that is no proof it went nowhere. Every state change is conditional on the state it
 // was read in. So a restart, a timeout, a node that is wrong or a second worker can never pay a deposit twice, and before signing
 // a wallet's payouts are added up again and must fit its allowance. Old $SB past the allowance is recorded as "over" and not paid.
+// Approval: with SWAP_APPROVAL on (the default) a swap waits in state 'approval' until the admin approves it on /approve.html, and
+// nothing is signed for a payout without a recorded approval. Approving names the amount too, so it covers only what was shown.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { cfg } from './config.js';
 import * as store from './db.js';
 import { b58decode, b58encode, isAddress } from './solana.js';
 import * as tx from './pumptx.js';
+import { notify } from './joins.js';
 
 async function call(method, params) {
   const r = await fetch(cfg.solanaRpc, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(20_000), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
@@ -130,11 +133,59 @@ export function enqueue(deposit, oldDecimals, newDecimals) {
   const eligible = amt < left ? amt : left, over = amt - eligible;
   const pay = convert(eligible, oldDecimals, newDecimals);
   const cap = cfg.swapMaxPerPayout ? toRaw(cfg.swapMaxPerPayout, newDecimals) : null;
-  const state = pay <= 0n ? 'none' : cap !== null && pay > cap ? 'held' : 'pending';
+  const state = pay <= 0n ? 'none' : cfg.swapApproval ? 'approval' : cap !== null && pay > cap ? 'held' : 'pending';
   store.insertMigratePayout({ deposit: deposit.signature, wallet: deposit.wallet, old_amount: eligible.toString(), over: over.toString(), amount: pay.toString(), state });
   console.log(`swap: ${deposit.wallet} deposit ${deposit.signature.slice(0, 12)}… → pay ${pay} raw new${over > 0n ? `, ${over} raw old over its allowance (not paid)` : ''}${state === 'held' ? ', held: over SWAP_MAX_PER_PAYOUT' : ''}`);
-  kick();
+  if (state === 'approval') ping(); else kick();
   return store.migratePayout(deposit.signature);
+}
+
+// ---- the admin's approval ----
+let pingT = null;
+/** One Telegram message for the swaps that came in over the last few seconds, not one each. */
+function ping() {
+  if (pingT) return;
+  pingT = setTimeout(() => {
+    pingT = null;
+    const w = store.migratePayoutsIn(['approval']);
+    if (w.length) notify(`${w.length} swap${w.length === 1 ? '' : 's'} waiting for your approval: https://shrincsbook.net/approve.html`).catch(() => {});
+  }, cfg.swapPingMs);
+  pingT.unref?.();
+}
+/** Approve payouts: [{deposit, amount}], the raw amount being the one the admin saw. Each is checked again before it is released. */
+export function approve(list) {
+  const newDec = mintCache?.decimals;
+  if (newDec === undefined) return { status: 'rejected', reason: 'the new token has not been read from Solana yet. try again in a moment.', results: [] };
+  const results = (Array.isArray(list) ? list : []).slice(0, 500).map((x) => {
+    const deposit = String(x?.deposit || ''), p = store.migratePayout(deposit);
+    if (!p) return { deposit, ok: false, reason: 'no such swap' };
+    if (!['approval', 'rejected'].includes(p.state)) return { deposit, ok: false, reason: `already ${p.state}` };
+    if (String(x.amount) !== p.amount) return { deposit, ok: false, reason: 'the amount changed since you looked. reload' };
+    if (!fits(p, newDec)) return { deposit, ok: false, reason: 'more than this wallet is owed' };
+    return { deposit, ok: store.moveMigratePayout(deposit, p.state, 'pending', Date.now()) };
+  });
+  const n = results.filter((r) => r.ok).length;
+  if (n) { console.log(`swap: the admin approved ${n} payout(s)`); kick(); }
+  return { status: 'done', approved: n, results };
+}
+/** Turn a waiting swap down: nothing is sent. It can still be approved later; the old $SB is refunded by hand. */
+export function reject(deposit) {
+  const ok = store.moveMigratePayout(String(deposit || ''), 'approval', 'rejected', null);
+  if (ok) console.log(`swap: the admin turned down ${String(deposit).slice(0, 12)}…`);
+  return ok ? { status: 'rejected_swap' } : { status: 'rejected', reason: 'only a waiting swap can be turned down.' };
+}
+/** What the approval page shows: what is waiting, with what each wallet held and has had, then the latest others. */
+export async function approvals(oldDecimals, ui) {
+  const m = configured() ? await newMint().catch(() => null) : null, dec = m?.decimals ?? 6;
+  const row = (p) => {
+    const dep = store.migrateDeposit(p.deposit), before = store.migratePayoutsOf(p.wallet).filter((x) => x.deposit !== p.deposit && ['pending', 'sending', 'sent', 'held', 'failed'].includes(x.state));
+    return { deposit: p.deposit, wallet: p.wallet, state: p.state, sent_in: ui(dep?.amount || '0', oldDecimals), snapshot: ui(store.migrateAllowance(p.wallet)?.amount || '0', oldDecimals),
+      paid_before: ui(sum(before.map((x) => x.old_amount)), oldDecimals), pays: ui(p.amount, dec), amount: p.amount, over: ui(p.over, oldDecimals), fits: fits(p, dec), tx: p.tx, error: p.error, at: p.created_at, approved_at: p.approved_at };
+  };
+  const all = store.migratePayouts().filter((p) => p.state !== 'none'), waiting = all.filter((p) => p.state === 'approval');
+  return { live: live() && !!m, configured: configured(), paused: paused(), approval: cfg.swapApproval, decimals: dec, swap_wallet: swapWallet(), snapshot: cfg.swapSnapshotLabel,
+    available: m ? ui(await walletBalance().catch(() => '0') || '0', dec) : null, waiting_total: ui(sum(waiting.map((p) => p.amount)), dec),
+    waiting: waiting.map(row), others: all.filter((p) => p.state !== 'approval').sort((a, b) => b.updated_at - a.updated_at).slice(0, 50).map(row) };
 }
 
 // ---- sending ----
@@ -183,12 +234,15 @@ export async function processPayouts() {
       }
     }
     if (paused()) return done;
+    // nothing goes out unapproved, whatever put it in the queue
+    if (cfg.swapApproval) for (const p of store.migratePayoutsIn(['pending'])) if (!p.approved_at && store.moveMigratePayout(p.deposit, 'pending', 'approval', null)) ping();
     // 2) new payouts, oldest first, while the swap wallet holds enough
     const todo = store.migratePayoutsIn(['pending']).slice(0, 10);
     if (!todo.length) return done;
     const bal = await call('getTokenAccountBalance', [tx.ata(key.address, m.mint, m.tokenProgram), { commitment: 'confirmed' }]).catch(() => null);
     let have = BigInt(bal?.value?.amount || '0');
     for (const p of todo) {
+      if (cfg.swapApproval && !p.approved_at) continue;
       if (BigInt(p.amount) > have) {
         if (Date.now() - lowWarned > 30 * 60_000) { lowWarned = Date.now(); console.error(`swap: the swap wallet ${key.address} holds ${have} raw of the new token, short of the next payout (${p.amount} raw). Top it up.`); }
         break;
@@ -237,6 +291,7 @@ export function retry(deposit) {
   const p = store.migratePayout(String(deposit || ''));
   if (!p) return { status: 'not_found', reason: 'no payout for that deposit.' };
   if (p.state === 'held' && mintCache && !fits(p, mintCache.decimals)) return { status: 'rejected', reason: 'that payout is more than the wallet is owed. set its allowance first.' };
+  if (cfg.swapApproval && !p.approved_at && ['held', 'failed'].includes(p.state)) { store.moveMigratePayout(p.deposit, p.state, 'approval', null); ping(); return { status: 'needs_approval', payout: store.migratePayout(p.deposit) }; }
   if (!['held', 'failed'].includes(p.state)) return { status: 'rejected', reason: `that payout is ${p.state}; only held or failed ones can be sent again.` };
   store.updateMigratePayout(p.deposit, { state: 'pending', attempts: 0, error: null });
   kick();
@@ -258,11 +313,11 @@ export async function info(wallet, oldDecimals, ui) {
   const dec = m?.decimals ?? 6;
   const all = store.migratePayouts();
   const out = {
-    live: live() && !!m, configured: configured(), paused: paused(), mint: cfg.swapMint || null, decimals: dec,
+    live: live() && !!m, configured: configured(), paused: paused(), approval: cfg.swapApproval, mint: cfg.swapMint || null, decimals: dec,
     swap_wallet: swapWallet(), snapshot: cfg.swapSnapshotLabel, snapshot_wallets: store.migrateAllowanceCount(),
     available: m ? ui(await walletBalance().catch(() => '0') || '0', dec) : null,
     totals: { paid: ui(sum(all.filter((p) => p.state === 'sent').map((p) => p.amount)), dec), payouts: all.filter((p) => p.state === 'sent').length,
-      waiting: all.filter((p) => ['pending', 'sending', 'held'].includes(p.state)).length },
+      waiting: all.filter((p) => ['approval', 'pending', 'sending', 'held'].includes(p.state)).length },
   };
   if (wallet && isAddress(wallet)) {
     const r = remaining(wallet);
