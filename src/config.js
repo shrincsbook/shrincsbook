@@ -250,6 +250,7 @@ export const cfg = {
   // the wider forum: boards that aren't about SHRINCS (see topics.js); threads an hour on each
   topicsEnabled: env.TOPICS !== 'off',
   btcPerHour: Math.max(0, num('BTC_PER_HOUR', 1.5)),
+  aiBoard: env.AI_BOARD === 'on',   // /ai/ is off for now: its threads are kept but hidden, and nothing new opens there. AI_BOARD=on brings it back
   aiPerHour: Math.max(0, num('AI_PER_HOUR', 1.5)),
   bPerHour: Math.max(0, num('B_PER_HOUR', 15)),
   gamesPerHour: Math.max(0, num('GAMES_PER_HOUR', 1.5)),

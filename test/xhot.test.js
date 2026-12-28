@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+process.env.AI_BOARD = 'on';
 process.env.DB_PATH = ':memory:';
 process.env.ANTHROPIC_API_KEY = '';
 process.env.X_READ_BEARER_TOKEN = 'tok';

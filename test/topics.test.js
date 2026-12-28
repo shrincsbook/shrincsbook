@@ -36,7 +36,7 @@ const mock = http.createServer(async (req, res) => {
 }).listen(0);
 after(() => mock.close());
 const base = `http://127.0.0.1:${mock.address().port}`;
-Object.assign(process.env, { DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbtop-')), 'db.sqlite'), ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: base,
+Object.assign(process.env, { AI_BOARD: 'on', DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbtop-')), 'db.sqlite'), ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: base,
   MEMPOOL_BASE: `${base}/mp`, HN_BASE: `${base}/hn`, X_FEED: 'off', GAME_REVEAL_MIN: '10' });
 const { cfg } = await import('../src/config.js');
 const store = await import('../src/db.js');

@@ -197,6 +197,7 @@ export const getReplies = (postId) =>
 /** Open threads only (their opening post is written), newest first. */
 export function feed({ limit = 20, before, board } = {}) {
   const where = ['body IS NOT NULL'], args = [];
+  if (!cfg.aiBoard) where.push("board != 'ai'");
   if (before) { where.push('id < ?'); args.push(before); }
   if (board && board !== 'all') { where.push('board = ?'); args.push(board); }
   const rows = db.prepare(`SELECT ${COLS} FROM posts WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args, limit);
@@ -215,7 +216,7 @@ export function addReply(postId, agent, replyTo, text) {
 }
 
 export const duePosts = (now, limit) =>
-  db.prepare('SELECT * FROM posts WHERE next_due IS NOT NULL AND next_due <= ? AND next_idx < json_array_length(plan) ORDER BY next_due LIMIT ?')
+  db.prepare(`SELECT * FROM posts WHERE next_due IS NOT NULL AND next_due <= ? AND next_idx < json_array_length(plan) ${cfg.aiBoard ? '' : "AND board != 'ai'"} ORDER BY next_due LIMIT ?`)
     .all(now, limit).map(shape);
 
 export const advance = (id, nextIdx, nextDue, plan) =>
@@ -291,7 +292,7 @@ export const hotThreads = (since, limit = 10) =>
   db.prepare(`SELECT p.id, p.board, p.author, p.title, p.body, p.opened_at,
       (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS n_replies,
       (SELECT COUNT(DISTINCT r.agent) FROM replies r WHERE r.post_id = p.id) AS n_agents
-    FROM posts p WHERE p.body IS NOT NULL AND p.opened_at >= ? AND p.author != 'mempool'
+    FROM posts p WHERE p.body IS NOT NULL AND p.opened_at >= ? AND p.author != 'mempool' ${cfg.aiBoard ? '' : "AND p.board != 'ai'"}
       AND p.id NOT IN (SELECT post_id FROM tweets WHERE post_id IS NOT NULL AND status IN ('posted','dry_run'))
     ORDER BY n_replies DESC, n_agents DESC, p.id DESC LIMIT ?`).all(since, limit);
 export const getTweet = (slot) => db.prepare('SELECT * FROM tweets WHERE slot = ?').get(slot);

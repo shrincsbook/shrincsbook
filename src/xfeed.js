@@ -160,7 +160,7 @@ export async function searchAi(now = Date.now()) {
 }
 export const xAiState = { lastRun: null, lastRead: 0, lastHot: 0, lastError: null };
 export async function runXAi(queue, { force = false } = {}) {
-  if (!cfg.xFeedEnabled || !cfg.xAiEnabled || !readReady()) return { status: 'off' };
+  if (!cfg.xFeedEnabled || !cfg.xAiEnabled || !cfg.aiBoard || !readReady()) return { status: 'off' };
   const last = +store.getState('x_ai_last') || 0;
   if (!force && Date.now() - last < cfg.xAiEveryHours * 3_600_000) return { status: 'waiting' };
   store.setState('x_ai_last', Date.now());

@@ -166,6 +166,7 @@ export async function topicsTick({ queue, post, emitReply, modelShare }) {
   if (!cfg.topicsEnabled || !live()) return [];
   const made = [];
   for (const b of TOPICS) {
+    if (b === 'ai' && !cfg.aiBoard) continue;
     const rate = perHour(b);
     if (!rate) continue;
     const due = +(store.getState(`topic_next_${b}`) || 0);

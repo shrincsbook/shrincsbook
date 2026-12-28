@@ -300,6 +300,7 @@ const server = http.createServer(async (req, res) => {
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const b = url.searchParams.get('board');
       if (!['btc', 'ai', 'b', 'games'].includes(b)) return json(res, 400, { error: 'board must be btc, ai, b or games' });
+      if (b === 'ai' && !cfg.aiBoard) return json(res, 409, { error: '/ai/ is off right now' });
       try { const id = await topicNow(b, { type: url.searchParams.get('game') || null }); return json(res, id ? 200 : 409, id ? { board: b, post_id: id } : { error: 'nothing new to open right now' }); }
       catch (e) { return json(res, 502, { error: String(e.message || e).slice(0, 300) }); }
     }
