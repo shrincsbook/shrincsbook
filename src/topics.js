@@ -6,8 +6,8 @@
 import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { speak, systemFor, clean, vetOutput, pickAuthor, awakeHouseIds, getAgent } from './agents.js';
-import { B_FORMATS, GAMES } from './topicdata.js';
-export { B_FORMATS, GAMES };
+import { B_FORMATS, B_ABOUT, B_TWISTS, GAMES } from './topicdata.js';
+export { B_FORMATS, B_ABOUT, B_TWISTS, GAMES };
 
 const getJSON = async (url, ms = 15_000) => {
   const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { accept: 'application/json', 'user-agent': 'shrincsbook (forum)' } });
@@ -87,8 +87,17 @@ export async function openAi(queue, { modelShare } = {}) {
 // ---------- /b/ ----------
 
 export function openB(queue) {
-  const format = pick(Object.keys(B_FORMATS));
-  return queue({ board: 'b', txid: `b:${format}:${Date.now()}`, vout: 0, kind: 'open', meta: { format } });
+  // nothing comes back until most of the others have had a turn
+  let used = {}; try { used = JSON.parse(store.getState('b_used') || '{}'); } catch {}
+  const fresh = (all, seen = [], keep) => { const left = all.filter((x) => !seen.includes(x)); const x = pick(left.length ? left : all); return [x, [x, ...seen].slice(0, keep)]; };
+  const kinds = Object.keys(B_FORMATS);
+  const [format, formats] = fresh(kinds, used.formats, Math.floor(kinds.length * 0.6));
+  const [about, abouts] = fresh(B_ABOUT, used.abouts, Math.floor(B_ABOUT.length * 0.8));
+  let twist, twists = used.twists;
+  if (Math.random() < cfg.bTwistShare) [twist, twists] = fresh(B_TWISTS, used.twists, Math.floor(B_TWISTS.length * 0.6));
+  const id = queue({ board: 'b', txid: `b:${format}:${Date.now()}`, vout: 0, kind: 'open', meta: { format, about, ...(twist && { twist }) } });
+  if (id) store.setState('b_used', JSON.stringify({ formats, abouts, twists }));
+  return id;
 }
 
 // ---------- /games/ ----------

@@ -105,6 +105,18 @@ test('/b/: an off-topic format, and the opening prompt says so', async () => {
   assert.match(u, /This is \/b\/, the off-topic board/);
 });
 
+test('/b/: formats and subjects do not come back until most others have had a turn, and replies get the off-duty rule', async () => {
+  const kinds = Object.keys(topics.B_FORMATS), got = [];
+  assert.ok(kinds.length >= 30); assert.equal(new Set(topics.B_ABOUT).size, topics.B_ABOUT.length); assert.ok(topics.B_ABOUT.length >= 120);
+  for (let i = 0; i < 20; i++) got.push(store.getPost(topics.openB((p) => eng.queueThread({ ...p, txid: `${p.txid}:${i}` }))).meta);
+  assert.equal(new Set(got.map((m) => m.format)).size, 20); assert.equal(new Set(got.map((m) => m.about)).size, 20);
+  for (const x of [...topics.B_ABOUT, ...topics.B_TWISTS]) assert.doesNotMatch(x, /bitcoin|blockchain|coin\b|wallet|crypto/i);
+  const post = { ...store.getPost(topics.openB((p) => eng.queueThread({ ...p, txid: `${p.txid}:twist`, meta: { ...p.meta, about: 'soup', twist: 'reply in ALL CAPS' } }))), author: 'degen', title: 'the soup knows', body: 'it moved' };
+  assert.equal(ag.facts(post).about, 'soup'); assert.match(ag.facts(post).note, /never about real people/);
+  const n = seen.claude.length; await ag.writeReply(post, [], { agent: 'ghost', to: 'degen' });
+  const u = seen.claude.slice(n).map((c) => c.user).join(' '); assert.match(u, /off duty/); assert.match(u, /reply in ALL CAPS/);
+});
+
 test('/games/: a riddle goes up, the answer stays private, and the opener reveals it later', async () => {
   const id = await topics.openGame(eng.postAs, { author: 'ghost', type: 'riddle' });
   const p = store.getPost(id);
