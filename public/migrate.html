@@ -113,7 +113,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
       </div>
       <button class="btn main" id="primary" type="button">connect wallet</button>
       <p class="note" id="connNote">Connecting doesn't move your tokens. Only the deposit you approve does.</p>
-      <p class="soon" id="swapSoon" hidden>The instant swap opens when the new token launches on Etchy. Until then you can deposit for the airdrop.</p>
+      <p class="soon" id="swapSoon" hidden>The new token is live on Etchy. Swaps open shortly, so keep your old $SB and check back soon.</p>
       <p class="say" id="sayPrep" role="status"></p>
       <p class="note">Questions or stuck transaction? <a class="helpLink" href="#" target="_blank" rel="noopener">Get help ↗</a></p>
     </div>
@@ -161,7 +161,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;font-size:12px;color:var
     <div class="card">
       <h3>SCHEDULE</h3>
       <div class="it">Deposits close<b id="sClose">announced soon</b></div>
-      <div class="it">Swap<b id="sSwap">opens when the new token launches</b></div>
+      <div class="it">Swap<b id="sSwap">opening shortly</b></div>
       <div class="it">Airdrop deposits<b>new token sent after deposits close</b></div>
       <div id="sNew"></div>
       <h3 style="margin-top:16px">CHECK A WALLET</h3>
@@ -237,8 +237,8 @@ async function loadStatus(){
   const sw=ST.swap||{};
   $('tS').textContent=(sw.totals?sw.totals.payouts:0).toLocaleString('en-US');$('tP').textContent=Number(sw.totals?sw.totals.paid:0).toLocaleString('en-US',{maximumFractionDigits:0});
   $('tD').textContent=ST.totals.deposits.toLocaleString('en-US');$('tA').textContent=Number(ST.totals.amount).toLocaleString('en-US',{maximumFractionDigits:0});
-  $('sSwap').textContent=sw.live?'open now · each swap is approved by hand':sw.paused?'paused for a moment':'opens when the new token launches';
-  $('sNew').innerHTML=sw.live?`<div class="it">New token<code>${esc(sw.mint)}</code><a href="${solscan('token',sw.mint)}" target="_blank" rel="noopener">explorer ↗</a></div><div class="it">Sent from (swap wallet)<code>${esc(sw.swap_wallet)}</code></div><div class="it">Snapshot<b>${esc(sw.snapshot||'')}</b></div>`:'';
+  $('sSwap').textContent=sw.live?'open now · each swap is approved by hand':sw.paused?'paused for a moment':'opening shortly';
+  $('sNew').innerHTML=sw.mint?`<div class="it">New token<code>${esc(sw.mint)}</code><a href="${solscan('token',sw.mint)}" target="_blank" rel="noopener">explorer ↗</a></div>${sw.swap_wallet?`<div class="it">Sent from (swap wallet)<code>${esc(sw.swap_wallet)}</code></div>`:''}<div class="it">Snapshot<b>${esc(sw.snapshot||'')}</b></div>`:'';
   $('swapSoon').hidden=!(mode==='swap'&&!sw.live);showAllow();
   document.querySelectorAll('.helpLink').forEach(a=>a.href=ST.help_url||'#');
   const ct=closeText();$('sClose').textContent=ct;$('mClose').textContent=ct;
@@ -258,7 +258,7 @@ async function loadStatus(){
     const rows=[...ST.mine.deposits.map(d=>({...d,k:'d'})),...refs.map(r=>({...r,k:'r'}))].sort((a,b)=>(b.at||0)-(a.at||0));
     $('mineList').innerHTML=rows.map(d=>{const py=d.k==='d'&&d.mode==='swap'?payOf[d.signature]:null;
       const what=d.k==='r'?'refunded −':d.mode==='swap'?(py?'swapped ':'sent in '):'for the airdrop ';
-      return `<li><b>${what}${n(d.amount)} $SB</b><span>${py?esc(word[py.state]||py.state)+(py.tx&&py.state==='sent'?` · <a href="${solscan('tx',py.tx)}" target="_blank" rel="noopener">payout ↗</a>`:''):d.k==='d'&&d.mode==='swap'?'waiting for the new token to launch':d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span>${d.signature?`<a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a>`:'<span></span>'}</li>`}).join('')}
+      return `<li><b>${what}${n(d.amount)} $SB</b><span>${py?esc(word[py.state]||py.state)+(py.tx&&py.state==='sent'?` · <a href="${solscan('tx',py.tx)}" target="_blank" rel="noopener">payout ↗</a>`:''):d.k==='d'&&d.mode==='swap'?'in line, waiting for swaps to open':d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span>${d.signature?`<a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a>`:'<span></span>'}</li>`}).join('')}
   else $('vMine').hidden=true;
 }
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);const o=btn.textContent;btn.textContent=o.startsWith('[')?'[ copied ]':'✓';setTimeout(()=>btn.textContent=o,1400)}catch(e){}}
@@ -278,7 +278,7 @@ function sync(){
   const p=$('primary');
   if(!ST||!ST.open)return;
   const sw=mode==='swap';
-  if(sw&&!swapLive()){p.textContent='swap opens at launch';p.disabled=true;return}
+  if(sw&&!swapLive()){p.textContent='swaps open shortly';p.disabled=true;return}
   if(!wallet){p.textContent='connect wallet';p.disabled=false;return}
   if(!prep||prep.status!=='ready'){p.textContent=sw?'no $SB to swap':'no $SB to deposit';p.disabled=true;return}
   if(sw&&cap()===0n){p.textContent=ST.swap.mine&&ST.swap.mine.in_snapshot?'nothing left to swap':'not in the snapshot';p.disabled=true;return}

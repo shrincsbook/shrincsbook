@@ -403,12 +403,14 @@ export async function info(wallet, oldDecimals, ui) {
   const dec = m?.decimals ?? 6;
   const all = store.migratePayouts();
   const out = {
-    live: live() && !!m, configured: configured(), paused: paused(), approval: cfg.swapApproval, mint: cfg.swapMint || null, decimals: dec,
+    live: false, launched: isAddress(cfg.swapMint), configured: configured(), paused: paused(), approval: cfg.swapApproval, mint: cfg.swapMint || null, decimals: dec,
     swap_wallet: swapWallet(), snapshot: cfg.swapSnapshotLabel, snapshot_wallets: store.migrateAllowanceCount(),
     available: m ? ui(await walletBalance().catch(() => '0') || '0', dec) : null,
     totals: { paid: ui(sum(all.filter((p) => p.state === 'sent').map((p) => p.amount)), dec), payouts: all.filter((p) => p.state === 'sent').length,
       waiting: all.filter((p) => ['approval', 'pending', 'sending', 'held'].includes(p.state)).length },
   };
+  // open to the public only while the swap wallet has tokens to pay with
+  out.live = live() && !!m && Number(out.available) > 0;
   if (wallet && isAddress(wallet)) {
     const r = remaining(wallet);
     out.mine = {

@@ -6,6 +6,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+process.env.PUMP_QUOTE_MINT = 'BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH';
+
 test('pump: agent coins launch paired with $SB through create_v2', { timeout: 20_000 }, async () => {
   const SB = 'BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH';
   let curveState = { complete: false, depth: 0, mayhem: false };

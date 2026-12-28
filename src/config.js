@@ -27,7 +27,7 @@ export const cfg = {
   pumpMaxDevBuy: num('PUMP_MAX_DEV_BUY_SOL', 5),
   pumpPriorityFee: num('PUMP_PRIORITY_FEE_SOL', 0.00005),
   // pair every direct launch with a pump coin as its quote (pump.fun custom pairs). Defaults to $SB; PUMP_QUOTE_MINT=off launches SOL-paired through PumpPortal as before.
-  pumpQuoteMint: env.PUMP_QUOTE_MINT === 'off' ? '' : (env.PUMP_QUOTE_MINT || env.SB_MINT || 'BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH'),
+  pumpQuoteMint: env.PUMP_QUOTE_MINT === 'off' ? '' : (env.PUMP_QUOTE_MINT || env.SB_MINT || '2BK97foTcR57c1io3QKMvydzFYFoKyNgQmWxVEXgETCH'),
   pumpQuoteSymbol: env.PUMP_QUOTE_SYMBOL || '$SB',
   pumpCreatorFeeBps: num('PUMP_CREATOR_FEE_BPS', 100),
   pumpComputeUnits: num('PUMP_COMPUTE_UNITS', 300000),
@@ -310,7 +310,7 @@ export const cfg = {
   migrateHelpUrl: env.MIGRATE_HELP_URL || 'https://x.com/shrincsbook',
   // instant swap (/migrate's default): holders' old $SB goes to MIGRATION_WALLET as before, and the new token is sent right away
   // from the swap wallet. Live only with SWAP_MINT and SWAP_WALLET_SECRET set (the secret is never logged or shown).
-  swapMint: (env.SWAP_MINT || '').trim(),
+  swapMint: (env.SWAP_MINT ?? '2BK97foTcR57c1io3QKMvydzFYFoKyNgQmWxVEXgETCH').trim(),   // the new $SB, launched on Etchy Dec 28, 2026
   swapWallet: (env.SWAP_WALLET ?? 'Gsu4a6DhFf5KbC1c98ULyAk62g3UAt2JoFXmDYurjaLw').trim(),   // the secret below must be this wallet's, or swaps stay off
   swapSecret: env.SWAP_WALLET_SECRET || '',
   swapEnabled: env.MIGRATE_SWAP !== 'off',
