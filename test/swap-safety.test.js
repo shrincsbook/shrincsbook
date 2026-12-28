@@ -66,7 +66,7 @@ const rpc = http.createServer(async (req, res) => {
 after(() => rpc.close());
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swapsafe-'));
-const ENV = { DB_PATH: path.join(dir, 'a.db'), SOLANA_RPC: `http://127.0.0.1:${rpc.address().port}`, X_FEED: 'off', MIGRATION_WALLET: MW, SWAP_MINT: NEW, SWAP_WALLET_SECRET: b58encode(Buffer.concat([seed, pub])), SWAP_PRIORITY_MICROLAMPORTS: '0', SWAP_APPROVAL: 'off', NO_ENGINE: '1' };
+const ENV = { DB_PATH: path.join(dir, 'a.db'), SOLANA_RPC: `http://127.0.0.1:${rpc.address().port}`, X_FEED: 'off', MIGRATION_WALLET: MW, SWAP_MINT: NEW, SWAP_WALLET_SECRET: b58encode(Buffer.concat([seed, pub])), SWAP_PRIORITY_MICROLAMPORTS: '0', SWAP_APPROVAL: 'off', SWAP_WALLET: '', NO_ENGINE: '1' };
 Object.assign(process.env, ENV);
 const migrate = await import('../src/migrate.js'), swap = await import('../src/swap.js'), store = await import('../src/db.js'), tx = await import('../src/pumptx.js');
 swap.seedSnapshot(6);
@@ -90,9 +90,9 @@ const quiet = console.log, quietE = console.error; console.log = () => {}; conso
 after(() => { console.log = quiet; console.error = quietE; });
 
 test('the snapshot in use: every wallet and amount is loaded exactly', () => {
-  assert.equal(HOLD.size, 184); assert.equal(store.migrateAllowanceCount(), HOLD.size);
+  assert.equal(HOLD.size, 153); assert.equal(SUPPLY, 604_291_405_744_796n); assert.equal(store.migrateAllowanceCount(), HOLD.size);
   for (const [w, a] of HOLD) assert.equal(store.migrateAllowance(w).amount, a.toString());
-  for (const w of [MW, '3ztrPGTuQj82AmzVvQRn7UfHkFFaV8XT8LVCivAzneNR', SW]) assert.ok(!HOLD.has(w), 'no project wallet in the list');
+  for (const w of [MW, '3ztrPGTuQj82AmzVvQRn7UfHkFFaV8XT8LVCivAzneNR', 'Gsu4a6DhFf5KbC1c98ULyAk62g3UAt2JoFXmDYurjaLw', SW]) assert.ok(!HOLD.has(w), 'no project wallet in the list');
 });
 
 test('all holders swap on a misbehaving chain, and each gets exactly what they are owed', { timeout: 280_000 }, async () => {
@@ -184,4 +184,11 @@ test('with approval on, nothing is sent until the admin approves that exact amou
   // an approved payout that never landed goes again on the same approval
   const d = await one(); swap.approve([{ deposit: d.s, amount: '1000000' }]); C.mode = 'lost'; await swap.processPayouts(); C.mode = null; await drain(); assert.equal(received(d.w), 1_000_000n);
   cfg.swapApproval = false;
+});
+
+test('a key that is not the swap wallet\'s keeps swaps off', async () => {
+  const { cfg } = await import('../src/config.js'); cfg.swapWallet = 'Gsu4a6DhFf5KbC1c98ULyAk62g3UAt2JoFXmDYurjaLw';
+  const s = await import('../src/swap.js?other'); assert.equal(s.swapWallet(), null); assert.equal(s.configured(), false);
+  cfg.swapWallet = SW; const t = await import('../src/swap.js?right'); assert.equal(t.swapWallet(), SW);
+  cfg.swapWallet = '';
 });

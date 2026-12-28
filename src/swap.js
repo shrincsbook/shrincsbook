@@ -37,7 +37,9 @@ export function swapKey() {
     const privateKey = crypto.createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), bytes.subarray(0, 32)]), format: 'der', type: 'pkcs8' });
     const pub = Buffer.from(crypto.createPublicKey(privateKey).export({ format: 'jwk' }).x, 'base64url');
     if (bytes.length === 64 && !pub.equals(Buffer.from(bytes.subarray(32)))) throw new Error('mismatch');
-    keyCache = { privateKey, address: b58encode(pub) };
+    const address = b58encode(pub);
+    if (cfg.swapWallet && address !== cfg.swapWallet) { console.error(`swap: SWAP_WALLET_SECRET belongs to ${address}, not to the swap wallet ${cfg.swapWallet}. Swaps stay off.`); return null; }
+    keyCache = { privateKey, address };
   } catch { console.error('swap: SWAP_WALLET_SECRET is not a valid Solana secret key (the value is not shown)'); }
   return keyCache;
 }

@@ -311,10 +311,11 @@ export const cfg = {
   // instant swap (/migrate's default): holders' old $SB goes to MIGRATION_WALLET as before, and the new token is sent right away
   // from the swap wallet. Live only with SWAP_MINT and SWAP_WALLET_SECRET set (the secret is never logged or shown).
   swapMint: (env.SWAP_MINT || '').trim(),
+  swapWallet: (env.SWAP_WALLET ?? 'Gsu4a6DhFf5KbC1c98ULyAk62g3UAt2JoFXmDYurjaLw').trim(),   // the secret below must be this wallet's, or swaps stay off
   swapSecret: env.SWAP_WALLET_SECRET || '',
   swapEnabled: env.MIGRATE_SWAP !== 'off',
   swapSnapshotFile: env.SWAP_SNAPSHOT_FILE || '',
-  swapSnapshotLabel: env.SWAP_SNAPSHOT_LABEL || 'Dec 22, 2026, 11:22 AM ET',
+  swapSnapshotLabel: env.SWAP_SNAPSHOT_LABEL || 'Dec 28, 2026, 1:27 PM ET',
   swapApproval: env.SWAP_APPROVAL !== 'off',   // every swap waits for the admin's approval (/approve.html) before the new token is sent
   swapMaxPerPayout: env.SWAP_MAX_PER_PAYOUT || '',   // in new tokens; a payout above it waits for the admin
   swapPriority: Number(env.SWAP_PRIORITY_MICROLAMPORTS || 20_000),
