@@ -178,9 +178,10 @@ export function reject(deposit) {
 }
 /** The checklist: every wallet in the snapshot and how far it has got, plus wallets that sent $SB without being in it. */
 export function holders(oldDecimals, ui) {
-  const by = new Map(), get = (w) => by.get(w) || by.set(w, { allow: 0n, listed: false, sent: 0n, sending: 0n, waiting: 0n, down: 0n, stuck: 0n, over: 0n, drop: 0n, back: 0n, tx: null, at: 0 }).get(w);
+  const by = new Map(), get = (w) => by.get(w) || by.set(w, { allow: 0n, listed: false, sent: 0n, sending: 0n, waiting: 0n, down: 0n, stuck: 0n, over: 0n, drop: 0n, back: 0n, queued: 0n, tx: null, at: 0 }).get(w);
   for (const a of store.migrateAllowances()) { const e = get(a.wallet); e.allow = BigInt(a.amount); e.listed = true; }
   for (const d of store.migrateDeposits()) if (d.mode !== 'swap') get(d.wallet).drop += BigInt(d.amount);
+  for (const d of store.unqueuedSwaps()) get(d.wallet).queued += BigInt(d.amount);
   for (const r of store.migrateRefunds()) get(r.wallet).back += BigInt(r.amount);
   const key = { sent: 'sent', pending: 'sending', sending: 'sending', approval: 'waiting', rejected: 'down', held: 'stuck', failed: 'stuck' };
   for (const p of store.migratePayouts()) {
@@ -191,7 +192,7 @@ export function holders(oldDecimals, ui) {
   const rows = [...by].map(([wallet, e]) => {
     const drop = e.drop > e.back ? e.drop - e.back : 0n;
     const status = !e.listed ? 'outside' : e.stuck > 0n ? 'problem' : e.waiting > 0n ? 'waiting' : e.sending > 0n ? 'sending' : e.sent > 0n && e.sent >= e.allow ? 'done' : e.down > 0n ? 'turned_down'
-      : e.sent > 0n ? 'part' : drop > 0n ? 'airdrop' : 'not_yet';
+      : e.sent > 0n ? 'part' : e.queued > 0n ? 'queued' : drop > 0n ? 'airdrop' : 'not_yet';
     return { wallet, status, n: e.allow, sent: e.sent, owed: ui(e.allow, oldDecimals), got: ui(e.sent, oldDecimals), left: ui(e.allow > e.sent ? e.allow - e.sent : 0n, oldDecimals), airdrop: ui(drop, oldDecimals), over: ui(e.over, oldDecimals), tx: e.tx, at: e.at || null };
   }).filter((r) => r.status !== 'outside' || r.over !== '0' || r.airdrop !== '0').sort((a, b) => (b.n > a.n ? 1 : b.n < a.n ? -1 : 0));
   const listed = rows.filter((r) => r.status !== 'outside'), owed = sum(listed.map((r) => r.n)), got = sum(listed.map((r) => r.sent));
@@ -298,11 +299,25 @@ export async function processPayouts() {
     if (again) { again = false; setTimeout(() => processPayouts().catch((e) => console.error(`swap: ${e.message}`)), 500); }
   }
 }
+// two holders sent their $SB in before swaps existed, so it was marked for the airdrop. The operator moved them to the swap line
+// (Dec 28, 2026): they are queued when swaps go live and wait for approval like every other swap.
+const EARLY = [['8b7wycvBn27PhpGdFikq6akM2TQVEZhkNt9nZQgyDwVR', '1486415564502'], ['8iUWoHxP3ENrdFnGU38phGDee3QR6y9h3er3tq8pqyNH', '213480282160']];
+/** Move those deposits to the swap line, once. One that has been refunded or already has a payout is left alone. */
+export function moveEarly(list = EARLY) {
+  let n = 0;
+  for (const [wallet, amount] of list) {
+    if (store.migrateRefunds().some((r) => r.wallet === wallet)) continue;
+    const d = store.migrateDepositsOf(wallet).find((x) => x.amount === amount && x.mode !== 'swap' && !store.migratePayout(x.signature));
+    if (d) { store.setMigrateDepositMode(d.signature, 'swap'); n++; console.log(`swap: the early deposit of ${amount} raw from ${wallet} is now in the swap line`); }
+  }
+  return n;
+}
 let timer = null, kickT = null;
 export function kick() { if (!timer) return; clearTimeout(kickT); kickT = setTimeout(() => processPayouts().catch((e) => console.error(`swap: ${e.message}`)), 1500); }
 export function start(oldDecimals = 6) {
   oldDec = oldDecimals;
   seedSnapshot(oldDecimals);
+  if (store.getState('swap_early_moved') !== '1') { moveEarly(); if (EARLY.every(([w]) => store.migrateDepositsOf(w).length)) store.setState('swap_early_moved', '1'); }
   if (timer) return;
   if (!configured()) { if (cfg.swapMint || cfg.swapSecret) console.log('swap: not live (needs SWAP_MINT and a valid SWAP_WALLET_SECRET)'); return; }
   timer = setInterval(() => processPayouts().catch((e) => console.error(`swap: ${e.message}`)), cfg.swapTickMs);

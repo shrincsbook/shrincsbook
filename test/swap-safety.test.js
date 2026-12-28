@@ -205,3 +205,16 @@ test('the checklist follows each holder from not started to migrated', async () 
   const y = wallet(); swap.loadAllowances(`${y},10`); await migrate.record(deposit(y, 10_000_000n), 'page', 'airdrop'); assert.equal(of(y).status, 'airdrop');
   cfg.swapApproval = false;
 });
+
+test('an early airdrop deposit moved to the swap line waits for approval and is paid once', async () => {
+  const { cfg } = await import('../src/config.js'); calm(); C.bank = SUPPLY * 3n; cfg.swapApproval = true;
+  const w = wallet(), r = wallet(), of = (x) => swap.holders(6, migrate.ui).rows.find((y) => y.wallet === x); swap.loadAllowances(`${w},10\n${r},10`);
+  const s = deposit(w, 10_000_000n), s2 = deposit(r, 10_000_000n); await migrate.record(s, 'page', 'airdrop'); await migrate.record(s2, 'page', 'airdrop'); await migrate.manualRefund({ wallet: r, amount: '10' });
+  const list = [[w, '10000000'], [r, '10000000']];
+  assert.equal(swap.moveEarly(list), 1, 'the refunded one stays'); assert.equal(swap.moveEarly(list), 0, 'once');
+  assert.equal(of(w).status, 'queued'); assert.ok(!migrate.csv('wallet').includes(w), 'off the airdrop list, so it cannot be paid twice');
+  await swap.processPayouts(); assert.equal(store.migratePayout(s).state, 'approval'); assert.equal(of(w).status, 'waiting'); assert.equal(received(w), 0n);
+  assert.equal(store.migratePayout(s).amount, '10000000'); swap.approve([{ deposit: s, amount: '10000000' }]); await drain();
+  assert.equal(received(w), 10_000_000n); assert.equal(of(w).status, 'done'); assert.equal(received(r), 0n);
+  cfg.swapApproval = false;
+});

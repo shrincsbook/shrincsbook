@@ -257,8 +257,8 @@ async function loadStatus(){
     const word={approval:'waiting for approval',rejected:'not approved, please get help',sent:'new token sent',sending:'sending new token…',pending:'sending new token…',held:'being checked, sends shortly',failed:'not sent yet, we are on it',none:'over the snapshot amount: not swapped'};
     const rows=[...ST.mine.deposits.map(d=>({...d,k:'d'})),...refs.map(r=>({...r,k:'r'}))].sort((a,b)=>(b.at||0)-(a.at||0));
     $('mineList').innerHTML=rows.map(d=>{const py=d.k==='d'&&d.mode==='swap'?payOf[d.signature]:null;
-      const what=d.k==='r'?'refunded −':d.mode==='swap'?'swapped ':'for the airdrop ';
-      return `<li><b>${what}${n(d.amount)} $SB</b><span>${py?esc(word[py.state]||py.state)+(py.tx&&py.state==='sent'?` · <a href="${solscan('tx',py.tx)}" target="_blank" rel="noopener">payout ↗</a>`:''):d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span>${d.signature?`<a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a>`:'<span></span>'}</li>`}).join('')}
+      const what=d.k==='r'?'refunded −':d.mode==='swap'?(py?'swapped ':'sent in '):'for the airdrop ';
+      return `<li><b>${what}${n(d.amount)} $SB</b><span>${py?esc(word[py.state]||py.state)+(py.tx&&py.state==='sent'?` · <a href="${solscan('tx',py.tx)}" target="_blank" rel="noopener">payout ↗</a>`:''):d.k==='d'&&d.mode==='swap'?'waiting for the new token to launch':d.at?esc(new Date(d.at*1000).toLocaleString()):''}</span>${d.signature?`<a href="${solscan('tx',d.signature)}" target="_blank" rel="noopener">tx ↗</a>`:'<span></span>'}</li>`}).join('')}
   else $('vMine').hidden=true;
 }
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);const o=btn.textContent;btn.textContent=o.startsWith('[')?'[ copied ]':'✓';setTimeout(()=>btn.textContent=o,1400)}catch(e){}}
