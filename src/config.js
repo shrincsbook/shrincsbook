@@ -307,7 +307,7 @@ export const cfg = {
   migrateMint: env.MIGRATE_MINT || 'BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH',
   migrateEnabled: env.MIGRATE !== 'off',
   migrateEndsAt: env.MIGRATE_ENDS_AT || '',
-  migrateScanMs: Number(env.MIGRATE_SCAN_MS || 120_000),
+  migrateScanMs: Number(env.MIGRATE_SCAN_MS || 30_000),
   migrateHelpUrl: env.MIGRATE_HELP_URL || 'https://x.com/shrincsbook',
   // instant swap (/migrate's default): holders' old $SB goes to MIGRATION_WALLET as before, and the new token is sent right away
   // from the swap wallet. Live only with SWAP_MINT and SWAP_WALLET_SECRET set (the secret is never logged or shown).

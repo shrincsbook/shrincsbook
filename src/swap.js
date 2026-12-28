@@ -363,6 +363,16 @@ export function moveEarly(list = EARLY) {
   }
   return n;
 }
+/** Admin: a wallet that chose the airdrop gets the instant swap instead. Its deposits leave the airdrop list and wait for approval. */
+export function toSwap(wallet) {
+  if (!live()) return { status: 'rejected', reason: 'swaps are not open' };
+  if (store.migrateRefunds().some((r) => r.wallet === wallet)) return { status: 'rejected', reason: 'that wallet has been refunded, so check it by hand' };
+  const deps = store.migrateDepositsOf(wallet).filter((d) => d.mode !== 'swap' && !store.migratePayout(d.signature));
+  if (!deps.length) return { status: 'rejected', reason: 'that wallet has no airdrop deposits left' };
+  for (const d of deps) { store.setMigrateDepositMode(d.signature, 'swap'); console.log(`swap: the admin moved ${wallet} deposit ${d.signature.slice(0, 12)}… from the airdrop to the swap line`); }
+  kick();
+  return { status: 'moved', deposits: deps.length };
+}
 let timer = null, kickT = null;
 export function kick() { if (!timer) return; clearTimeout(kickT); kickT = setTimeout(() => processPayouts().catch((e) => console.error(`swap: ${e.message}`)), 1500); }
 export function start(oldDecimals = 6) {

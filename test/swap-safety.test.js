@@ -224,6 +224,18 @@ test('an early airdrop deposit moved to the swap line waits for approval and is 
   cfg.swapApproval = false;
 });
 
+test('the admin can move an airdrop deposit to the swap line: it waits for approval and is paid once', async () => {
+  const { cfg } = await import('../src/config.js'); calm(); C.bank = SUPPLY * 3n; cfg.swapApproval = true;
+  const w = wallet(), r = wallet(); swap.loadAllowances(`${w},10\n${r},10`);
+  const s = deposit(w, 10_000_000n), s2 = deposit(r, 10_000_000n); await migrate.record(s, 'page', 'airdrop'); await migrate.record(s2, 'page', 'airdrop'); await migrate.manualRefund({ wallet: r, amount: '10' });
+  assert.equal(swap.toSwap(r).status, 'rejected', 'refunded'); assert.equal(swap.toSwap(wallet()).status, 'rejected', 'unknown wallet');
+  assert.deepEqual(swap.toSwap(w), { status: 'moved', deposits: 1 }); assert.equal(swap.toSwap(w).status, 'rejected', 'only once');
+  assert.ok(!migrate.csv('wallet').includes(w), 'off the airdrop list');
+  await swap.processPayouts(); assert.equal(store.migratePayout(s).state, 'approval'); assert.equal(received(w), 0n);
+  swap.approve([{ deposit: s, amount: '10000000' }]); await drain(); await drain(); assert.equal(received(w), 10_000_000n); assert.equal(received(r), 0n);
+  cfg.swapApproval = false;
+});
+
 test('each payout is read back from the chain, and a wrong amount pauses swaps', async () => {
   calm(); C.bank = SUPPLY * 3n; const a = await one(); ataNew(a.w); await drain(); await swap.processPayouts();
   assert.equal(store.migratePayout(a.s).arrived, '1000000');

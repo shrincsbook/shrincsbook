@@ -398,6 +398,7 @@ const server = http.createServer(async (req, res) => {
         if (b.dry_run) { try { return json(res, 200, await swap.startDryRun()); } catch (e) { return json(res, 200, { error: String(e.message).slice(0, 200) }); } }
         if (Array.isArray(b.approve)) { await swap.newMint().catch(() => null); return json(res, 200, swap.approve(b.approve)); }
         if (b.reject) return json(res, 200, swap.reject(b.reject));
+        if (b.to_swap) return json(res, 200, swap.toSwap(String(b.to_swap)));   // move a wallet's airdrop deposits to the swap line
         if (b.retry) return json(res, 200, swap.retry(String(b.retry)));
         if (typeof b.allowances === 'string') return json(res, 200, swap.loadAllowances(b.allowances, { mode: b.mode === 'replace' ? 'replace' : 'add', source: 'admin', oldDecimals: dec }));
         if (b.wallet) return json(res, 200, swap.loadAllowances(`${String(b.wallet)},${String(b.amount ?? '')}`, { mode: 'add', source: 'admin', oldDecimals: dec, note: b.note ? String(b.note).slice(0, 300) : null }));
