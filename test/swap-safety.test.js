@@ -192,3 +192,16 @@ test('a key that is not the swap wallet\'s keeps swaps off', async () => {
   cfg.swapWallet = SW; const t = await import('../src/swap.js?right'); assert.equal(t.swapWallet(), SW);
   cfg.swapWallet = '';
 });
+
+test('the checklist follows each holder from not started to migrated', async () => {
+  const { cfg } = await import('../src/config.js'); calm(); C.bank = SUPPLY * 3n; cfg.swapApproval = true;
+  const w = wallet(), of = (x) => swap.holders(6, migrate.ui).rows.find((r) => r.wallet === x); swap.loadAllowances(`${w},10`);
+  const before = swap.holders(6, migrate.ui); assert.equal(of(w).status, 'not_yet');
+  const pay = async (amt) => { const s = deposit(w, amt); await migrate.record(s, 'page', 'swap'); assert.equal(of(w).status, 'waiting'); swap.approve([{ deposit: s, amount: store.migratePayout(s).amount }]); assert.equal(of(w).status, 'sending'); await drain(); };
+  await pay(4_000_000n); assert.equal(of(w).status, 'part'); assert.equal(of(w).left, '6');
+  await pay(9_000_000n); assert.equal(of(w).status, 'done'); assert.equal(of(w).got, '10'); assert.equal(of(w).over, '3'); assert.ok(of(w).tx);
+  const after1 = swap.holders(6, migrate.ui); assert.equal(after1.done, before.done + 1); assert.equal(after1.total, before.total);
+  const x = wallet(); await migrate.record(deposit(x, 5_000_000n), 'page', 'swap'); assert.equal(of(x).status, 'outside'); assert.equal(swap.holders(6, migrate.ui).total, before.total);
+  const y = wallet(); swap.loadAllowances(`${y},10`); await migrate.record(deposit(y, 10_000_000n), 'page', 'airdrop'); assert.equal(of(y).status, 'airdrop');
+  cfg.swapApproval = false;
+});

@@ -12,12 +12,17 @@ button{font:inherit;font-weight:700;min-height:44px;background:var(--cyan);color
 .sw{border-top:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:6px 12px;align-items:start}.sw input{width:22px;height:22px;margin:3px 0 0;accent-color:var(--cyan)}
 .sw b{font-size:18px}.sw small{display:block;color:var(--mute);font-size:13px;overflow-wrap:anywhere}.warn{color:var(--gold)!important}.bad{color:var(--red)!important}.ok{color:var(--green)!important}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--box);padding:12px 18px}.bar .row{max-width:824px;margin:0 auto;justify-content:space-between}
+.meter{height:12px;background:#0c0705;border:1px solid var(--box);margin:0 0 10px}.meter i{display:block;height:100%;background:var(--green)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}.tabs button{min-height:44px;font-weight:400;background:none;color:var(--ink);border-color:var(--box)}.tabs button[aria-pressed=true]{border-color:var(--cyan);color:var(--cyan);font-weight:700}
+input[type=search]{font:inherit;background:#0c0705;color:var(--ink);border:1px solid var(--box);padding:0 12px;min-height:44px;flex:1 1 220px;min-width:0}
+.ho{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:2px 10px}.ho .m{font-weight:700}.ho .r{text-align:right;font-variant-numeric:tabular-nums}.ho small{color:var(--mute);font-size:13px;overflow-wrap:anywhere}.ho small.r{grid-column:3}
 @media(max-width:560px){.sw{grid-template-columns:28px minmax(0,1fr)}.sw>div:last-child{grid-column:2}}
 </style></head><body><main>
 <h1>Swap approvals</h1><p>Nobody gets the new token until you approve their swap here. Each amount is already capped at what the wallet held in the snapshot.</p>
 <form class="row" id="f"><input id="key" type="password" autocomplete="off" placeholder="admin key" aria-label="admin key"><button>open</button></form>
 <p id="msg" role="status" style="margin-top:12px"></p>
-<div id="app" hidden><p id="sum"></p><h2 id="wh">Waiting</h2><div id="wait"></div><h2>Recent</h2><div id="done"></div></div></main>
+<div id="app" hidden><p id="sum"></p><h2 id="wh">Waiting</h2><div id="wait"></div><h2>Checklist</h2><p id="cs" style="margin-bottom:8px"></p><div class="meter" id="meter" role="img"><i></i></div>
+<div class="tabs" id="tabs"></div><div class="row" style="margin:10px 0"><input type="search" id="q" placeholder="find a wallet" aria-label="find a wallet"><button class="ghost" id="csv">download list</button></div><div id="hold"></div><h2>Recent</h2><div id="done"></div></div></main>
 <div class="bar" id="bar" hidden><div class="row"><span id="picked"></span><span class="row"><button class="ghost" id="all">select all</button><button id="go">approve</button></span></div></div>
 <script>
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,7 +32,14 @@ const api=async(path,body)=>{const r=await fetch('/api/admin/migrate/'+path,{met
 const say=(t,c='')=>{$('msg').textContent=t;$('msg').className=c};
 const WORD={pending:'approved, sending',sending:'approved, sending',sent:'sent',held:'stopped for a check',failed:'did not send',rejected:'turned down'};
 const who=p=>`<a href="https://solscan.io/account/${esc(p.wallet)}" target="_blank" rel="noopener">${esc(short(p.wallet))}</a>`;
-function draw(){
+const ST={done:['✓','migrated','ok'],part:['◐','partly migrated','warn'],waiting:['•','waiting for your approval','warn'],sending:['•','approved, sending',''],airdrop:['•','sent in for the airdrop, still owed','warn'],problem:['!','needs a look','bad'],turned_down:['✕','turned down','bad'],not_yet:['○','not migrated yet',''],outside:['!','not in the snapshot, but sent $SB','bad']};
+let tab='all';const TABS=[['all','all',()=>true],['done','migrated',r=>r.status==='done'],['left','not finished',r=>!['done','outside'].includes(r.status)],['not_yet','not started',r=>r.status==='not_yet'],['look','needs a look',r=>['problem','turned_down','outside'].includes(r.status)]];
+function shown(){const f=TABS.find(t=>t[0]===tab)[2],q=$('q').value.trim();return D.holders.rows.filter(r=>f(r)&&(!q||r.wallet.toLowerCase().includes(q.toLowerCase())))}
+function check(){const h=D.holders;$('cs').innerHTML=`<b>${h.done} of ${h.total}</b> holders migrated · <b>${n(h.got)}</b> of ${n(h.owed)} tokens (${h.percent}%) · snapshot ${esc(D.snapshot)}`;$('meter').firstElementChild.style.width=h.percent+'%';$('meter').setAttribute('aria-label',h.percent+'% of tokens migrated');
+  if(document.activeElement?.closest?.('#tabs')===null||!$('tabs').children.length||!$('tabs').contains(document.activeElement))$('tabs').innerHTML=TABS.map(([k,l,f])=>`<button type="button" data-tab="${k}" aria-pressed="${tab===k}">${l} ${h.rows.filter(f).length}</button>`).join('');
+  $('hold').innerHTML=shown().map(r=>{const s=ST[r.status]||['?',r.status,''];const more=[r.status==='part'?`${n(r.left)} left`:'',Number(r.airdrop)?`${n(r.airdrop)} sent in for the airdrop`:'',Number(r.over)?`${n(r.over)} sent over the snapshot`:'',r.at?new Date(r.at).toLocaleString():''].filter(Boolean).map(esc);if(r.tx)more.push(`<a href="https://solscan.io/tx/${esc(r.tx)}" target="_blank" rel="noopener">see it</a>`);
+    return `<div class="ho"><span class="m ${s[2]}" aria-hidden="true">${s[0]}</span><span>${who(r)}</span><span class="r">${n(r.owed)}</span><small class="${s[2]}" style="grid-column:2">${esc(s[1])}${more.length?' · '+more.join(' · '):''}</small><small class="r">${Number(r.got)?'got '+n(r.got):''}</small></div>`}).join('')||'<p>None here.</p>'}
+function draw(){check();
   for(const k of [...pick.keys()])if(!D.waiting.some(p=>p.deposit===k&&p.amount===pick.get(k)))pick.delete(k);
   $('sum').innerHTML=!D.configured?'<span class="warn">Swaps are not set up yet: the new token and the swap wallet are still missing.</span>':`${D.paused?'<span class="warn">Swaps are paused.</span> ':''}The swap wallet holds <b>${n(D.available||0)}</b>. Waiting swaps need <b>${n(D.waiting_total)}</b>.${Number(D.available||0)<Number(D.waiting_total)?' <span class="bad">Top it up first.</span>':''}${D.approval?'':' <span class="warn">Approval is switched off, so swaps are sent at once.</span>'}`;
   $('wh').textContent=`Waiting (${D.waiting.length})`;
@@ -42,6 +54,8 @@ async function approve(L){if(busy||!L.length)return;const tot=n(L.reduce((t,p)=>
 $('f').onsubmit=e=>{e.preventDefault();load(true)};
 $('wait').onchange=e=>{const d=e.target.dataset.d;if(!d)return;const p=D.waiting.find(x=>x.deposit===d);e.target.checked?pick.set(d,p.amount):pick.delete(d);bar()};
 $('all').onclick=()=>{const can=D.waiting.filter(p=>p.fits),on=can.every(p=>pick.has(p.deposit));pick=on?new Map():new Map(can.map(p=>[p.deposit,p.amount]));draw()};
+$('tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;for(const x of $('tabs').children)x.setAttribute('aria-pressed',x.dataset.tab===tab);check()};$('q').oninput=()=>check();
+$('csv').onclick=()=>{const L=[['wallet','status','owed','received','left','sent_for_airdrop','sent_over_snapshot','last_payout_tx','last_payout_at'],...shown().map(r=>[r.wallet,(ST[r.status]||[0,r.status])[1].replace(',',''),r.owed,r.got,r.left,r.airdrop,r.over,r.tx||'',r.at?new Date(r.at).toISOString():''])];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([L.map(x=>x.join(',')).join('\n')+'\n'],{type:'text/csv'}));a.download='sb-migration-checklist.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $('go').onclick=()=>approve(D.waiting.filter(p=>pick.has(p.deposit)));
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset;
   if(s.a)approve(D.waiting.filter(p=>p.deposit===s.a));if(s.u)approve(D.others.filter(p=>p.deposit===s.u));

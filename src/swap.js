@@ -176,6 +176,28 @@ export function reject(deposit) {
   if (ok) console.log(`swap: the admin turned down ${String(deposit).slice(0, 12)}…`);
   return ok ? { status: 'rejected_swap' } : { status: 'rejected', reason: 'only a waiting swap can be turned down.' };
 }
+/** The checklist: every wallet in the snapshot and how far it has got, plus wallets that sent $SB without being in it. */
+export function holders(oldDecimals, ui) {
+  const by = new Map(), get = (w) => by.get(w) || by.set(w, { allow: 0n, listed: false, sent: 0n, sending: 0n, waiting: 0n, down: 0n, stuck: 0n, over: 0n, drop: 0n, back: 0n, tx: null, at: 0 }).get(w);
+  for (const a of store.migrateAllowances()) { const e = get(a.wallet); e.allow = BigInt(a.amount); e.listed = true; }
+  for (const d of store.migrateDeposits()) if (d.mode !== 'swap') get(d.wallet).drop += BigInt(d.amount);
+  for (const r of store.migrateRefunds()) get(r.wallet).back += BigInt(r.amount);
+  const key = { sent: 'sent', pending: 'sending', sending: 'sending', approval: 'waiting', rejected: 'down', held: 'stuck', failed: 'stuck' };
+  for (const p of store.migratePayouts()) {
+    const e = get(p.wallet); e.over += BigInt(p.over);
+    if (key[p.state]) e[key[p.state]] += BigInt(p.old_amount);
+    if (p.state === 'sent' && (p.sent_at || 0) >= e.at) { e.at = p.sent_at || 0; e.tx = p.tx; }
+  }
+  const rows = [...by].map(([wallet, e]) => {
+    const drop = e.drop > e.back ? e.drop - e.back : 0n;
+    const status = !e.listed ? 'outside' : e.stuck > 0n ? 'problem' : e.waiting > 0n ? 'waiting' : e.sending > 0n ? 'sending' : e.sent > 0n && e.sent >= e.allow ? 'done' : e.down > 0n ? 'turned_down'
+      : e.sent > 0n ? 'part' : drop > 0n ? 'airdrop' : 'not_yet';
+    return { wallet, status, n: e.allow, sent: e.sent, owed: ui(e.allow, oldDecimals), got: ui(e.sent, oldDecimals), left: ui(e.allow > e.sent ? e.allow - e.sent : 0n, oldDecimals), airdrop: ui(drop, oldDecimals), over: ui(e.over, oldDecimals), tx: e.tx, at: e.at || null };
+  }).filter((r) => r.status !== 'outside' || r.over !== '0' || r.airdrop !== '0').sort((a, b) => (b.n > a.n ? 1 : b.n < a.n ? -1 : 0));
+  const listed = rows.filter((r) => r.status !== 'outside'), owed = sum(listed.map((r) => r.n)), got = sum(listed.map((r) => r.sent));
+  return { total: listed.length, done: listed.filter((r) => r.status === 'done').length, owed: ui(owed, oldDecimals), got: ui(got, oldDecimals), percent: owed > 0n ? Number(got * 10000n / owed) / 100 : 0,
+    rows: rows.map(({ n, sent, ...r }) => r) };
+}
 /** What the approval page shows: what is waiting, with what each wallet held and has had, then the latest others. */
 export async function approvals(oldDecimals, ui) {
   const m = configured() ? await newMint().catch(() => null) : null, dec = m?.decimals ?? 6;
@@ -187,7 +209,7 @@ export async function approvals(oldDecimals, ui) {
   const all = store.migratePayouts().filter((p) => p.state !== 'none'), waiting = all.filter((p) => p.state === 'approval');
   return { live: live() && !!m, configured: configured(), paused: paused(), approval: cfg.swapApproval, decimals: dec, swap_wallet: swapWallet(), snapshot: cfg.swapSnapshotLabel,
     available: m ? ui(await walletBalance().catch(() => '0') || '0', dec) : null, waiting_total: ui(sum(waiting.map((p) => p.amount)), dec),
-    waiting: waiting.map(row), others: all.filter((p) => p.state !== 'approval').sort((a, b) => b.updated_at - a.updated_at).slice(0, 50).map(row) };
+    holders: holders(oldDecimals, ui), waiting: waiting.map(row), others: all.filter((p) => p.state !== 'approval').sort((a, b) => b.updated_at - a.updated_at).slice(0, 50).map(row) };
 }
 
 // ---- sending ----
