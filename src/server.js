@@ -394,6 +394,7 @@ const server = http.createServer(async (req, res) => {
         let b = {}; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
         const dec = (await migrate.mintInfo().catch(() => null))?.decimals ?? 6;
         if (typeof b.pause === 'boolean') { swap.setPaused(b.pause); if (!b.pause) swap.kick(); return json(res, 200, { status: b.pause ? 'paused' : 'resumed' }); }
+        if (b.dry_run) { try { return json(res, 200, await swap.startDryRun()); } catch (e) { return json(res, 200, { error: String(e.message).slice(0, 200) }); } }
         if (Array.isArray(b.approve)) { await swap.newMint().catch(() => null); return json(res, 200, swap.approve(b.approve)); }
         if (b.reject) return json(res, 200, swap.reject(b.reject));
         if (b.retry) return json(res, 200, swap.retry(String(b.retry)));

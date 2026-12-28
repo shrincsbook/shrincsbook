@@ -29,16 +29,17 @@ const C = { h: 1000, valid: new Map(), landed: new Map(), queue: [], got: new Ma
 const settle = () => { for (const t of C.queue.splice(0)) { if (C.h < t.at) { C.queue.push(t); continue; } if (t.at <= C.valid.get(t.bh) && !C.landed.has(t.sig)) land(t, t.at); } };
 function land(t, at) {
   const ok = C.bank >= t.amount;
-  C.landed.set(t.sig, { at, err: ok ? null : { InstructionError: [3, { Custom: 1 }] } });
+  C.landed.set(t.sig, { at, to: t.to, amount: t.amount, err: ok ? null : { InstructionError: [3, { Custom: 1 }] } });
   if (ok) { C.bank -= t.amount; C.got.set(t.to, (C.got.get(t.to) || 0n) + t.amount); }
 }
 const step = (n) => { for (let i = 0; i < n; i++) { C.h++; settle(); } };
-function parse(raw) {
+const OWNER = new Map();
+function parse(raw, dry = false) {
   const msg = raw.subarray(65), n = msg[3], keys = []; for (let i = 0; i < n; i++) keys.push(b58encode(msg.subarray(4 + 32 * i, 36 + 32 * i)));
-  assert.ok(crypto.verify(null, msg, kp.publicKey, raw.subarray(1, 65)));
+  if (!dry) assert.ok(crypto.verify(null, msg, kp.publicKey, raw.subarray(1, 65)));
   let o = 4 + 32 * n; const bh = b58encode(msg.subarray(o, o + 32)); o += 32; let out = null;
   const count = msg[o++];
-  for (let i = 0; i < count; i++) { const prog = keys[msg[o++]], na = msg[o++], ac = [...msg.subarray(o, o + na)].map((k) => keys[k]); o += na; const nd = msg[o++], d = msg.subarray(o, o + nd); o += nd; if (prog === TOKEN && d[0] === 12) { assert.equal(out, null, 'one transfer in each payout'); assert.equal(ac[1], NEW); out = { to: ac[2], amount: d.readBigUInt64LE(1) }; } }
+  for (let i = 0; i < count; i++) { const prog = keys[msg[o++]], na = msg[o++], ac = [...msg.subarray(o, o + na)].map((k) => keys[k]); o += na; const nd = msg[o++], d = msg.subarray(o, o + nd); o += nd; if (prog === 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL') OWNER.set(ac[1], ac[2]); if (prog === TOKEN && d[0] === 12) { assert.equal(out, null, 'one transfer in each payout'); assert.equal(ac[1], NEW); out = { to: ac[2], amount: d.readBigUInt64LE(1) }; } }
   return { sig: b58encode(raw.subarray(1, 65)), bh, ...out };
 }
 const rpc = http.createServer(async (req, res) => {
@@ -46,7 +47,11 @@ const rpc = http.createServer(async (req, res) => {
   const { method, params } = JSON.parse(b); let result = null, error = null;
   if (C.chaos) step(int(6));
   if (method === 'getAccountInfo') { if (C.mintDown && params[0] === OLD) { res.writeHead(500); return res.end(); } result = { value: { owner: TOKEN, data: { parsed: { info: { decimals: 6, ...(params[0] === NEW && C.ext ? { extensions: C.ext } : {}) } } } } }; }
-  if (method === 'getTransaction') result = C.deps.get(params[0]) || null;
+  if (method === 'getTransaction') { const l = C.landed.get(params[0]), own = l && OWNER.get(l.to); result = C.deps.get(params[0]) || (l && !l.err ? { slot: 1, meta: { err: null, preTokenBalances: [], postTokenBalances: [{ accountIndex: 1, mint: NEW, owner: own, uiTokenAmount: { amount: (l.amount - (C.skim || 0n)).toString(), decimals: 6 } }] } } : null); }
+  if (method === 'getBalance') result = { value: C.sol ?? 1e9 };
+  if (method === 'getMultipleAccounts') result = { value: params[0].map((_, i) => (i % 2 ? { data: ['', 'base64'] } : null)) };
+  if (method === 'getMinimumBalanceForRentExemption') result = 2_157_600;
+  if (method === 'simulateTransaction') { assert.equal(params[1].sigVerify, false); const t = parse(Buffer.from(params[0], 'base64'), true); C.simmed = (C.simmed || 0) + 1; result = { value: { err: t.amount > C.bank ? { InstructionError: [3, { Custom: 1 }] } : C.badTo === t.to ? { InstructionError: [2, 'Frozen'] } : null } }; }
   if (method === 'getLatestBlockhash') { const v = C.h + 150, bh = b58encode(crypto.createHash('sha256').update(`${v}:${C.valid.size}`).digest()); C.valid.set(bh, v); result = { value: { blockhash: bh, lastValidBlockHeight: v } }; }
   if (method === 'getTokenAccountBalance') result = { value: { amount: C.bank.toString(), decimals: 6 } };
   if (method === 'getBlockHeight') result = params?.[0]?.commitment === 'finalized' ? C.h - 32 : C.h;
@@ -66,11 +71,11 @@ const rpc = http.createServer(async (req, res) => {
 after(() => rpc.close());
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swapsafe-'));
-const ENV = { DB_PATH: path.join(dir, 'a.db'), SOLANA_RPC: `http://127.0.0.1:${rpc.address().port}`, X_FEED: 'off', MIGRATION_WALLET: MW, SWAP_MINT: NEW, SWAP_WALLET_SECRET: b58encode(Buffer.concat([seed, pub])), SWAP_PRIORITY_MICROLAMPORTS: '0', SWAP_APPROVAL: 'off', SWAP_WALLET: '', NO_ENGINE: '1' };
+const ENV = { DB_PATH: path.join(dir, 'a.db'), SOLANA_RPC: `http://127.0.0.1:${rpc.address().port}`, X_FEED: 'off', MIGRATION_WALLET: MW, SWAP_MINT: NEW, SWAP_WALLET_SECRET: b58encode(Buffer.concat([seed, pub])), SWAP_PRIORITY_MICROLAMPORTS: '0', SWAP_APPROVAL: 'off', SWAP_WALLET: '', SWAP_DRY_GAP_MS: '0', NO_ENGINE: '1' };
 Object.assign(process.env, ENV);
 const migrate = await import('../src/migrate.js'), swap = await import('../src/swap.js'), store = await import('../src/db.js'), tx = await import('../src/pumptx.js');
 swap.seedSnapshot(6);
-const ataNew = (w) => tx.ata(w, NEW, TOKEN), received = (w) => C.got.get(ataNew(w)) || 0n;
+const ataNew = (w) => { const a = tx.ata(w, NEW, TOKEN); OWNER.set(a, w); return a; }, received = (w) => C.got.get(ataNew(w)) || 0n;
 const wallet = () => b58encode(crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }).subarray(-32));
 function deposit(w, amount) {
   const s = b58encode(crypto.randomBytes(64)), bal = (owner, a, i) => ({ accountIndex: i, mint: OLD, owner, uiTokenAmount: { amount: String(a), decimals: 6 } });
@@ -217,4 +222,29 @@ test('an early airdrop deposit moved to the swap line waits for approval and is 
   assert.equal(store.migratePayout(s).amount, '10000000'); swap.approve([{ deposit: s, amount: '10000000' }]); await drain();
   assert.equal(received(w), 10_000_000n); assert.equal(of(w).status, 'done'); assert.equal(received(r), 0n);
   cfg.swapApproval = false;
+});
+
+test('each payout is read back from the chain, and a wrong amount pauses swaps', async () => {
+  calm(); C.bank = SUPPLY * 3n; const a = await one(); ataNew(a.w); await drain(); await swap.processPayouts();
+  assert.equal(store.migratePayout(a.s).arrived, '1000000');
+  C.skim = 5n; const b = await one(); ataNew(b.w); await drain(); await swap.processPayouts(); C.skim = 0n;
+  assert.equal(store.migratePayout(b.s).arrived, '999995'); assert.equal(swap.paused(), true);
+  assert.equal(swap.holders(6, migrate.ui).rows.find((r) => r.wallet === b.w).status, 'problem');
+  const c = await one(); for (let i = 0; i < 3; i++) await swap.processPayouts(); assert.equal(received(c.w), 0n, 'nothing more goes out');
+  swap.setPaused(false); await drain(); assert.equal(received(c.w), 1_000_000n);
+});
+test('the dry run checks every holder still owed, and sends nothing', async () => {
+  calm(); C.bank = SUPPLY * 3n; const owed = swap.holders(6, migrate.ui).rows.filter((r) => r.status !== 'outside' && r.left !== '0'); C.simmed = 0;
+  const run = async () => { await swap.startDryRun(); while (swap.dryRun().running) await new Promise((r) => setTimeout(r, 10)); return swap.dryRun(); };
+  const sends = C.sends, bank = C.bank; let d = await run();
+  assert.equal(d.error, undefined); assert.equal(d.total, owed.length); assert.equal(C.simmed, owed.length); assert.equal(d.ok, owed.length); assert.equal(C.sends, sends); assert.equal(C.bank, bank); assert.ok(d.sol > d.sol_need, `${d.sol_need}`);
+  C.badTo = ataNew(owed[3].wallet); C.sol = 1000; d = await run(); C.badTo = null; C.sol = undefined;
+  assert.deepEqual(d.bad.map((x) => x.wallet), [owed[3].wallet]); assert.ok(d.sol < d.sol_need);
+  C.bank = 0n; d = await run(); C.bank = SUPPLY * 3n; assert.equal(d.ok, 0); assert.equal(d.have, '0');
+});
+
+test('a swap that comes in while swaps are paused, or the new token cannot be read, still joins the line', async () => {
+  calm(); C.bank = SUPPLY * 3n; swap.setPaused(true); const a = await one();
+  assert.equal(store.migrateDeposit(a.s).mode, 'swap'); for (let i = 0; i < 3; i++) await swap.processPayouts(); assert.equal(received(a.w), 0n);
+  swap.setPaused(false); await drain(); assert.equal(received(a.w), 1_000_000n);
 });

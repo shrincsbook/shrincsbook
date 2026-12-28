@@ -319,6 +319,7 @@ export const cfg = {
   swapApproval: env.SWAP_APPROVAL !== 'off',   // every swap waits for the admin's approval (/approve.html) before the new token is sent
   swapMaxPerPayout: env.SWAP_MAX_PER_PAYOUT || '',   // in new tokens; a payout above it waits for the admin
   swapPriority: Number(env.SWAP_PRIORITY_MICROLAMPORTS || 20_000),
+  swapDryGapMs: Number(env.SWAP_DRY_GAP_MS || 120),
   swapPingMs: Number(env.SWAP_PING_MS || 15_000),
   swapTickMs: Number(env.SWAP_TICK_MS || 15_000),
   // SHRINCSBOOK's launchpad and block painter

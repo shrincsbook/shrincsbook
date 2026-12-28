@@ -186,6 +186,7 @@ export function holders(oldDecimals, ui) {
   const key = { sent: 'sent', pending: 'sending', sending: 'sending', approval: 'waiting', rejected: 'down', held: 'stuck', failed: 'stuck' };
   for (const p of store.migratePayouts()) {
     const e = get(p.wallet); e.over += BigInt(p.over);
+    if (p.state === 'sent' && p.arrived !== null && p.arrived !== p.amount) e.stuck += 1n;
     if (key[p.state]) e[key[p.state]] += BigInt(p.old_amount);
     if (p.state === 'sent' && (p.sent_at || 0) >= e.at) { e.at = p.sent_at || 0; e.tx = p.tx; }
   }
@@ -205,23 +206,71 @@ export async function approvals(oldDecimals, ui) {
   const row = (p) => {
     const dep = store.migrateDeposit(p.deposit), before = store.migratePayoutsOf(p.wallet).filter((x) => x.deposit !== p.deposit && ['pending', 'sending', 'sent', 'held', 'failed'].includes(x.state));
     return { deposit: p.deposit, wallet: p.wallet, state: p.state, sent_in: ui(dep?.amount || '0', oldDecimals), snapshot: ui(store.migrateAllowance(p.wallet)?.amount || '0', oldDecimals),
-      paid_before: ui(sum(before.map((x) => x.old_amount)), oldDecimals), pays: ui(p.amount, dec), amount: p.amount, over: ui(p.over, oldDecimals), fits: fits(p, dec), tx: p.tx, error: p.error, at: p.created_at, approved_at: p.approved_at };
+      paid_before: ui(sum(before.map((x) => x.old_amount)), oldDecimals), pays: ui(p.amount, dec), amount: p.amount, over: ui(p.over, oldDecimals), fits: fits(p, dec), tx: p.tx, arrived: p.arrived === null ? null : p.arrived === p.amount, error: p.error, at: p.created_at, approved_at: p.approved_at };
   };
   const all = store.migratePayouts().filter((p) => p.state !== 'none'), waiting = all.filter((p) => p.state === 'approval');
   return { live: live() && !!m, configured: configured(), paused: paused(), approval: cfg.swapApproval, decimals: dec, swap_wallet: swapWallet(), snapshot: cfg.swapSnapshotLabel,
     available: m ? ui(await walletBalance().catch(() => '0') || '0', dec) : null, waiting_total: ui(sum(waiting.map((p) => p.amount)), dec),
-    holders: holders(oldDecimals, ui), waiting: waiting.map(row), others: all.filter((p) => p.state !== 'approval').sort((a, b) => b.updated_at - a.updated_at).slice(0, 50).map(row) };
+    dry: dry && { ...dry, need: ui(dry.need, dec), have: ui(dry.have, dec), short: BigInt(dry.have) < BigInt(dry.need) }, holders: holders(oldDecimals, ui), waiting: waiting.map(row), others: all.filter((p) => p.state !== 'approval').sort((a, b) => b.updated_at - a.updated_at).slice(0, 50).map(row) };
 }
 
 // ---- sending ----
 export function buildPayout({ from, to, mint, tokenProgram, decimals, amount, blockhash, priority = cfg.swapPriority }) {
   const k = (pubkey, writable = false, signer = false) => ({ pubkey, writable, signer });
   const data = Buffer.alloc(10); data[0] = 12; data.writeBigUInt64LE(BigInt(amount), 1); data[9] = decimals;   // TransferChecked
-  const ixs = [...tx.computeIxs(60_000, priority), tx.ataIdempotentIx(from, to, mint, tokenProgram),
+  const ixs = [...tx.computeIxs(150_000, priority), tx.ataIdempotentIx(from, to, mint, tokenProgram),
     { program: tokenProgram, keys: [k(tx.ata(from, mint, tokenProgram), true), k(mint), k(tx.ata(to, mint, tokenProgram), true), k(from, false, true)], data }];
   return tx.compile(ixs, from, blockhash);
 }
 const sigOf = (raw) => b58encode(raw.subarray(1, 65));   // one signer: compact-u16 count (1 byte), then the signature
+
+async function readBack(m) {
+  for (const p of store.unreadPayouts()) {
+    let t; try { t = await call('getTransaction', [p.tx, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0, commitment: 'confirmed' }]); } catch { return; }   // tried again next round
+    if (!t?.meta || !(t.meta.postTokenBalances || []).some((b) => b.mint === m.mint && b.owner === p.wallet)) continue;   // not there, or no balances in the answer: read again later
+    const of = (l) => (l || []).filter((b) => b.mint === m.mint && b.owner === p.wallet).reduce((s, b) => s + BigInt(b.uiTokenAmount?.amount || '0'), 0n);
+    const got = of(t.meta.postTokenBalances) - of(t.meta.preTokenBalances);
+    store.updateMigratePayout(p.deposit, { arrived: got.toString() });
+    if (got !== BigInt(p.amount)) {
+      setPaused(true); console.error(`swap: ${p.wallet} received ${got} raw, not ${p.amount} (${p.tx}). Swaps are paused.`);
+      notify(`Swaps are paused: ${p.wallet} received a different amount than you approved. Look at https://shrincsbook.net/approve.html`).catch(() => {});
+      return;
+    }
+  }
+}
+/**
+ * A dry run of what every holder is still owed: Solana is asked whether each payout, built exactly as it would be sent, would go
+ * through. Nothing is sent and nothing moves. Also: does the swap wallet hold enough tokens, and SOL for fees and new accounts?
+ */
+let dry = null;
+export const dryRun = () => dry;
+export async function startDryRun() {
+  if (dry?.running) return dry;
+  if (!configured()) return { error: 'set SWAP_MINT and SWAP_WALLET_SECRET first' };
+  const m = await newMint(), from = swapWallet();
+  const rows = store.migrateAllowances().map((a) => { const paid = sum(store.migratePayoutsOf(a.wallet).filter((p) => p.state === 'sent').map((p) => p.old_amount)), left = BigInt(a.amount) - paid; return { wallet: a.wallet, amount: convert(left > 0n ? left : 0n, oldDec, m.decimals) }; }).filter((r) => r.amount > 0n);
+  const d = dry = { running: true, at: Date.now(), total: rows.length, done: 0, ok: 0, bad: [], need: sum(rows.map((r) => r.amount)).toString(), have: '0', sol: 0, sol_need: 0, new_accounts: 0 };
+  (async () => {
+    d.have = (await call('getTokenAccountBalance', [tx.ata(from, m.mint, m.tokenProgram), { commitment: 'confirmed' }]).catch(() => null))?.value?.amount || '0';
+    d.sol = Number((await call('getBalance', [from, { commitment: 'confirmed' }]))?.value || 0);
+    let rent = 0;
+    for (let i = 0; i < rows.length; i += 100) {
+      const v = (await call('getMultipleAccounts', [rows.slice(i, i + 100).map((r) => tx.ata(r.wallet, m.mint, m.tokenProgram)), { encoding: 'base64', commitment: 'confirmed', dataSlice: { offset: 0, length: 0 } }]))?.value || [];
+      d.new_accounts += v.filter((x) => !x).length;
+    }
+    rent = Number(await call('getMinimumBalanceForRentExemption', [182]).catch(() => 2_157_600)) || 2_157_600;
+    d.sol_need = d.new_accounts * rent + rows.length * (5000 + Math.ceil(150_000 * cfg.swapPriority / 1e6)) + 1_000_000;
+    for (const r of rows) {
+      const raw = tx.unsigned(buildPayout({ from, to: r.wallet, mint: m.mint, tokenProgram: m.tokenProgram, decimals: m.decimals, amount: r.amount.toString(), blockhash: tx.SYSTEM }));
+      let v = null, why = 'Solana did not answer';
+      for (let k = 0; k < 4 && !v; k++) { try { v = (await call('simulateTransaction', [raw.toString('base64'), { encoding: 'base64', sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed' }]))?.value; } catch (e) { why = e.message; await new Promise((ok) => setTimeout(ok, 1500 * (k + 1))); } }
+      if (v && !v.err) d.ok++; else d.bad.push({ wallet: r.wallet, reason: String(v ? JSON.stringify(v.err) : why).slice(0, 160) });
+      d.done++;
+      await new Promise((ok) => setTimeout(ok, cfg.swapDryGapMs));
+    }
+  })().catch((e) => { d.error = e.message; }).finally(() => { d.running = false; d.finished = Date.now(); });
+  return d;
+}
 
 let working = false, again = false, lowWarned = 0, oldDec = 6;
 const EXPIRED = (p) => ({ state: p.attempts >= 5 ? 'failed' : 'pending', error: 'expired without landing' });
@@ -258,6 +307,8 @@ export async function processPayouts() {
         } else if (!s && height > (p.last_valid || Infinity) + 20) store.settleMigratePayout(p, EXPIRED(p));   // 20 more blocks, for a node that answers late
       }
     }
+    // each sent payout is read back: what the holder's balance of the new token really went up by
+    await readBack(m);
     if (paused()) return done;
     // nothing goes out unapproved, whatever put it in the queue
     if (cfg.swapApproval) for (const p of store.migratePayoutsIn(['pending'])) if (!p.approved_at && store.moveMigratePayout(p.deposit, 'pending', 'approval', null)) ping();

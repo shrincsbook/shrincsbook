@@ -167,8 +167,9 @@ test('paused, short of tokens, or over the per-payout cap: nothing is sent', asy
   swap.setPaused(true);
   const a = deposit(CAROL, 1_000_000_000);
   await migrate.record(a, 'page', 'swap');
-  assert.equal(store.migrateDeposit(a).mode, 'airdrop', 'while paused, deposits count for the airdrop');
-  swap.setPaused(false);
+  assert.equal(store.migrateDeposit(a).mode, 'swap', 'while paused a swap joins the line and waits');
+  const was = SENT.length; await swap.processPayouts(); assert.equal(SENT.length, was);
+  swap.setPaused(false); await swap.processPayouts(); assert.equal(SENT.length, was + 1);
   const b = deposit(CAROL, 1_000_000_000); await migrate.record(b, 'page', 'swap');
   const n = SENT.length;
   SWAPBAL = 10n; await swap.processPayouts(); assert.equal(SENT.length, n, 'swap wallet too low');

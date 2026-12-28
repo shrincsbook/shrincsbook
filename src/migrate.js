@@ -145,17 +145,16 @@ export async function record(signature, source = 'page', want = null) {
   if (!configured()) return { status: 'closed', reason: 'deposits are not open.' };
   const r = await readDeposit(signature);
   if (r.status !== 'deposit') return r;
-  let mode = want === 'airdrop' || !swap.live() ? 'airdrop' : 'swap';
+  const mode = want === 'airdrop' || !swap.configured() ? 'airdrop' : 'swap';   // while swaps are paused a swap still joins the line, and waits
   let newDec = null;
   if (mode === 'swap') newDec = (await swap.newMint().catch(() => null))?.decimals ?? null;
-  if (mode === 'swap' && newDec === null) mode = 'airdrop';   // the new token could not be read: count it for the airdrop rather than lose it
   const oldDec = mode === 'swap' ? (await mintInfo()).decimals : null;   // read first: from here on nothing waits, so the deposit and its payout are written together
   if (store.migrateDeposit(signature)) return { status: 'recorded', deposit: store.migrateDeposit(signature), payout: store.migratePayout(signature), already: true };
   store.insertMigrateDeposit({ ...r.deposit, source });
   store.setMigrateDepositMode(signature, mode);
   console.log(`migrate: ${r.deposit.wallet} deposited ${r.deposit.amount} raw (${source}, ${mode}) in ${signature.slice(0, 12)}…`);
   const dep = store.migrateDeposit(signature);
-  const payout = mode === 'swap' ? swap.enqueue(dep, oldDec, newDec) : null;
+  const payout = mode === 'swap' && newDec !== null ? swap.enqueue(dep, oldDec, newDec) : null;   // the new token could not be read just now: swap.js queues it on its next round
   return { status: 'recorded', deposit: dep, payout };
 }
 

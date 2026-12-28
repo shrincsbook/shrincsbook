@@ -494,3 +494,5 @@ export const settleMigratePayout = (p, f) => { const k = Object.keys(f); return 
 export const unqueuedSwaps = () => db.prepare("SELECT d.* FROM migrate_deposits d LEFT JOIN migrate_payouts p ON p.deposit = d.signature WHERE d.mode = 'swap' AND p.deposit IS NULL ORDER BY d.recorded_at").all();
 try { db.exec('ALTER TABLE migrate_payouts ADD COLUMN approved_at INTEGER'); } catch { /* already there */ }
 export const moveMigratePayout = (dep, from, to, approvedAt) => db.prepare('UPDATE migrate_payouts SET state = ?, approved_at = ?, attempts = 0, error = NULL, updated_at = ? WHERE deposit = ? AND state = ?').run(to, approvedAt, Date.now(), dep, from).changes === 1;
+try { db.exec('ALTER TABLE migrate_payouts ADD COLUMN arrived TEXT'); } catch { /* already there */ }   // raw amount the holder's balance went up by, read back from the chain
+export const unreadPayouts = () => db.prepare("SELECT * FROM migrate_payouts WHERE state = 'sent' AND arrived IS NULL ORDER BY sent_at DESC LIMIT 20").all();
