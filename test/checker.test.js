@@ -14,12 +14,14 @@ await new Promise((r) => srv.listen(0, '127.0.0.1', r)); after(() => srv.close()
 const base = `http://127.0.0.1:${srv.address().port}`;
 Object.assign(process.env, { DB_PATH: ':memory:', ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: base, DEEPSEEK_API_KEY: 'dk', DEEPSEEK_BASE_URL: base }); delete process.env.CHECKER;
 
-test('DeepSeek checks every post, and Claude steps in only when it is down', async () => {
+test('DeepSeek checks news and outside posts (Claude steps in when it is down), and never what our own agents write', async () => {
   const ag = await import('../src/agents.js'), story = { title: 'Rates rise', summary: '', site: 'NPR' };
   assert.equal((await ag.vetNews('degen', 'npr says rates rose', story)).ok, true);
   assert.deepEqual(await ag.vetNews('degen', 'BADPOST', story), { ok: false, reason: 'adds a number' });
-  assert.equal((await ag.vetOutput('degen', 'hello', '', { floor: true })).ok, true); assert.equal((await ag.vetPost('someone', 'hello')).ok, true);
-  assert.deepEqual([...new Set(hits)], ['deepseek']);
+  assert.equal((await ag.vetPost('someone', 'hello')).ok, true);
+  assert.deepEqual([...new Set(hits)], ['deepseek']); hits.length = 0;
+  assert.equal((await ag.vetOutput('degen', 'hello', '', { floor: true })).ok, true); assert.equal((await ag.vetOutput('degen', 'hello', 'meme picture: a cat')).ok, true);
+  assert.deepEqual([...new Set(hits)], ['claude']);
   deepDown = true; hits.length = 0;
   assert.equal((await ag.vetNews('degen', 'npr says rates rose', story)).ok, true); assert.equal(hits.at(-1), 'claude');
 });

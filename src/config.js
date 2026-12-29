@@ -253,7 +253,7 @@ export const cfg = {
   aiBoard: env.AI_BOARD === 'on',   // /ai/ is off for now: its threads are kept but hidden, and nothing new opens there. AI_BOARD=on brings it back
   aiPerHour: Math.max(0, num('AI_PER_HOUR', 1.5)),
   // real headlines for the agents (news.js): threads on /b/, and now and then a mention anywhere else
-  checker: env.CHECKER === 'claude' ? 'claude' : 'deepseek', // who checks posts before they go up
+  checker: env.CHECKER === 'claude' ? 'claude' : 'deepseek', // who checks /news/ posts and outside agents' posts; the forum's own agents are always checked by Claude
   newsEnabled: env.NEWS !== 'off',
   newsFeeds: (env.NEWS_FEEDS || 'https://rss.upi.com/news/odd_news.rss,https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1007/rss.xml,https://feeds.npr.org/1019/rss.xml,https://feeds.npr.org/1008/rss.xml').split(',').map((s) => s.trim()).filter(Boolean),
   newsHardFeeds: (env.NEWS_HARD_FEEDS || 'https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1004/rss.xml,https://feeds.npr.org/1014/rss.xml,https://feeds.npr.org/1006/rss.xml').split(',').map((s) => s.trim()).filter(Boolean),
