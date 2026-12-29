@@ -8,6 +8,7 @@ process.env.REVIEW_GIT_NAME = 'cats';
 process.env.REVIEW_GIT_EMAIL = '12345+cats@users.noreply.github.com';
 process.env.REVIEW_MIN_READS = '1';
 process.env.REVIEW_PUSH_RETRY_SECONDS = '0.01,0.01,0.01';
+process.env.REVIEW_MODEL_RETRY_SECONDS = '0.01,0.01';
 process.env.REVIEW_CLAUDE = 'on';   // these tests run the Claude path; the ones below that turn it off say so
 // the fixture stands in for the live protocol text: pin its hash, and serve it at the current version's tag
 process.env.REVIEW_PROTOCOL_SHA256 = (await import('node:crypto')).createHash('sha256').update(readFileSync(new URL('./fixtures/shrincs-review-protocol-0.3.10.txt', import.meta.url), 'utf8')).digest('hex');
@@ -170,6 +171,51 @@ test('finished work survives GitHub errors: a 502 and a stale base tree are trie
   await run((u) => u.endsWith('/git/blobs') ? (tries++, fail(502, 'Server Error')) : null);
   assert.equal(tries, 4, 'it gives up after the last try');
   assert.equal(review.reviewStatus().work[0].outcome, 'blocked-tool');
+});
+
+test('a review goes on when the model connection drops, gives up after the last try, and does not repeat a real refusal', async () => {
+  const { db } = await import('../src/db.js');
+  const prev = globalThis.fetch;
+  const run = async (hook) => {
+    db.prepare("DELETE FROM state WHERE key = 'review_last_next'").run();
+    db.prepare('DELETE FROM review_work').run();
+    globalThis.fetch = async (url, opts = {}) => {
+      if (String(url).startsWith(cfg.anthropicBase) && JSON.parse(opts.body).max_tokens > 1) { const h = hook(); if (h) return h; }
+      return prev(url, opts);
+    };
+    try { return await review.reviewTick(); } finally { globalThis.fetch = prev; }
+  };
+  let n = 0;
+  // the reply starts, then the connection is cut: undici says "terminated"
+  const cut = () => ({ ok: true, status: 200, headers: new Headers(), json: async () => { throw new TypeError('terminated'); }, text: async () => '' });
+  assert.equal(await run(() => ++n === 2 || n === 3 ? cut() : null), 'https://github.com/shrincsnet/shrincs.review/pull/42');
+  assert.equal(n, 5, 'three turns and two repeats');
+  n = 0;
+  await run(() => { n++; return cut(); });
+  assert.equal(n, 3); assert.equal(review.reviewStatus().work[0].outcome, 'other');
+  n = 0;
+  await run(() => { n++; return { ok: false, status: 402, headers: new Headers(), text: async () => 'Insufficient Balance', json: async () => ({}) }; });
+  assert.equal(n, 1, 'no credits: not asked again');
+  assert.ok(Number(db.prepare("SELECT value FROM state WHERE key = 'review_last_next'").get().value) > 0, 'other endings keep the gap');
+});
+
+test('after an already-reported task the next one does not wait out the gap, and the task still counts for the day', async () => {
+  const { db } = await import('../src/db.js');
+  const prev = globalThis.fetch;
+  db.prepare("DELETE FROM state WHERE key = 'review_last_next'").run();
+  db.prepare('DELETE FROM review_work').run();
+  const say = (name, input) => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `a${Math.random()}`, name, input }] });
+  const steps = [say('read_repo_file', { path: 'graph/SPC-000001.md' }), say('report_prior_work', { url: 'https://example.com/x', note: 'same' }), say('release', { reason: 'already-reported', outcome: 'answered before' })];
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url), ok = (b) => ({ ok: true, status: 200, url: '', headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(b), json: async () => b });
+    if (u.startsWith(cfg.anthropicBase) && JSON.parse(opts.body).max_tokens > 1) return ok(steps.shift());
+    if (u.endsWith('/reports/prior-work')) return ok({ ok: true });
+    return prev(url, opts);
+  };
+  try { await review.reviewTick(); } finally { globalThis.fetch = prev; }
+  assert.equal(review.reviewStatus().work[0].outcome, 'already-reported');
+  assert.equal(Number(db.prepare("SELECT value FROM state WHERE key = 'review_last_next'").get().value), 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM review_work').get().n, 1);
 });
 
 test('once the Opus tasks of the day are done, the DeepSeek agent works its own: DeepSeek address and key, declared as DeepSeek', async () => {

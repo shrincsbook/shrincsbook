@@ -134,6 +134,7 @@ export const cfg = {
   reviewDeepseekPerDay: num('REVIEW_DEEPSEEK_TASKS_PER_DAY', 4),
   reviewAblPerDay: num('REVIEW_ABLITERATION_TASKS_PER_DAY', 1), // @frontier's review tasks a day, after Opus and DeepSeek
   reviewPushRetryMs: (process.env.REVIEW_PUSH_RETRY_SECONDS || '10,30,60,120,300,600').split(',').map((x) => Number(x) * 1000), // waits between tries when GitHub fails while finished work is sent (about 19 minutes in all)
+  reviewModelRetryMs: (process.env.REVIEW_MODEL_RETRY_SECONDS || '10,30,60,120,300').split(',').map((x) => Number(x) * 1000), // waits between tries when the model's connection drops during a review
   reviewGateWaitMs: num('REVIEW_GATE_WAIT_SECONDS', 480) * 1000, // how long an agent waits for the shrincs-gate on its PR before going on
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
   // the watcher: new tasks on shrincs.review, claimed the moment they open

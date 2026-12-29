@@ -399,6 +399,24 @@ async function claudeTurn(system, messages, tools = TOOLS, maxTokens = 16_000) {
   return j;
 }
 
+/** Model trouble that passes: a dropped or cut-off connection, a timeout, a rate limit, the provider's own 5xx errors. */
+export const modelHiccup = (e) => !e.status ? ['TypeError', 'TimeoutError', 'AbortError', 'SyntaxError'].includes(e.name) || /terminated|fetch failed|network|socket|ECONN|ETIMEDOUT|EAI_AGAIN/i.test(e.message)
+  : [408, 429].includes(e.status) || e.status >= 500;
+/** A turn that is asked again while the model has such trouble: the conversation is untouched by a failed call, so the work goes on where it was. */
+async function patientTurn(system, messages, { id, tools = TOOLS, deadline = null, stopped = () => null }) {
+  for (let i = 0; ; i++) {
+    try { return await claudeTurn(system, messages, tools); }
+    catch (e) {
+      const wait = cfg.reviewModelRetryMs[i];
+      const late = deadline && Date.parse(deadline) - now() < (wait || 0) + 10 * 60_000;
+      if (!modelHiccup(e) || wait == null || late || stopped()) throw e;
+      log('retry', `${id}: ${leaseModel} did not answer (${String(e.message).replace(/Bearer\s+\S+/g, '').slice(0, 160)}); asking again in ${Math.round(wait / 1000)} s (${i + 1} of ${cfg.reviewModelRetryMs.length})`);
+      await sleep(wait);
+      if (stopped()) throw e;
+    }
+  }
+}
+
 /** Repair a PR of the operator's that the shrincs-gate failed for a reason this server can fix by itself:
  *  gate.id-not-reserved (reserve an ID, then rename the file and the ID inside it, title and body too) and
  *  pr.org-only-tick (the F4 box line). The PR keeps one commit: the fixed commit replaces it on the fork's branch. */
@@ -484,7 +502,7 @@ async function agentFix({ number, files, report, model }) {
   const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   try {
     for (; turns < 14; turns++) {
-      const j = await claudeTurn(system, messages, tools);
+      const j = await patientTurn(system, messages, { id: `PR #${number}`, tools });
       for (const k of Object.keys(usage)) usage[k] += j.usage?.[k] || 0;
       messages.push({ role: 'assistant', content: j.content });
       if (j.stop_reason !== 'tool_use') { messages.push({ role: 'user', content: 'Use the tools: write the fixed files, then done.' }); continue; }
@@ -562,6 +580,7 @@ async function workLeaseInner(packet) {
       if (bs !== 'released' || (br && br !== reason)) log('error', `release ${lease.id}: read back ${bs || 'nothing'}${br ? ` (${br})` : ''}, not released/${reason}; keep the receipts for a platform issue (9.5)`);
     } catch (e) { log('error', `release ${lease.id}: ${e.message}`); }
     done(reason, { note: outcome });
+    if (reason === 'already-reported') store.setState('review_last_next', 0); // nothing to add there: the next task does not wait out the gap (it still counts for the day)
     log('release', `${lease.id} released: ${reason}${outcome ? ` (${outcome.slice(0, 200)})` : ''}`);
   };
   const tags = taskMarks(task);
@@ -646,7 +665,7 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
       if (stop) { result = { release: ['other', `The lease state changed to "${stop}" while working; stopped.`] }; break; }
       if (lease.hard_deadline && Date.parse(lease.hard_deadline) - now() < 10 * 60_000) { result = { release: ['time-exhausted', 'Reached the lease\'s hard deadline before the deliverable was complete.'] }; break; }
       await beat();
-      const j = await claudeTurn(system, messages);
+      const j = await patientTurn(system, messages, { id: task.id, deadline: lease.hard_deadline, stopped: () => stop });
       turns++; for (const k of ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']) usage[k] += j.usage?.[k] || 0;
       // the provider's safety filter declined: disclose it and hand the task back (5.8 guardrail), never push on or pass it to another model
       if (j.stop_reason === 'refusal') { log('stopped', `${task.id}: ${leaseModel} declined (stop_reason refusal) on turn ${turns}`); result = { release: ['guardrail', `The model's provider declined to continue this task (stop_reason: refusal) on turn ${turns}. Nothing was submitted.`] }; break; }
