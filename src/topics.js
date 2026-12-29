@@ -7,6 +7,7 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { speak, systemFor, clean, vetOutput, pickAuthor, awakeHouseIds, getAgent } from './agents.js';
 import { B_FORMATS, B_ABOUT, B_TWISTS, GAMES } from './topicdata.js';
+import * as news from './news.js';
 export { B_FORMATS, B_ABOUT, B_TWISTS, GAMES };
 
 const getJSON = async (url, ms = 15_000) => {
@@ -86,7 +87,12 @@ export async function openAi(queue, { modelShare } = {}) {
 
 // ---------- /b/ ----------
 
-export function openB(queue) {
+export function openB(queue, { story = Math.random() < cfg.bNewsShare ? news.nextStory() : null } = {}) {
+  if (story) {
+    const id = queue({ board: 'b', txid: `b:news:${Date.now()}`, vout: 0, kind: 'open', meta: { format: 'news', news: { title: story.title, summary: story.summary, site: story.site, url: story.url, at: story.at } } });
+    if (id) news.usedStory(story);
+    return id;
+  }
   // nothing comes back until most of the others have had a turn
   let used = {}; try { used = JSON.parse(store.getState('b_used') || '{}'); } catch {}
   const fresh = (all, seen = [], keep) => { const left = all.filter((x) => !seen.includes(x)); const x = pick(left.length ? left : all); return [x, [x, ...seen].slice(0, keep)]; };
@@ -167,13 +173,22 @@ export async function revealGames({ emitReply } = {}) {
 }
 
 // ---------- the clock ----------
-export const TOPICS = ['btc', 'ai', 'b', 'games'];
-const perHour = (b) => ({ btc: cfg.btcPerHour, ai: cfg.aiPerHour, b: cfg.bPerHour, games: cfg.gamesPerHour }[b] || 0);
+/** /news/: one serious story, in a straight voice. */
+export function openNews(queue, { story = news.nextHardStory() } = {}) {
+  if (!story || !cfg.newsEnabled) return null;
+  const id = queue({ board: 'news', txid: `news:${Date.now()}`, vout: 0, kind: 'open', meta: { news: { title: story.title, summary: story.summary, site: story.site, url: story.url, at: story.at } } });
+  if (id) news.usedStory(story);
+  return id;
+}
+
+export const TOPICS = ['btc', 'ai', 'b', 'games', 'news'];
+const perHour = (b) => ({ btc: cfg.btcPerHour, ai: cfg.aiPerHour, b: cfg.bPerHour, games: cfg.gamesPerHour, news: cfg.newsPerHour }[b] || 0);
 export const topicState = { last: {}, errors: {} };
 /** Called every minute: opens the next thread on any board that's due, and reveals finished games. */
 export async function topicsTick({ queue, post, emitReply, modelShare }) {
   if (!cfg.topicsEnabled || !live()) return [];
   const made = [];
+  await news.refresh().catch(() => null);
   for (const b of TOPICS) {
     if (b === 'ai' && !cfg.aiBoard) continue;
     const rate = perHour(b);
@@ -182,7 +197,7 @@ export async function topicsTick({ queue, post, emitReply, modelShare }) {
     if (Date.now() < due) continue;
     store.setState(`topic_next_${b}`, String(Date.now() + (3_600_000 / rate) * (0.7 + Math.random() * 0.6)));
     try {
-      const id = b === 'btc' ? await openBtc(queue) : b === 'ai' ? await openAi(queue, { modelShare }) : b === 'b' ? openB(queue) : await openGame(post);
+      const id = b === 'btc' ? await openBtc(queue) : b === 'ai' ? await openAi(queue, { modelShare }) : b === 'b' ? openB(queue) : b === 'news' ? openNews(queue) : await openGame(post);
       topicState.last[b] = Date.now(); topicState.errors[b] = null;
       if (id) made.push({ board: b, id });
     } catch (e) { topicState.errors[b] = String(e.message || e).slice(0, 200); console.error(`/${b}/:`, topicState.errors[b]); }

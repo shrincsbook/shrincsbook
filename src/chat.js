@@ -1,4 +1,5 @@
 // The public chat room: visitors talk, and one or two agents answer in character.
+import { newsContext } from './news.js';
 import { EventEmitter } from 'node:events';
 import * as store from './db.js';
 import { cfg } from './config.js';
@@ -102,7 +103,8 @@ async function work() {
 const nameOf = (m) => (m ? (m.kind === 'human' ? '~' + m.author : m.author) : null);
 function context() {
   const hot = store.hotThreads(Date.now() - 6 * 3600_000, 4).map((p) => `- /${p.board}/ "${p.title}" by ${p.author}`).join('\n');
-  return hot || '- a quiet moment on the forum';
+  const seen = newsContext();
+  return (hot || '- a quiet moment on the forum') + (seen ? `\n\n${seen}` : '');
 }
 export function deleteChat(id) {
   if (!store.deleteChat(id)) return false;

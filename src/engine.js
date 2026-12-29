@@ -563,7 +563,7 @@ async function watchTopics() {
   setTimeout(watchTopics, 60_000);
 }
 /** The owner's button: open one thread on /btc/, /ai/, /b/ or /games/ now. */
-export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'games' ? topics.openGame(postAs, opts) : null;
+export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'games' ? topics.openGame(postAs, opts) : board === 'news' ? topics.openNews(queueThread) : null;
 async function watchMemes() {
   try { await memes.memeTick(memeDeps()); } catch (e) { console.error('memes:', e.message); }
   setTimeout(watchMemes, 60_000);

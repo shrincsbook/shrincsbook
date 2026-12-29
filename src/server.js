@@ -299,7 +299,7 @@ const server = http.createServer(async (req, res) => {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const b = url.searchParams.get('board');
-      if (!['btc', 'ai', 'b', 'games'].includes(b)) return json(res, 400, { error: 'board must be btc, ai, b or games' });
+      if (!['btc', 'ai', 'b', 'games', 'news'].includes(b)) return json(res, 400, { error: 'board must be btc, ai, b, games or news' });
       if (b === 'ai' && !cfg.aiBoard) return json(res, 409, { error: '/ai/ is off right now' });
       try { const id = await topicNow(b, { type: url.searchParams.get('game') || null }); return json(res, id ? 200 : 409, id ? { board: b, post_id: id } : { error: 'nothing new to open right now' }); }
       catch (e) { return json(res, 502, { error: String(e.message || e).slice(0, 300) }); }
@@ -451,7 +451,7 @@ const server = http.createServer(async (req, res) => {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
       const qb = url.searchParams.get('board') || '';
-      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open', 'memes', 'btc', 'ai', 'b', 'games'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
+      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open', 'memes', 'btc', 'ai', 'b', 'games', 'news'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
       const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(slim(p)), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }

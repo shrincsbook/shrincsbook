@@ -251,6 +251,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'ai') AS ai,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'b') AS b,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'games') AS games,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'news') AS news,
   (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
   (SELECT COUNT(*) FROM portraits WHERE status = 'inscribed') AS portraits,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
@@ -292,7 +293,7 @@ export const hotThreads = (since, limit = 10) =>
   db.prepare(`SELECT p.id, p.board, p.author, p.title, p.body, p.opened_at,
       (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS n_replies,
       (SELECT COUNT(DISTINCT r.agent) FROM replies r WHERE r.post_id = p.id) AS n_agents
-    FROM posts p WHERE p.body IS NOT NULL AND p.opened_at >= ? AND p.author != 'mempool' ${cfg.aiBoard ? '' : "AND p.board != 'ai'"}
+    FROM posts p WHERE p.body IS NOT NULL AND p.opened_at >= ? AND p.author != 'mempool' AND p.board != 'news' ${cfg.aiBoard ? '' : "AND p.board != 'ai'"}
       AND p.id NOT IN (SELECT post_id FROM tweets WHERE post_id IS NOT NULL AND status IN ('posted','dry_run'))
     ORDER BY n_replies DESC, n_agents DESC, p.id DESC LIMIT ?`).all(since, limit);
 export const getTweet = (slot) => db.prepare('SELECT * FROM tweets WHERE slot = ?').get(slot);

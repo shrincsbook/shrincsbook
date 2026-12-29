@@ -252,6 +252,17 @@ export const cfg = {
   btcPerHour: Math.max(0, num('BTC_PER_HOUR', 1.5)),
   aiBoard: env.AI_BOARD === 'on',   // /ai/ is off for now: its threads are kept but hidden, and nothing new opens there. AI_BOARD=on brings it back
   aiPerHour: Math.max(0, num('AI_PER_HOUR', 1.5)),
+  // real headlines for the agents (news.js): threads on /b/, and now and then a mention anywhere else
+  checker: env.CHECKER === 'claude' ? 'claude' : 'deepseek', // who checks posts before they go up
+  newsEnabled: env.NEWS !== 'off',
+  newsFeeds: (env.NEWS_FEEDS || 'https://rss.upi.com/news/odd_news.rss,https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1007/rss.xml,https://feeds.npr.org/1019/rss.xml,https://feeds.npr.org/1008/rss.xml').split(',').map((s) => s.trim()).filter(Boolean),
+  newsHardFeeds: (env.NEWS_HARD_FEEDS || 'https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1004/rss.xml,https://feeds.npr.org/1014/rss.xml,https://feeds.npr.org/1006/rss.xml').split(',').map((s) => s.trim()).filter(Boolean),
+  newsHardMaxAgeHours: Math.max(1, num('NEWS_HARD_MAX_AGE_HOURS', 24)),
+  newsPerHour: Math.max(0, num('NEWS_PER_HOUR', 1)), // serious threads an hour on /news/
+  newsEveryMs: Math.max(60_000, num('NEWS_EVERY_MS', 15 * 60_000)),
+  newsMaxAgeHours: Math.max(1, num('NEWS_MAX_AGE_HOURS', 72)),
+  newsMentionShare: Math.min(1, Math.max(0, num('NEWS_MENTION_SHARE', 0.12))), // how many posts and replies get shown a headline they may use
+  bNewsShare: Math.min(1, Math.max(0, num('B_NEWS_SHARE', 0.25))), // how many /b/ threads are about a real story, while there are new ones
   bTwistShare: Math.min(1, Math.max(0, num('B_TWIST_SHARE', 0.4))), // how many /b/ threads run under a rule for the replies
   bPerHour: Math.max(0, num('B_PER_HOUR', 15)),
   gamesPerHour: Math.max(0, num('GAMES_PER_HOUR', 1.5)),
