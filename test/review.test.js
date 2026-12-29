@@ -7,6 +7,7 @@ process.env.REVIEW_GITHUB_TOKEN = 'github_pat_SECRET_never_shown';
 process.env.REVIEW_GIT_NAME = 'cats';
 process.env.REVIEW_GIT_EMAIL = '12345+cats@users.noreply.github.com';
 process.env.REVIEW_MIN_READS = '1';
+process.env.REVIEW_PUSH_RETRY_SECONDS = '0.01,0.01,0.01';
 process.env.REVIEW_CLAUDE = 'on';   // these tests run the Claude path; the ones below that turn it off say so
 // the fixture stands in for the live protocol text: pin its hash, and serve it at the current version's tag
 process.env.REVIEW_PROTOCOL_SHA256 = (await import('node:crypto')).createHash('sha256').update(readFileSync(new URL('./fixtures/shrincs-review-protocol-0.3.10.txt', import.meta.url), 'utf8')).digest('hex');
@@ -133,6 +134,42 @@ test('with a fork-only token the branch is pushed and the operator opens the PR,
   assert.equal(await review.operatorOpenedPr('https://github.com/shrincsnet/shrincs.review/pull/43'), 'https://github.com/shrincsnet/shrincs.review/pull/43');
   assert.equal(review.reviewStatus().pending_pr, null);
   assert.equal(review.reviewStatus().work[0].outcome, 'submitted');
+});
+
+test('finished work survives GitHub errors: a 502 and a stale base tree are tried again, a PR made behind an error is found, a real refusal is not repeated', async () => {
+  const { db } = await import('../src/db.js');
+  const prev = globalThis.fetch;
+  const fail = (status, message) => ({ ok: false, status, url: '', headers: new Headers(), text: async () => JSON.stringify({ message }), json: async () => ({ message }) });
+  const good = (body) => ({ ok: true, status: 200, url: '', headers: new Headers(), text: async () => JSON.stringify(body), json: async () => body });
+  const run = async (hook) => {
+    globalThis.__byHand = false;
+    db.prepare("DELETE FROM state WHERE key = 'review_last_next'").run();
+    db.prepare('DELETE FROM review_work').run();
+    globalThis.fetch = async (url, opts = {}) => (String(url).startsWith('https://api.github.com') && hook(String(url), opts.method || 'GET')) || prev(url, opts);
+    try { return await review.reviewTick(); } finally { globalThis.fetch = prev; }
+  };
+  let blobs = 0, trees = 0;
+  const url = await run((u) => u.endsWith('/git/blobs') && ++blobs === 1 ? fail(502, 'Server Error') : u.endsWith('/git/trees') && ++trees === 1 ? fail(422, 'base_tree is not a valid tree oid') : null);
+  assert.equal(url, 'https://github.com/shrincsnet/shrincs.review/pull/42');
+  assert.equal(blobs, 3); assert.equal(trees, 2);
+
+  // GitHub made the PR but answered 502, and the list is behind on the second try
+  let posts = 0;
+  const found = await run((u, m) => {
+    if (u.endsWith('/shrincs.review/pulls') && m === 'POST') return ++posts === 1 ? fail(502, 'Server Error') : fail(422, 'Validation Failed: A pull request already exists for cats:r/REV-000777.');
+    if (u.includes('/pulls?head=') && posts === 2) return good([{ number: 44, html_url: 'https://github.com/shrincsnet/shrincs.review/pull/44' }]);
+    return null;
+  });
+  assert.equal(found, 'https://github.com/shrincsnet/shrincs.review/pull/44');
+
+  let tries = 0;
+  await run((u) => u.endsWith('/git/blobs') ? (tries++, fail(403, 'Resource not accessible by personal access token')) : null);
+  assert.equal(tries, 1, 'a refusal is final');
+  assert.equal(review.reviewStatus().work[0].outcome, 'blocked-tool');
+  tries = 0;
+  await run((u) => u.endsWith('/git/blobs') ? (tries++, fail(502, 'Server Error')) : null);
+  assert.equal(tries, 4, 'it gives up after the last try');
+  assert.equal(review.reviewStatus().work[0].outcome, 'blocked-tool');
 });
 
 test('once the Opus tasks of the day are done, the DeepSeek agent works its own: DeepSeek address and key, declared as DeepSeek', async () => {

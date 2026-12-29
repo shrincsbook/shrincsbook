@@ -180,7 +180,7 @@ async function gh(method, path, body) {
     body: body == null ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
   const text = await r.text();
   let j = null; try { j = JSON.parse(text); } catch {}
-  if (!r.ok) { const e = new Error(`github ${method} ${path.replace(/\?.*/, '')} ${r.status}: ${(j?.message || text).slice(0, 200)}`); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error(`github ${method} ${path.replace(/\?.*/, '')} ${r.status}: ${(j?.message || text).slice(0, 200)}`); e.status = r.status; e.detail = text.slice(0, 1000); throw e; }
   return j;
 }
 /** Real write test on the operator's fork: one commit on a throwaway branch, deleted right away. Nothing goes to shrincsnet. */
@@ -229,9 +229,32 @@ async function openPr({ login, branch, title, body, message, files }) {
     const pr = await gh('POST', `/repos/${REPO}/pulls`, { title, head: `${login}:${branch}`, base: 'main', body, maintainer_can_modify: false });
     return { pr_url: pr.html_url, number: pr.number };
   } catch (e) {
+    // an earlier try may have made the PR although GitHub answered with an error: use that one
+    if (e.status === 422 && /already exists/i.test(e.detail || e.message)) {
+      const made = await gh('GET', `/repos/${REPO}/pulls?head=${encodeURIComponent(`${login}:${branch}`)}&state=open`);
+      if (made?.length) return { pr_url: made[0].html_url, number: made[0].number };
+    }
     // 4.1 a: a fine-grained token for the fork can push but cannot open a PR in shrincsnet: the operator opens it in the browser
     if ([403, 404, 422].includes(e.status)) return { pr_url: null, by_hand: true, compare: `https://github.com/${REPO}/compare/main...${login}:shrincs.review:${branch}?expand=1&title=${encodeURIComponent(title)}`, error: e.message };
     throw e;
+  }
+}
+
+/** GitHub trouble that passes: no answer, its own 5xx errors, rate limits, and a fork that does not have upstream's newest tree yet. */
+export const githubHiccup = (e) => !e.status ? e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed|network|socket|ECONN|ETIMEDOUT|EAI_AGAIN/i.test(e.message)
+  : e.status >= 500 || e.status === 429 || (e.status === 403 && /rate limit/i.test(e.message)) || (e.status === 422 && /base_tree|tree oid/i.test(e.message));
+/** openPr, tried again from the start (fresh upstream main) while GitHub has trouble: finished work is not given up over one error. */
+async function openPrPatiently(pr, { id, deadline = null, stopped = () => null }) {
+  for (let i = 0; ; i++) {
+    try { return await openPr(pr); }
+    catch (e) {
+      const wait = cfg.reviewPushRetryMs[i];
+      const late = deadline && Date.parse(deadline) - now() < (wait || 0) + 5 * 60_000;
+      if (!githubHiccup(e) || wait == null || late || stopped()) throw e;
+      log('retry', `${id}: GitHub did not take the finished work (${e.message.replace(/Bearer\s+\S+/g, '').slice(0, 160)}); trying again in ${Math.round(wait / 1000)} s (${i + 1} of ${cfg.reviewPushRetryMs.length})`);
+      await sleep(wait);
+      if (stopped()) throw e;
+    }
   }
 }
 
@@ -724,7 +747,7 @@ Honesty, always: notes, outcomes and PRs are public and permanent under the oper
             const sub = { ...i, body: withOrgTick(i.body) };
             const message = `${String(sub.commit_subject).split('\n')[0].slice(0, 120)}\n\nAgent: shrincsbook-lab/${leaseModel}\nTask: ${sub.task_trailer}\nSigned-off-by: ${cfg.reviewGitName} <${cfg.reviewGitEmail}>`;
             let pr = null;
-            try { pr = await openPr({ login, branch: sub.branch, title: String(sub.title), body: String(sub.body), message, files: [...files] }); }
+            try { pr = await openPrPatiently({ login, branch: sub.branch, title: String(sub.title), body: String(sub.body), message, files: [...files] }, { id: task.id, deadline: lease.hard_deadline, stopped: () => stop }); }
             catch (e) { result = { release: ['blocked-tool', `The deliverable was ready but the branch could not be pushed: ${e.message.replace(/Bearer\s+\S+/g, '')}`] }; out = 'could not push'; }
             if (pr?.by_hand) { result = { byHand: { pr, sub } }; out = 'pushed; the operator opens the PR'; }
             else if (pr) {
