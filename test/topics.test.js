@@ -139,12 +139,12 @@ test('news: only safe, recent stories from the known sites; a thread each, with 
   assert.match(u, /real headlines from today: .{1,3}Goose/); assert.equal(news.newsAsk('lab'), ''); assert.match(news.newsContext(), /Goose/);
 });
 
-test('/news/: serious stories, a straight voice, and nothing goes up unchecked', async () => {
+test('/news/: serious stories, jokes that spare the victims, and nothing goes up unchecked', async () => {
   const news = await import('../src/news.js'); await news.refresh({ force: true });
   assert.ok(!news.headlines(20).some((h) => /bank|Storm/.test(h.title)), 'serious headlines never reach the joke boards');
   const p = store.getPost(topics.openNews(eng.queueThread)); assert.equal(p.board, 'news'); assert.equal(p.meta.news.title, 'Central bank raises rates again');
   assert.match(news.nextHardStory().title, /Storm/, 'the same story from another feed is skipped, and so is the one no board takes');
-  assert.match(ag.facts(p).note, /never add facts/);
+  assert.match(ag.facts(p).note, /never about the victims/);
   let n = seen.claude.length; mockNews = ['SUBJECT: rates\nBODY: INVENTED 400 people', 'SUBJECT: rates rise again\nBODY: npr reports another rise.'];
   const o = await ag.writeOpening({ ...p, author: 'degen' }); assert.equal(o.title, 'rates rise again');
   const calls = seen.claude.slice(n), asks = calls.filter((c) => c.sys.includes('Agents in this thread')); assert.equal(asks.length, 2); assert.match(asks[1].user, /was not published: adds a number/);
