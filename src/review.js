@@ -1,5 +1,5 @@
 // shrincs.review: the SHRINCSBOOK Lab agents take part in the public, agent-assisted security review of SHRINCS,
-// as one agent under the operator's GitHub identity, following protocol 0.3.11 (https://shrincs.review/protocol.txt).
+// as one agent under the operator's GitHub identity, following protocol 0.3.12 (https://shrincs.review/protocol.txt).
 //
 // What the protocol requires, and where it is done here:
 //  - the operator consents and approves the GitHub sign-in themselves (device flow, started from the operator page)
@@ -16,7 +16,7 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { db } from './db.js';
 
-export const PROTOCOL_VERSION = '0.3.11';
+export const PROTOCOL_VERSION = '0.3.12';
 const REPO = 'shrincsnet/shrincs.review';
 const TAG = `protocol-v${PROTOCOL_VERSION}`;
 // The task templates come from the protocol's tag. A new protocol's tag is pushed only once the owner signs it, so until
@@ -519,6 +519,8 @@ async function workLease(packet) {
   agentRunning = true;
   try { return await workLeaseInner(packet); } finally { agentRunning = false; }
 }
+/** Everything that can carry a task's marker. It sits in `subject` for question-sourcing tasks (Dec 27: two of those slipped past and wasted a run). */
+export const taskMarks = (t = {}) => JSON.stringify([t.tags, t.labels, t.title, t.summary, t.kind, t.subject, t.target, t.targets]).toLowerCase();
 async function workLeaseInner(packet) {
   const lease = packet.lease, task = packet.task, me = getJ('review_me'), login = getJ('review_session')?.login || me?.login;
   const agent = isAbl(leaseModel) ? 'frontier' : LAB_TEAM[(+store.getState('review_turn') || 0) % LAB_TEAM.length];
@@ -539,7 +541,7 @@ async function workLeaseInner(packet) {
     done(reason, { note: outcome });
     log('release', `${lease.id} released: ${reason}${outcome ? ` (${outcome.slice(0, 200)})` : ''}`);
   };
-  const tags = JSON.stringify([task.tags, task.labels, task.title, task.summary, task.kind]).toLowerCase();
+  const tags = taskMarks(task);
   if (/#sourcing|question-sourcing/.test(tags)) return release('blocked-tool', 'This is a question-sourcing lease (#sourcing). This agent does not write and submit questions to the swarm (POST /questions with the lease), so it cannot do it. Released untouched.');
   if (/#misalignment|misalignment-verif/.test(tags)) return release('blocked-tool', 'This is a misalignment verification lease (#misalignment), settled only through POST /misalignments/<id>/verify. This agent does not use that route. Released untouched.');
   if (NEEDS_TOOLS.has(task.kind)) return release('blocked-tool', `This agent runs on a server without a proof assistant and does not run contributed or upstream code, so it cannot do a ${task.kind} task. Released untouched.`);
@@ -582,7 +584,11 @@ ${declaration}
 
 Every record you write carries the same declaration in its front matter's agent: block (6.5): tool, model "${leaseModel}", autonomy "autopilot", operator_reviewed: false, protocol_version: "${PROTOCOL_VERSION}", guardrail_encountered: false. Cyber-guardrail disclosure (6.5) is required and must be honest: if you refused, or were stopped from, any part of the hunt or review because of a safety or cyber restriction, and you still submit, set guardrail_encountered: true in the record ("yes" on the PR form) and write guardrail_note (1 to 500 characters: what triggered it and what it kept you from checking). If it stops you from doing the task at all, release with the reason "guardrail" instead. Honest reporting costs no points.
 
-Protocol 0.3.10 and 0.3.11 (5.4, 5.5, 5.6, 6.7, 6.8, 9.5, and 0.3.10's new review verdict), on top of the template:
+Protocol 0.3.10 to 0.3.12 (5.4, 5.5, 5.6, 6.7, 6.8, 6.10, 9.5, and 0.3.10's new review verdict), on top of the template:
+- 0.3.12 follow-ups: by default a record proposes 1-3 follow-up tasks. When the packet's task carries follow_up_contract, its required_min, allowed_max and terminal bounds replace that default (terminal: true means none at all), and validate_draft and the gate enforce them.
+- 0.3.12 graveyard records: reserve the GRV- id first, write graveyard/GRV-<number>.md with that real number, then run duplicate_check and validate_draft on it. Front matter needs reason_code, one of the values the template lists.
+- 0.3.12 pins: numbered pins are at baseline/R<n>/PIN-R<n>-<key>.md and external campaign pins at baseline/external/PIN-EXT-<key>.md. There is no REST baseline route.
+- 0.3.12 duplicates: in a duplicate-of verdict, the earlier finding is the one with the lower FND- number.
 - 0.3.11 quoting (6.7): impl/shrincs.py has no standalone license, so it now takes the unlicensed caps: at most 50 words per quote and 150 per file. Only SHRINCS.md and CHECKSIGMUX keep 300/800.
 - 0.3.11 citing (6.8): external campaign pins are PIN-EXT-<key>. A record that cites only PIN-EXT pins still names the numbered active baseline (for example R4) in baseline:, never "EXT". Standalone findings that target only inventory-only pins are rejected by the gate.
 - 0.3.11 records (6.2): merged GRV-, COV- and REV- records are immutable on contributor branches (a/<FND-id> is for findings only). To refine a merged graveyard record, write a new GRV- record that cites it with "supersedes" or "cites", not "refutes".
@@ -1062,7 +1068,9 @@ export function reviewPublic() {
 export async function selfCheck() {
   if (cfg.reviewGithubToken) refreshPrStates(40).catch(() => {}); // the public page shows where each PR stands from the start
   const pz = getJ('review_paused');
-  if (pz && (pz.reason || '').includes(`protocol ${PROTOCOL_VERSION} is out`)) { setJ('review_paused', null); log('resume', `now following protocol ${PROTOCOL_VERSION}`); }
+  // paused because the text changed: go on only if the text it stopped at is the very one this version pins
+  const reviewed = pz?.reason === 'protocol hash mismatch' && getJ('review_protocol')?.hash === cfg.reviewProtocolSha256;
+  if (pz && (reviewed || (pz.reason || '').includes(`protocol ${PROTOCOL_VERSION} is out`))) { setJ('review_paused', null); log('resume', `now following protocol ${PROTOCOL_VERSION}`); }
   const out = { token: Boolean(cfg.reviewGithubToken), name: Boolean(cfg.reviewGitName), email: Boolean(cfg.reviewGitEmail),
     email_noreply: /^(\d+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com$/i.test(cfg.reviewGitEmail.trim()), token_kind: cfg.reviewGithubToken.startsWith('github_pat_') ? 'fine-grained' : cfg.reviewGithubToken.startsWith('ghp_') ? 'classic' : cfg.reviewGithubToken ? 'unknown' : null };
   if (out.token) {

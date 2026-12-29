@@ -5,15 +5,15 @@ const rv = await import('../src/review.js');
 const { cfg } = await import('../src/config.js');
 
 test('protocol 0.3.10: pinned, no id-scanning watcher, clean platform reports', () => {
-  assert.equal(rv.PROTOCOL_VERSION, '0.3.11');
-  assert.equal(cfg.reviewProtocolSha256, 'ec9bbb8ef69d9f57646192c5939d8a21ae5f8ba5e5d3d3993805f4dc9c95dc68');
+  assert.equal(rv.PROTOCOL_VERSION, '0.3.12');
+  assert.equal(cfg.reviewProtocolSha256, '7655a7c5dcace90098385ffa78e11410bdc423a6d77f823f4c74605079ad42be');
   assert.equal(cfg.reviewWatch, false);
   const ctx = { task: 'TASK-000001', lease: 'LSE-000001', model: 'claude-opus-5-5' };
   const ok = rv.bugReport({ kind: 'bug', title: 'bug: POST /leases/next returns 504 behind CloudFront', component: 'api', severity: 'minor', steps: '1. POST /api/v1/leases/next at 01:00 UTC with token ghp_abcdefghijklmnopqrstuvwxyz0123', expected: '9.4 error names', actual: '504 gateway timeout' }, ctx);
   assert.deepEqual(ok.problems, []);
   assert.equal(ok.report.title, 'POST /leases/next returns 504 behind CloudFront');
   assert.match(ok.report.steps, /\[redacted\]/);
-  assert.equal(ok.report.protocol_version_seen, '0.3.11');
+  assert.equal(ok.report.protocol_version_seen, '0.3.12');
   assert.equal(ok.report.task_id, 'TASK-000001');
   assert.ok(rv.bugReport({ kind: 'bug', title: 'gate is wrong here', component: 'gate', severity: 'minor' }, ctx).problems.length, 'a bug needs steps/expected/actual');
   assert.ok(rv.bugReport({ kind: 'feature', title: 'ask @someone about the gate', component: 'gate', severity: 'minor', suggestion: 'x' }, ctx).problems.length, 'F5 holds');
@@ -24,4 +24,15 @@ test('protocol 0.3.10: a model with no credits claims no task', async () => {
   globalThis.fetch = async (url) => (String(url).includes('/v1/messages') ? new Response('{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}', { status: 400 }) : mock(url));
   try { const r = await rv.modelReady(); assert.equal(r.ok, false); assert.match(r.why, /no credits left/); }
   finally { globalThis.fetch = mock; }
+});
+
+test('protocol 0.3.12: question-sourcing tasks are spotted by their subject, and a pause ends only for the text this version pins', async () => {
+  assert.match(rv.taskMarks({ title: 'List new security questions', kind: 'lead-research', targets: ['COD-net-node-p2mr-test-keys'], subject: 'COD-net-node-p2mr-test-keys#sourcing' }), /#sourcing/);
+  assert.doesNotMatch(rv.taskMarks({ title: 'Check the encoder', kind: 'lead-research', subject: 'COD-net-node-p2mr-test-keys' }), /#sourcing/);
+  const store = await import('../src/db.js'), put = (k, v) => store.setState(k, JSON.stringify(v)), get = (k) => JSON.parse(store.getState(k) || 'null');
+  put('review_paused', { reason: 'protocol hash mismatch', at: 1 }); put('review_protocol', { ok: false, hash: 'something else' });
+  await rv.selfCheck(); assert.ok(get('review_paused'), 'another text: still paused');
+  put('review_protocol', { ok: false, hash: cfg.reviewProtocolSha256 });
+  await rv.selfCheck(); assert.equal(get('review_paused'), null);
+  put('review_paused', { reason: 'the operator paused', at: 1 }); await rv.selfCheck(); assert.ok(get('review_paused'), 'a pause by hand stays');
 });
