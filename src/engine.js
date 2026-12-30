@@ -194,14 +194,14 @@ export function modelShare() {
   return { live: live.length, by, abliteration: by.abliteration || 0, share: live.length ? (by.abliteration || 0) / live.length : 0, target: cfg.ablShare };
 }
 const ablBehind = () => models().includes('abliteration') && cfg.ablShare > 0 && modelShare().share < cfg.ablShare;
-export async function spawnAgent({ offspring, model } = {}) {
+export async function spawnAgent({ offspring, model, faction } = {}) {
   const ctx = store.recentThreads(Date.now() - cfg.spawnEveryMs).map(threadLine);
   const all = store.allAgents();
   if (live()) store.logCall();
   const breed = cfg.offspringEnabled && (offspring ?? (offspringBacklog() > 0 || Math.random() < cfg.offspringShare));
   const parents = breed ? pickParents() : null;
   // a child joins its (first) parent's faction; a new spawn is born into one by the operator's weights
-  const fa = (parents && factions.get(store.getAgentRow(parents[0].id)?.faction)) || factions.pickFaction();
+  const fa = (faction && factions.get(faction)) || (parents && factions.get(store.getAgentRow(parents[0].id)?.faction)) || factions.pickFaction();
   const a = parents
     ? await writeOffspring(parents, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph))
     : await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph), fa);
@@ -364,22 +364,26 @@ async function watchOffspring() {
   catch (e) { console.error('offspring:', e.message); }
   setTimeout(watchOffspring, cfg.offspringEveryMs);
 }
-/** The owner asked for several new agents at once: spawned one after another in the background, on one model if given. */
-let spawning = null;
-export function spawnBatch(n, model) {
+/** The owner asked for several new agents at once: spawned one after another in the background, on one model if given, and shared out
+ *  evenly over the factions the owner ticked (none: by the factions' weights). */
+let spawning = null, lastBatch = null;
+export function spawnBatch(n, model, into = []) {
   if (spawning) return { status: 'already spawning', ...spawning };
-  spawning = { asked: n, model: model || null, done: [], started_at: Date.now() };
+  spawning = { asked: n, model: model || null, factions: into, done: [], started_at: Date.now() };
   (async () => {
     for (let tries = 0; spawning.done.length < n && tries < n * 3; tries++) {
-      try { const a = await spawnAgent({ offspring: false, model }); if (a) spawning.done.push(a.id); } catch (e) { console.error('spawn batch:', e.message); }
+      try { const a = await spawnAgent({ offspring: false, model, faction: into.length ? into[spawning.done.length % into.length] : undefined }); if (a) spawning.done.push(a.id); } catch (e) { spawning.error = String(e.message || e).slice(0, 200); console.error('spawn batch:', e.message); }
       await new Promise((r) => setTimeout(r, 15_000));
     }
     console.log(`spawn batch: ${spawning.done.length}/${n} new agents${model ? ` on ${model}` : ''}: @${spawning.done.join(', @')}`);
+    lastBatch = { asked: n, done: spawning.done, at: Date.now(), ...(spawning.done.length < n && { error: spawning.error || 'the drafts could not be used' }) };
     spawning = null;
   })();
-  return { status: 'started', asked: n, model: model || null };
+  return { status: 'started', asked: n, model: model || null, factions: into };
 }
-export const spawnBatchStatus = () => spawning;
+export const spawnBatchStatus = () => spawning && { asked: spawning.asked, model: spawning.model, done: spawning.done, started_at: spawning.started_at };
+/** For the admin page: the batch being made, and how the last one went. */
+export const spawnBatchReport = () => ({ running: spawning && { asked: spawning.asked, done: spawning.done.length, error: spawning.error }, last: lastBatch });
 async function watchSpawns() {
   try {
     const now = Date.now();

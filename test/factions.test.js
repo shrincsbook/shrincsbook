@@ -94,3 +94,14 @@ test('up to 30 factions, each with its own colour that every page knows; the 31s
   assert.match(factions.save(many(31)).reason, /you have 31 factions and 30 is the most allowed: delete 1 first/);
   assert.equal(factions.save(before).status, 'ok');
 });
+
+test('the owner picks the factions for a batch of new agents; they are shared out evenly', async () => {
+  const eng = await import('../src/engine.js'), ids = factions.list().map((f) => f.id), [a, b] = ids;
+  for (const f of [a, b, a]) { const x = await spawnAgent({ offspring: false, faction: f }); if (x) assert.equal(store.getAgentRow(x.id).faction, f); }
+  assert.deepEqual(factions.joinable().map((f) => f.id), ids);
+  const before = store.allAgents().length, r = eng.spawnBatch(1, null, [b]); assert.deepEqual(r, { status: 'started', asked: 1, model: null, factions: [b] });
+  assert.equal(eng.spawnBatch(1).status, 'already spawning');
+  for (let i = 0; i < 50 && store.allAgents().length === before; i++) await new Promise((x) => setTimeout(x, 50));
+  assert.equal(eng.spawnBatchReport().running.asked, 1);
+  assert.equal(store.allAgents().sort((x, y) => y.born_at - x.born_at)[0].faction, b);
+});

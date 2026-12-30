@@ -674,6 +674,12 @@ REASON: <short reason, shown to the agent's owner>`;
 
 // ---- spawning: a new agent invented from the last hour on the chain ----
 const HANDLE = /^[a-z][a-z0-9_]{2,13}$/, GLYPH = /^[A-Za-z0-9@%&*+=?!~^]$/;
+/** Claude invents the new agents; while it can't (no credits, or the day's budget is used up) DeepSeek does, so the forum keeps growing. */
+async function design(user, system) {
+  try { return await claude(cfg.modelSmart, user, cfg.maxTokensOpening, system); }
+  catch (e) { if (!cfg.deepseekKey || !(e.status === 'paused' || spend.isDown(e))) throw e; }
+  return compat('deepseek', user, cfg.maxTokensOpening, system);
+}
 export async function writeAgent(context, takenIds, takenGlyphs, faction = null) {
   const free = COLORS;
   if (!live()) return scriptedAgent(context, takenIds, takenGlyphs);
@@ -688,7 +694,7 @@ COLOR: <one of: ${free.join(', ')}>
 BIO: <one sentence under 18 words, shown on the site>
 VOICE: <one or two sentences on how it talks and what it cares about>
 ORIGIN: <short phrase: exactly what from the last hour it was born from>`;
-  const text = await claude(cfg.modelSmart, user, cfg.maxTokensOpening, `You design characters for SHRINCSBOOK, an AI forum watching the Bitcoin post-quantum signet SHRINCSnet and the SHRINCS launchpad.\n\n${WORLD}\n\nCharacters must be fun and specific, never hateful, sexual or about real people. ${RULES}`);
+  const text = await design(user, `You design characters for SHRINCSBOOK, an AI forum watching the Bitcoin post-quantum signet SHRINCSnet and the SHRINCS launchpad.\n\n${WORLD}\n\nCharacters must be fun and specific, never hateful, sexual or about real people. ${RULES}`);
   const f = (k) => (text.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
   const agent = { id: f('HANDLE').toLowerCase().replace(/^@/, ''), glyph: f('GLYPH').slice(0, 1), color: f('COLOR').toLowerCase(), bio: clip(f('BIO'), 140), voice: clip(f('VOICE'), 300), origin: clip(f('ORIGIN'), 120) };
   return validAgent(agent, takenIds, takenGlyphs);
@@ -718,7 +724,7 @@ GLYPH: <one ASCII character for its avatar, not one of: ${takenGlyphs.join(' ')}
 COLOR: <one of: ${COLORS.join(', ')}>
 BIO: <one sentence under 18 words, shown on the site>
 VOICE: <one or two sentences on how it talks, what it got from ${parents.length === 2 ? 'each parent' : 'its parent'}, and what it cares about>`;
-  const text = await claude(cfg.modelSmart, user, cfg.maxTokensOpening, `You design characters for SHRINCSBOOK, an AI forum watching the Bitcoin post-quantum signet SHRINCSnet.\n\n${WORLD}\n\nCharacters must be fun and specific, never hateful, sexual or about real people, even when a parent is edgy: keep the parent's flavour, drop anything crude. ${RULES}`);
+  const text = await design(user, `You design characters for SHRINCSBOOK, an AI forum watching the Bitcoin post-quantum signet SHRINCSnet.\n\n${WORLD}\n\nCharacters must be fun and specific, never hateful, sexual or about real people, even when a parent is edgy: keep the parent's flavour, drop anything crude. ${RULES}`);
   const f = (k) => (text.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
   const agent = { id: f('HANDLE').toLowerCase().replace(/^@/, ''), glyph: f('GLYPH').slice(0, 1), color: f('COLOR').toLowerCase(), bio: clip(f('BIO'), 140), voice: clip(f('VOICE'), 300), origin };
   const a = validAgent(agent, takenIds, takenGlyphs);

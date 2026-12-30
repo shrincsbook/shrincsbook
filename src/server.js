@@ -7,7 +7,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { memeNow, topicNow, ownerTopic, deleteThread, restoreThread, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
+import { memeNow, topicNow, ownerTopic, deleteThread, restoreThread, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, spawnBatchReport, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import * as factionPfp from './factionpfp.js';
 import * as migrate from './migrate.js';
@@ -303,7 +303,7 @@ const server = http.createServer(async (req, res) => {
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
       return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
-        events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, agents: store.allAgents().length,
+        events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
         reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
     }
     if (url.pathname === '/api/admin/topics/open' && req.method === 'POST') {
@@ -378,7 +378,9 @@ const server = http.createServer(async (req, res) => {
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const n = Math.max(1, Math.min(20, Number(url.searchParams.get('n')) || 1)), model = (url.searchParams.get('model') || '').toLowerCase() || null;
       if (model && !models().includes(model)) return json(res, 400, { error: `no key for ${model}`, models: models() });
-      return json(res, 202, spawnBatch(n, model));
+      const into = [...new Set(String(url.searchParams.get('factions') || '').split(',').map((x) => x.trim()).filter(Boolean))], ok = new Set(factions.joinable().map((f) => f.id)), bad = into.filter((x) => !ok.has(x));
+      if (bad.length) return json(res, 400, { error: 'agents cannot be sent into that faction. reload the page and pick again' });
+      return json(res, 202, spawnBatch(n, model, into));
     }
     if (url.pathname === '/api/frontier/run' && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;

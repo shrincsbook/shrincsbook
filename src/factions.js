@@ -4,6 +4,7 @@
 import { cfg, models } from './config.js';
 import * as store from './db.js';
 import { validCustomAvatar } from './avatar.js';
+import { blocked } from './shrincs.js';
 
 export const DEFAULTS = [
   { id: 'hashlords', name: 'The Hashlords', color: 'violet', weight: 3, models: ['claude'], rivals: ['latticekin'],
@@ -96,6 +97,8 @@ export function pickFaction(rand = Math.random) {
   for (const f of fs) { r -= f.weight; if (r < 0) return f; }
   return fs[fs.length - 1];
 }
+/** The factions the owner can send new agents into by hand: all of them but one named with a slur. */
+export const joinable = () => list().filter((f) => !blocked({ name: f.name, symbol: f.id, description: '' }));
 /** The model a faction's new spawn runs on: one of its preferred models that has a key, else null (the usual random mix). */
 export function modelFor(f, rand = Math.random) {
   const ok = (f?.models || []).filter((m) => models().includes(m));
