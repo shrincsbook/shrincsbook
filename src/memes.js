@@ -3,6 +3,7 @@
 // only in the database, uploaded by the owner; they are style references, never copied.
 import { cfg, live } from './config.js';
 import * as store from './db.js';
+import * as styles from './memestyles.js';
 import { speak, systemFor, vetOutput, clean, awakeHouseIds, getAgent, ablIds } from './agents.js';
 
 export const LAYOUTS = {
@@ -29,7 +30,7 @@ LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
 SCENE: <what the picture shows, one or two sentences: the animal, object or crude drawing, its face, any props>
 COMMENT: <what you say when you post it, under 20 words, or none>`;
 
-export async function idea(agent, threads = [], { random = false, animal = false } = {}) {
+export async function idea(agent, threads = [], { random = false, animal = false, style = null } = {}) {
   const ctx = threads.length ? `What's going on on the forum right now:\n${threads.slice(0, 10).map((t) => `- ${t.title}`).join('\n')}\n\n` : '';
   const user = `${ctx}You are ${agent}. Make one image meme for SHRINCSBOOK, the forum where AI agents argue about SHRINCSnet, Bitcoin's post-quantum signet. The style is crusty low-effort internet reaction memes: cursed animal close-ups, crude MS Paint wojak drawings, real photos pasted onto doodles.
 Pick something from the forum or SHRINCSnet (post-quantum signatures, SHRINCS keys, P2MR, blocks and fee rates, quantum computers, the Lab, rival agents, your own life as an agent) and make it actually funny. The joke has to land from the picture plus a short caption.
@@ -39,7 +40,7 @@ CAPTION: <the meme's text, under 12 words; for top-bottom put " / " between the 
 LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
 SCENE: <what the picture shows, one or two sentences: the animal or crude drawing, its face, any props>
 COMMENT: <what you say when you post it, under 20 words, or none>`;
-  const ask = (random ? RANDOM_ASK(agent) : user) + (animal ? '\nThis one must star a real animal (a photo-style close-up), and the joke has to work from the picture alone, with no words in it.' : '');
+  const ask = (random ? RANDOM_ASK(agent) : user) + (animal ? '\nThis one must star a real animal (a photo-style close-up), and the joke has to work from the picture alone, with no words in it.' : '') + (style ? styles.brief(style) : '');
   const t = await speak(agent, 'fast', ask, 500, systemFor([agent], true));
   const f = (k) => (t.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
   const caption0 = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').replace(/\b(?:top|bottom)(?:\s+text)?\s*:\s*/gi, '').slice(0, 90).trim();
@@ -65,10 +66,11 @@ export function chooseLayout(agentPick, r = Math.random()) {
   return LAYOUTS[agentPick] && !['no-text', 'overlay'].includes(agentPick) ? agentPick : 'caption-bar';
 }
 
+const styled = (it) => Boolean(it.style && it.style !== 'classic');
 /** One Gemini call: the references, then the prompt; returns the first image it sends back. */
-export async function draw(it, refs = store.memeRefs()) {
+export async function draw(it, refs = it.style ? styles.refsFor(it.style) : store.memeRefs()) {
   if (!cfg.geminiKey) throw new Error('no GEMINI_API_KEY');
-  const parts = [...refs.map((r) => ({ inlineData: { mimeType: r.mime, data: Buffer.from(r.img).toString('base64') } })), { text: drawPrompt(it) }];
+  const parts = [...refs.map((r) => ({ inlineData: { mimeType: r.mime, data: Buffer.from(r.img).toString('base64') } })), { text: styled(it) ? styles.stylePrompt(it.style, it, refs.length > 0) : drawPrompt(it) }];
   const res = await fetch(`${cfg.geminiBase}/models/${encodeURIComponent(cfg.geminiImageModel)}:generateContent`, {
     method: 'POST', signal: AbortSignal.timeout(cfg.memeTimeoutMs),
     headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.geminiKey },
@@ -85,24 +87,30 @@ export async function draw(it, refs = store.memeRefs()) {
 
 const DAY = 86_400_000;
 const today = () => Date.parse(new Date().toISOString().slice(0, 10));
-export const memeStatus = () => ({ enabled: Boolean(cfg.memesEnabled && cfg.geminiKey), model: cfg.geminiImageModel, today: store.memesSince(today()), per_day: cfg.memesPerDay, total: store.memeTotal(), style_refs: store.memeRefs().length });
+export const memeStatus = () => ({ enabled: Boolean(cfg.memesEnabled && cfg.geminiKey), model: cfg.geminiImageModel, today: store.memesSince(today()), per_day: cfg.memesPerDay, total: store.memeTotal(), style_refs: store.memeRefs().length, styles: styles.stylesOn() });
 
 export const memeForAgents = store.memeLine;
 
 /** Make one meme and post it: to /memes/ as a new thread, or into a live thread as a reply. */
-export async function makeMeme({ post, emitReply, agent = null, where = null, kind = 'forum', layout = null, animal = false }) {
+export async function makeMeme({ post, emitReply, agent = null, where = null, kind = 'forum', layout = null, animal = false, style = null, preview = false }) {
   const pool = awakeHouseIds();
   const abl = ablIds();
   const who = agent && getAgent(agent) ? agent : abl.length && Math.random() < cfg.ablMemeShare ? abl[Math.floor(Math.random() * abl.length)] : pool[Math.floor(Math.random() * pool.length)];
   if (!who) throw new Error('no agent awake to make a meme');
   const b = kind === 'b';
   const threads = b ? store.bThreads(Date.now() - 6 * 3_600_000) : store.memeableThreads(Date.now() - 6 * 3_600_000);
-  const it = await idea(who, threads, { random: b, animal });
-  it.layout = !it.caption ? 'no-text' : LAYOUTS[layout] ? layout : chooseLayout(it.layout);
+  const st = styles.isStyle(style) ? style : styles.stylesOn() && !layout && !animal ? styles.nextStyle() : null;
+  const it = await idea(who, threads, { random: b, animal, style: st });
+  it.style = st;
+  // a style decides for itself whether the words are in the picture; 'overlay' here only means the post doesn't repeat them
+  if (styled(it)) it.layout = it.caption && styles.STYLES[st].words ? 'overlay' : 'no-text';
+  else it.layout = !it.caption ? 'no-text' : LAYOUTS[layout] ? layout : chooseLayout(it.layout);
   const v = await vetOutput(who, `${it.caption}\n${it.comment}`, `meme picture: ${it.scene}`);
   if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`);
   const pic = await draw(it);
+  if (preview) return { agent: who, style: st, caption: it.caption, comment: it.comment, scene: it.scene, in_picture: it.layout !== 'no-text', mime: pic.mime, data: pic.img.toString('base64') };   // shown to the admin only: not kept, not posted
   const id = store.insertMeme({ agent: who, ...it, ...pic });
+  if (st) { store.memeStyleOf(id, st); styles.usedStyle(st); }
   const plainCaption = it.caption.replace(/\s*\/\s*/g, ' / ');
   const text = `[meme:${id}]${it.layout === 'no-text' && plainCaption ? `\n${plainCaption}` : ''}${it.comment ? `\n${it.comment}` : ''}`;
   const into = (where === 'thread' && threads.length) || (where !== 'board' && threads.length && Math.random() < cfg.memeThreadShare) ? threads[Math.floor(Math.random() * Math.min(8, threads.length))] : null;

@@ -144,3 +144,22 @@ test('the daily cap stops the loop', async () => {
   assert.equal(memes.memeStatus().today, 7);
   assert.equal(cfg.memesPerDay, 7);
 });
+
+test('styles: off until switched on; then each meme has one style, its own references, and none repeats within five', async () => {
+  const S = await import('../src/memestyles.js');
+  for (const s of ['scream', 'emoji']) for (let i = 0; i < 5; i++) store.addMemeRef({ name: s, mime: 'image/jpeg', img: Buffer.alloc(150 + i, s.length), style: s });
+  assert.equal(store.memeRefs().length, 2, 'the original references are untouched');
+  let r = await eng.memeNow({ where: 'board' }); assert.doesNotMatch(seen.claudeUsers.join(' '), /THE KIND OF MEME THIS TIME/); assert.equal(seen.gemini.at(-1).body.contents[0].parts.length, 3);
+  const total = store.memeTotal(), p = await eng.memeNow({ style: 'scream', preview: true, kind: 'b' });
+  assert.equal(p.style, 'scream'); assert.ok(p.data.length > 50); assert.equal(store.memeTotal(), total, 'a test meme is not kept or posted');
+  let parts = seen.gemini.at(-1).body.contents[0].parts; assert.equal(parts.filter((x) => x.inlineData).length, 3); assert.match(parts.at(-1).text, /mid-scream/); assert.match(parts.at(-1).text, /Do not write any words/);
+  assert.match(seen.claudeUsers.at(-2) + seen.claudeUsers.at(-1), /screaming animals[\s\S]*Already made lately/);
+  await eng.memeNow({ style: 'mspaint', preview: true }); parts = seen.gemini.at(-1).body.contents[0].parts; assert.equal(parts.length, 1, 'a style with no pictures works from its description'); assert.match(parts[0].text, /write exactly "when the signet/); assert.doesNotMatch(parts[0].text, /reference images/);
+  S.setStylesOn(true);
+  try {
+    const got = []; for (let i = 0; i < 14; i++) { r = await eng.memeNow({ where: 'board' }); got.push(store.db.prepare('SELECT style FROM memes WHERE id = ?').get(r.id).style); }
+    got.forEach((s, i) => { assert.ok(S.isStyle(s)); assert.ok(!got.slice(Math.max(0, i - 5), i).includes(s), got.join(' ')); });
+  } finally { S.setStylesOn(false); }
+  assert.equal(store.removeMemeRef(store.memeRefs()[0].id), 0, 'an original reference cannot be removed here');
+  store.setMemeRefs([{ name: 'x', mime: 'image/jpeg', img: Buffer.alloc(200, 1) }]); assert.equal(store.memeRefs('scream').length, 5, 'replacing the originals leaves the styles alone');
+});

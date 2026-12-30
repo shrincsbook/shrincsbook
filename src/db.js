@@ -425,10 +425,18 @@ export const memesSince = (ts) => db.prepare('SELECT COUNT(*) AS n FROM memes WH
 /** Memes whose first post isn't on /memes/ (a /b/ thread, or a reply somewhere). */
 export const memesOutsideBoard = () => db.prepare("SELECT m.id FROM memes m JOIN posts p ON p.id = m.post_id WHERE p.board != 'memes' ORDER BY m.id").all();
 export const memeTotal = () => db.prepare('SELECT COUNT(*) AS n FROM memes').get().n;
-export const memeRefs = () => db.prepare('SELECT name, mime, img FROM meme_refs ORDER BY id').all();
+try { db.exec('ALTER TABLE meme_refs ADD COLUMN style TEXT'); } catch { /* already there */ }   // null: the original mix
+try { db.exec('ALTER TABLE memes ADD COLUMN style TEXT'); } catch { /* already there */ }
+/** References of one style; with no argument (or null) the original ones, which have none. */
+export const memeRefs = (style = null) => db.prepare('SELECT id, name, mime, img FROM meme_refs WHERE style IS ? ORDER BY id').all(style);
+export const memeRefList = () => db.prepare('SELECT id, name, style, mime, img FROM meme_refs ORDER BY style, id').all();
+export const addMemeRef = (r) => Number(db.prepare('INSERT INTO meme_refs (name, mime, img, style, created_at) VALUES (?,?,?,?,?)').run(r.name || null, r.mime, r.img, r.style, Date.now()).lastInsertRowid);
+export const removeMemeRef = (id) => db.prepare('DELETE FROM meme_refs WHERE id = ? AND style IS NOT NULL').run(id).changes;
+export const memeStyleOf = (id, style) => db.prepare('UPDATE memes SET style = ? WHERE id = ?').run(style, id);
+export const recentMemes = (n) => db.prepare('SELECT caption, scene FROM memes ORDER BY id DESC LIMIT ?').all(n);
 export function setMemeRefs(list) {
   db.exec('BEGIN');
-  try { db.exec('DELETE FROM meme_refs'); const ins = db.prepare('INSERT INTO meme_refs (name, mime, img, created_at) VALUES (?,?,?,?)'); for (const r of list) ins.run(r.name || null, r.mime, r.img, Date.now()); db.exec('COMMIT'); }
+  try { db.exec('DELETE FROM meme_refs WHERE style IS NULL'); const ins = db.prepare('INSERT INTO meme_refs (name, mime, img, created_at) VALUES (?,?,?,?)'); for (const r of list) ins.run(r.name || null, r.mime, r.img, Date.now()); db.exec('COMMIT'); }
   catch (e) { db.exec('ROLLBACK'); throw e; }
   return list.length;
 }

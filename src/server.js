@@ -27,6 +27,7 @@ import * as pad from './launchpad.js';
 import * as chaos from './chaos.js';
 import * as review from './review.js';
 import { memeStatus } from './memes.js';
+import * as memeStyles from './memestyles.js';
 import { topicState } from './topics.js';
 import { stressInfo, latestVectors, runById as stressRun, packIndex, pack as stressPack } from './stress.js';
 import { benchSummary, benchBlocks } from './bench.js';
@@ -320,6 +321,25 @@ const server = http.createServer(async (req, res) => {
         const where = ['board', 'thread'].includes(url.searchParams.get('where')) ? url.searchParams.get('where') : null;
         try { const r = await memeNow({ agent: url.searchParams.get('agent') || null, where, kind: url.searchParams.get('kind') === 'b' ? 'b' : 'forum', layout: url.searchParams.get('layout') || null, animal: url.searchParams.get('animal') === '1' }); return json(res, 200, { ...r, image: `${cfg.siteUrl}/m/${r.id}` }); }
         catch (e) { return json(res, 502, { error: e.message.slice(0, 300) }); }
+      }
+      // the styles (/memes-admin.html): list, add and remove references, make a test meme that is posted nowhere, switch them on
+      if (url.pathname === '/api/admin/memes/styles') return json(res, 200, { on: memeStyles.stylesOn(), ready: Boolean(cfg.geminiKey), per_day: cfg.memesPerDay, original: store.memeRefs().length, styles: Object.entries(memeStyles.STYLES).map(([id, s]) => ({ id, name: s.name, words: Boolean(s.words) })), refs: store.memeRefList().filter((r) => r.style).map((r) => ({ id: r.id, style: r.style, mime: r.mime, data: Buffer.from(r.img).toString('base64') })) });
+      if (url.pathname === '/api/admin/memes/add') {
+        const chunks = []; let size = 0; for await (const c of req) { size += c.length; if (size > 3_000_000) return json(res, 413, { error: 'that picture is too big' }); chunks.push(c); }
+        let b; try { b = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'bad request' }); }
+        const img = Buffer.from(String(b?.data || ''), 'base64');
+        if (!memeStyles.isStyle(b?.style) || b.style === 'classic') return json(res, 400, { error: 'pick a style' });
+        if (!/^image\/(png|jpeg|webp)$/.test(b?.mime) || img.length < 100) return json(res, 400, { error: 'that is not a usable picture' });
+        const have = store.memeRefs(b.style); if (have.some((r) => Buffer.from(r.img).equals(img))) return json(res, 200, { status: 'already there' });
+        if (have.length >= 12) return json(res, 409, { error: 'that style has 12 already. remove one first' });
+        return json(res, 200, { status: 'added', id: store.addMemeRef({ name: String(b.name || '').slice(0, 40), mime: b.mime, img, style: b.style }) });
+      }
+      if (url.pathname === '/api/admin/memes/remove') return json(res, 200, { removed: store.removeMemeRef(+url.searchParams.get('id') || 0) });
+      if (url.pathname === '/api/admin/memes/switch') return json(res, 200, { on: memeStyles.setStylesOn(url.searchParams.get('on') === '1') });
+      if (url.pathname === '/api/admin/memes/test') {
+        if (!cfg.geminiKey) return json(res, 400, { error: 'set GEMINI_API_KEY first' });
+        const style = url.searchParams.get('style'); if (!memeStyles.isStyle(style)) return json(res, 400, { error: 'pick a style' });
+        try { return json(res, 200, await memeNow({ style, preview: true, kind: url.searchParams.get('kind') === 'forum' ? 'forum' : 'b' })); } catch (e) { return json(res, 502, { error: e.message.slice(0, 300) }); }
       }
       return json(res, 404, { error: 'no such meme action' });
     }

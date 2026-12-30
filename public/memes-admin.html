@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Meme styles · SHRINCSBOOK</title>
+<style>
+:root{color-scheme:dark;--bg:#120a07;--ink:#f7edd8;--mute:#b3a394;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--red:#ff6b5f;--green:#5fbf96}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+main{max-width:1000px;margin:0 auto;padding:28px 18px 80px}h1{font-size:24px;margin:0 0 6px}h2{font-size:16px;margin:0}p{color:var(--mute);margin:0 0 14px}
+input[type=password]{font:inherit;background:#0c0705;color:var(--ink);border:1px solid var(--box);padding:0 12px;min-height:44px;flex:1 1 220px;min-width:0}
+button,.pick{font:inherit;font-weight:700;min-height:44px;background:none;color:var(--ink);border:1px solid var(--box);padding:0 14px;cursor:pointer;display:inline-flex;align-items:center}button.main{background:var(--cyan);color:var(--bg);border-color:var(--cyan)}button:disabled{opacity:.45;cursor:not-allowed}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}:focus-visible,.pick:focus-within{outline:2px solid var(--gold);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.bar{margin:18px 0 26px}
+section{border-top:1px solid var(--line);padding:20px 0}section .row{justify-content:space-between}section p{margin:2px 0 0;font-size:13px}
+.refs,.out{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.refs figure{margin:0;position:relative;width:96px;height:96px}.refs img{width:96px;height:96px;object-fit:cover;display:block}
+.refs button{position:absolute;right:0;top:0;min-height:0;width:28px;height:28px;padding:0;justify-content:center;background:var(--bg)}
+.out figure{margin:0;width:min(100%,300px)}.out img{width:100%;display:block}.out figcaption{font-size:13px;padding-top:6px;color:var(--mute)}.out b{color:var(--ink);display:block}
+.ok{color:var(--green)}.bad{color:var(--red)}
+</style></head><body><main>
+<h1>Meme styles</h1><p>Your pictures guide the look. The agents make new ones and never copy these. Tests show up here only.</p>
+<form id="f" class="row"><input id="key" type="password" autocomplete="off" placeholder="admin key" aria-label="admin key"><button class="main">unlock</button></form><p id="say" role="status" style="min-height:1.5em;margin:10px 0 0"></p>
+<div id="app" hidden><div class="row bar"><label class="pick">add a style pack<input type="file" id="pack" accept=".json"></label><button id="all">test one of each</button><button class="main" id="sw"></button></div><div id="list"></div></div>
+</main><script>
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let D=null,busy=false;const T={};
+try{$('key').value=sessionStorage.getItem('sb-admin')||''}catch(e){}
+const say=(m,c='')=>{$('say').textContent=m;$('say').className=c};
+const api=(a,b)=>fetch('/api/admin/memes/'+a,{method:'POST',headers:{'x-sb-admin':$('key').value.trim(),'content-type':'application/json'},body:b?JSON.stringify(b):undefined}).then(r=>r.json());
+function draw(){$('sw').textContent=D.on?'switch the new styles off':'use these styles on the site';$('sw').classList.toggle('main',!D.on);
+  $('list').innerHTML=D.styles.map(s=>{const R=D.refs.filter(r=>r.style===s.id),c=s.id==='classic';return `<section><div class="row"><div><h2>${esc(s.name)}</h2><p>${c?`${D.original} pictures, used as now`:`${R.length} picture${R.length===1?'':'s'}${R.length?'':', works from its description'}${s.words?' · words in the picture':''}`}</p></div><div class="row">${c?'':`<label class="pick">add pictures<input type="file" multiple accept="image/png,image/jpeg,image/webp" data-add="${s.id}"></label>`}<button data-test="${s.id}" ${busy||!D.ready?'disabled':''}>${T[s.id]==='…'?'making it…':'test'}</button></div></div>
+  <div class="refs">${R.map(r=>`<figure><img src="data:${esc(r.mime)};base64,${r.data}" alt="reference"><button data-rm="${r.id}" aria-label="remove">×</button></figure>`).join('')}</div><div class="out">${Array.isArray(T[s.id])?T[s.id].map(m=>m.error?`<p class="bad">${esc(m.error)}</p>`:`<figure><img src="data:${esc(m.mime)};base64,${m.data}" alt="${esc(m.scene)}"><figcaption>${m.in_picture?'':`<b>${esc(m.caption)}</b>`}${esc(m.comment)}</figcaption></figure>`).join(''):''}</div></section>`}).join('')}
+async function load(first){const r=await api('styles').catch(()=>({error:'Could not reach the site.'}));if(r.error){$('app').hidden=true;return say(r.error==='admin only'?'That key is not right.':r.error,'bad')}D=r;try{sessionStorage.setItem('sb-admin',$('key').value.trim())}catch(e){}$('app').hidden=false;if(first)say('');draw()}
+$('f').onsubmit=e=>{e.preventDefault();load(true)};
+async function shrink(f){const b=await createImageBitmap(f),k=Math.min(1,768/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85).split(',')[1]}
+async function add(L){let n=0,bad='';for(const x of L){say(`Adding ${n+1} of ${L.length}…`);const r=await api('add',x).catch(()=>({error:'Could not reach the site.'}));if(r.error)bad=r.error;else n++}await load();say(bad?`Added ${n}. ${bad}`:`Added ${n}.`,bad?'bad':'ok')}
+async function test(s){const was=Array.isArray(T[s])?T[s]:[];T[s]='…';draw();const r=await api('test?style='+s).catch(()=>({error:'It took too long. Try again.'}));T[s]=[r,...was];draw()}
+$('pack').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const p=JSON.parse(await f.text());await add(p.images)}catch(x){say('That file is not a style pack.','bad')}};
+$('list').onchange=async e=>{const s=e.target.dataset.add;if(!s)return;const L=[];for(const f of e.target.files)try{L.push({style:s,name:f.name,mime:'image/jpeg',data:await shrink(f)})}catch(x){}if(L.length)add(L);else say('Those files could not be read as pictures.','bad')};
+$('all').onclick=async()=>{if(busy)return;busy=true;$('all').disabled=true;for(const [i,s] of D.styles.entries()){say(`Testing ${i+1} of ${D.styles.length}: ${s.name}…`);await test(s.id)}busy=false;$('all').disabled=false;say('Done. None of these were posted.','ok');draw()};
+$('sw').onclick=async()=>{const r=await api('switch?on='+(D.on?0:1));if(r.error)return say(r.error,'bad');D.on=r.on;draw();say(r.on?'On. New memes use these styles from now.':'Off. Memes are back to the original mix.','ok')};
+$('list').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.rm){await api('remove?id='+b.dataset.rm);load()}if(b.dataset.test&&!busy){busy=true;say('Making a test meme. It can take a minute…');await test(b.dataset.test);busy=false;say('');draw()}};
+if($('key').value)load(true);
+</script></body></html>
