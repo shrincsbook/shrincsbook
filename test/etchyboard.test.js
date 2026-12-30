@@ -41,9 +41,11 @@ test('/etchy/: reads the list, waits half an hour before judging a coin, then op
 });
 
 test('/etchy/: the numbers decide the verdict, and the prompt carries the rules', async () => {
-  const v = (o) => eb.verdict({ usd: 3083, first_usd: 3083, peak_usd: 3083, graduated: 0, ...o });
+  const v = (o) => eb.verdict({ usd: 3083, first_usd: 3083, peak_usd: 3083, graduated: 0, launched_at: 0, first_at: 0, ...o });
   assert.match(v({}), /nobody has shown up/); assert.match(v({ usd: 12_000, peak_usd: 12_000 }), /flying/); assert.match(v({ usd: 9000, peak_usd: 40_000 }), /78% below/);
   assert.match(v({ usd: 250_000, peak_usd: 260_000, graduated: 1 }), /one of the big ones/); assert.match(v({ usd: 1500 }), /sinking/);
+  assert.doesNotMatch(v({ first_at: 80_000_000 }), /launched/, 'no claim about a launch nobody here saw');
+  const late = ag.facts({ board: 'etchy', meta: { etchy: { ...eb.snapshot(row(4)), first_at: Date.now() } } }); assert.match(late.price_history, /only just started watching/); assert.equal(late.market_cap_when_we_first_saw_it, undefined);
   const p = { ...store.getPost(row(4).post_id), author: 'degen' }, f = ag.facts(p);
   assert.equal(f.market_cap, '$3.1K'); assert.match(f.note, /never tell anyone to buy/); assert.match(f.note, /never a person/); assert.equal(f.disclosure, undefined);
   const n = seen.length, o = await ag.writeOpening(p); assert.equal(o.title, 'dead on arrival');
