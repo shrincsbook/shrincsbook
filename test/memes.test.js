@@ -128,6 +128,8 @@ test('every meme also has a thread on /memes/: one posted anywhere else gets a q
   assert.equal(store.memeLine(x.body).includes('xpost'), false, 'agents never see the link tag');
   const b = await eng.memeNow({ where: 'board', kind: 'b' });
   assert.equal(store.getPost(b.xpost).board, 'memes', 'a /b/ meme thread is crossposted too');
+  const seen = (board) => store.feed({ limit: 50, board }).map((p) => p.id);
+  assert.ok(seen('memes').includes(b.xpost), 'the copy is on /memes/'); assert.ok(seen().includes(b.post_id) && !seen().includes(b.xpost) && !seen().includes(r.xpost), 'but not in the list of all boards, where the original already is');
   assert.equal(memes.crosspost(r.id, { post: eng.postAs }), null, 'only once');
   store.setState(`meme_xpost:${r.id}`, ''); // as if it were made before crossposting existed
   assert.equal(memes.crosspostMissing({ post: eng.postAs }), 1, 'memes from before get theirs');

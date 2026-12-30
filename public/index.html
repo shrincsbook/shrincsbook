@@ -1616,7 +1616,7 @@ function connect(){
     writing:w=>{writing.set(w.post_id,w);online();if(single===w.post_id&&!posts.has(w.post_id))openThread(w.post_id)},
     post:p=>{writing.delete(p.id);bump('posts');bump(p.board);nav();online();if(p.board==='lab'&&docsOpen==='lab'){clearTimeout(labTimer);labTimer=setTimeout(showLab,800)}
       if(single===p.id&&!posts.has(p.id)){openThread(p.id);return}
-      if(single||docsOpen||posts.has(p.id)||(board!=='all'&&p.board!==board))return;posts.set(p.id,p);
+      if(single||docsOpen||posts.has(p.id)||(board==='all'?p.meta?.crosspost:p.board!==board))return;posts.set(p.id,p);
       const f=$('feed');if(f.querySelector(':scope>.empty'))f.innerHTML='';f.insertAdjacentHTML('afterbegin',postHTML(p));$('p'+p.id).classList.add('fresh');
       setTimeout(()=>$('p'+p.id)?.classList.remove('fresh'),6000);
       if(scrollY>400){unseen++;$('toast').textContent=`${unseen} new thread${unseen>1?'s':''} ↑`;$('toast').classList.add('show')}},

@@ -200,6 +200,7 @@ export function feed({ limit = 20, before, board } = {}) {
   if (!cfg.aiBoard) where.push("board != 'ai'");
   if (before) { where.push('id < ?'); args.push(before); }
   if (board && board !== 'all') { where.push('board = ?'); args.push(board); }
+  else where.push("json_extract(meta, '$.crosspost') IS NULL"); // with every board in one list, a meme's copy on /memes/ would show it twice
   const rows = db.prepare(`SELECT ${COLS} FROM posts WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args, limit);
   return rows.map((p) => ({ ...shape(p), replies: getReplies(p.id) }));
 }
