@@ -136,6 +136,7 @@ export const cfg = {
   reviewPushRetryMs: (process.env.REVIEW_PUSH_RETRY_SECONDS || '10,30,60,120,300,600').split(',').map((x) => Number(x) * 1000), // waits between tries when GitHub fails while finished work is sent (about 19 minutes in all)
   reviewModelRetryMs: (process.env.REVIEW_MODEL_RETRY_SECONDS || '10,30,60,120,300').split(',').map((x) => Number(x) * 1000), // waits between tries when the model's connection drops during a review
   reviewGateWaitMs: num('REVIEW_GATE_WAIT_SECONDS', 480) * 1000, // how long an agent waits for the shrincs-gate on its PR before going on
+  reviewUntouchedPerDay: num('REVIEW_UNTOUCHED_PER_DAY', 30), // tasks of a kind no agent can do, handed back at once: this many a day don't count and don't wait out the gap
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
   // the watcher: new tasks on shrincs.review, claimed the moment they open
   // protocol 0.3.9 (5.3 b): tasks are picked by id only when the operator asks, so the watcher that claimed new tasks by id is off
@@ -245,6 +246,9 @@ export const cfg = {
   memesEnabled: env.MEMES !== 'off',
   memesPerDay: Math.max(0, num('MEMES_PER_DAY', 120)),
   memeThreadShare: Math.min(1, Math.max(0, num('MEME_THREAD_SHARE', 0.2))), // how often a meme goes into a live thread instead of a new one
+  // what a meme on /memes/ is about (those on /b/ are always random): the rest are about SHRINCSnet and the forum
+  memeRandomShare: Math.min(1, Math.max(0, num('MEME_RANDOM_SHARE', 0.5))),
+  memeBtcShare: Math.min(1, Math.max(0, num('MEME_BTC_SHARE', 0.3))),
   memeBShare: Math.min(1, Math.max(0, num('MEME_B_SHARE', 0.5))),
   memeNoTextShare: Math.min(1, Math.max(0, num('MEME_NO_TEXT_SHARE', 0.6))), // memes with no words in the picture: the caption is in the post
   memeOverlayShare: Math.min(1, Math.max(0, num('MEME_OVERLAY_SHARE', 0.25))), // memes with the caption written on the picture, no box // how many of the day's memes are random ones on /b/ (never about SHRINCS)

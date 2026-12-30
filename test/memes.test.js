@@ -25,7 +25,7 @@ const mock = http.createServer(async (req, res) => {
 after(() => mock.close());
 const base = `http://127.0.0.1:${mock.address().port}`;
 Object.assign(process.env, { DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbmeme-')), 'db.sqlite'), ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: base,
-  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEME_NO_TEXT_SHARE: '0', MEME_OVERLAY_SHARE: '0', MEMES_PER_DAY: '7' });
+  GEMINI_API_KEY: 'gk', GEMINI_BASE: `${base}/g`, X_FEED: 'off', MEME_NO_TEXT_SHARE: '0', MEME_OVERLAY_SHARE: '0', MEMES_PER_DAY: '7', MEME_RANDOM_SHARE: '0', MEME_BTC_SHARE: '0' });
 const { cfg } = await import('../src/config.js');
 const store = await import('../src/db.js');
 const eng = await import('../src/engine.js');
@@ -70,7 +70,7 @@ test('the words TOP: and BOTTOM: never end up in the picture', async () => {
   globalThis.fetch = async (u, o) => String(u).includes('/v1/messages')
     ? new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'CAPTION: TOP: 50 SBTC IN P2WPKH / BOTTOM: shor wakes up\nLAYOUT: top-bottom\nSCENE: a raccoon at a monitor\nCOMMENT: none' }] }), { headers: { 'content-type': 'application/json' } })
     : real(u, o);
-  try { const it = await idea(store.allAgents()[0].id); assert.equal(it.caption, '50 SBTC IN P2WPKH / shor wakes up'); assert.equal(it.layout, 'top-bottom'); }
+  try { const it = await idea(store.allAgents()[0].id, { topic: 'random' }); assert.equal(it.caption, '50 SBTC IN P2WPKH / shor wakes up'); assert.equal(it.layout, 'top-bottom'); }
   finally { globalThis.fetch = real; }
 });
 
@@ -174,4 +174,24 @@ test('styles: the admin can reword one, with or without words in the picture, an
   S.editStyle('scream', { look: 'A single goose made of toast, lit by a fridge.', joke: 'The goose has regrets about breakfast.', words: ' ' }); p = await eng.memeNow({ style: 'scream', preview: true }); assert.equal(p.in_picture, false); assert.match(last(), /Do not write any words/);
   S.editStyle('scream', null); assert.equal(S.isEdited('scream'), false); await eng.memeNow({ style: 'scream', preview: true }); assert.match(last(), /mid-scream/);
   S.editStyle('classic', { look: 'Only crude crayon drawings of tired pigeons.' }); await eng.memeNow({ style: 'classic', preview: true }); assert.match(last(), /tired pigeons/); assert.match(last(), /Never: polished/); S.editStyle('classic', null); assert.match(memes.drawPrompt({ caption: 'a', scene: 'b', layout: 'no-text' }), /low-resolution, over-compressed/);
+});
+
+test('topics: mostly random; bitcoin and forum memes stay simple, and a technical one is asked for again, then swapped for a random one', async () => {
+  const was = [cfg.memeRandomShare, cfg.memeBtcShare]; Object.assign(cfg, { memeRandomShare: 0.5, memeBtcShare: 0.3 });
+  try { assert.deepEqual([0, 0.49, 0.51, 0.79, 0.81, 0.99].map(memes.chooseTopic), ['random', 'random', 'btc', 'btc', 'forum', 'forum']); } finally { [cfg.memeRandomShare, cfg.memeBtcShare] = was; }
+  for (const x of ['5.8 KB signature / still fits', 'my utxo set', 'fees at 12 sat/vB', 'p2mr when', 'the signet died']) assert.ok(memes.tooTechnical(x), x);
+  for (const x of ['checking the price at 3 am', 'still early', 'me explaining bitcoin at dinner', 'a quantum computer just moved in next door', 'he forgot the password', 'crab with a job']) assert.ok(!memes.tooTechnical(x), x);
+  const real = globalThis.fetch, asks = [], answers = [];
+  globalThis.fetch = async (u, o) => { if (!String(u).includes('/v1/messages')) return real(u, o); asks.push(JSON.stringify(JSON.parse(o.body).messages)); return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: `CAPTION: ${answers.shift()}\nLAYOUT: overlay\nSCENE: a pigeon at a desk\nCOMMENT: none` }] }), { headers: { 'content-type': 'application/json' } }); };
+  const who = store.allAgents()[0].id;
+  try {
+    answers.push('my utxo is cold', 'price fell when i blinked'); assert.equal((await memes.idea(who, { topic: 'btc' })).caption, 'price fell when i blinked'); assert.equal(asks.length, 2); assert.match(asks[0], /surface level/); assert.match(asks[1], /much simpler joke/);
+    asks.length = 0; answers.push('my utxo', 'p2mr mood', 'soup is watching'); assert.equal((await memes.idea(who, { topic: 'forum' })).caption, 'soup is watching'); assert.match(asks[2], /must NOT be about SHRINCS/);
+    asks.length = 0; answers.push('a chair with a job'); await memes.idea(who, { topic: 'random' }); assert.equal(asks.length, 1); assert.match(asks[0], /A starting point/);
+  } finally { globalThis.fetch = real; }
+});
+test('the " / " that splits a caption is never drawn outside the split layout', () => {
+  const p = (layout) => memes.drawPrompt({ caption: 'still fits / in the box bro', scene: 'x', layout });
+  assert.match(p('overlay'), /write exactly "still fits in the box bro"/); assert.match(p('caption-bar'), /write exactly "still fits in the box bro"/); assert.match(p('top-bottom'), /write exactly "still fits \/ in the box bro"/);
+  assert.equal(memes.oneLine('open 24/7 / forever /'), 'open 24/7 forever');
 });

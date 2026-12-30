@@ -36,3 +36,13 @@ test('protocol 0.3.12: question-sourcing tasks are spotted by their subject, and
   await rv.selfCheck(); assert.equal(get('review_paused'), null);
   put('review_paused', { reason: 'the operator paused', at: 1 }); await rv.selfCheck(); assert.ok(get('review_paused'), 'a pause by hand stays');
 });
+
+test('a task handed straight back is not one of the day\'s tasks, up to a limit; seven-digit task numbers work', async () => {
+  const { db } = await import('../src/db.js'), was = cfg.reviewUntouchedPerDay; let n = 0;
+  const add = (model, outcome, note) => db.prepare('INSERT INTO review_work (lease, task, kind, agent, started_at, finished_at, outcome, note, model) VALUES (?,?,?,?,?,?,?,?,?)').run(`LSE-T${++n}`, 'TASK-1002274', 'lead-research', 'keysmith', Date.now(), Date.now(), outcome, note, model);
+  try {
+    add('deepseek-v4-pro', 'submitted', null); add('deepseek-v4-pro', 'blocked-tool', 'This is a question-sourcing lease (#sourcing). Released untouched.'); add('deepseek-v4-pro', 'blocked-tool', 'ran out of ways to read the source'); add('abliterated-model-large-v2', 'other', 'error'); add('deepseek-v4-pro', null, null);
+    assert.equal(rv.untouchedToday(), 1); assert.equal(rv.workedToday('deepseek%'), 3, 'worked, blocked halfway and running all count'); assert.equal(rv.workedToday('abliterat%'), 1);
+    cfg.reviewUntouchedPerDay = 0; assert.equal(rv.workedToday('deepseek%'), 4, 'past the limit they count again');
+  } finally { cfg.reviewUntouchedPerDay = was; db.prepare("DELETE FROM review_work WHERE lease LIKE 'LSE-T%'").run(); }
+});

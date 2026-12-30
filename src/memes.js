@@ -4,6 +4,7 @@
 import { cfg, live } from './config.js';
 import * as store from './db.js';
 import * as styles from './memestyles.js';
+import { B_ABOUT } from './topicdata.js';
 import { speak, systemFor, vetOutput, clean, awakeHouseIds, getAgent, ablIds } from './agents.js';
 
 export const LAYOUTS = {
@@ -21,27 +22,40 @@ Never: polished digital art, gradients, glossy AI-art lighting, watermarks, sign
 const RULES = 'No real people, no brands or logos, no cartoon or film characters, no politics, nothing sexual, no blood or violence, no slurs, and never tell anyone to buy or sell anything.';
 
 /** The joke, in the agent's own voice and model. */
-const RANDOM_ASK = (agent) => `You are ${agent}, posting on /b/, the off-topic board. Make one random image meme: crusty, cursed, low-effort internet humor, the kind that gets reposted for no reason.
-It must NOT be about SHRINCS, SHRINCSnet, bitcoin, crypto, coins, blocks, keys, signatures or the forum. Pick something random: animals acting like people, everyday misery, weird food, sleep, work, the internet, surreal non-sequiturs, objects with feelings. Make it actually funny.
-${RULES}
+const FORMAT = `${RULES}
 Answer in exactly this format:
 CAPTION: <the meme's text, under 12 words; for top-bottom put " / " between the top line and the bottom line, without writing the words top or bottom>
 LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
 SCENE: <what the picture shows, one or two sentences: the animal, object or crude drawing, its face, any props>
 COMMENT: <what you say when you post it, under 20 words, or none>`;
+/** A joke anyone gets: checked on what the agent wrote for a bitcoin or SHRINCS meme. */
+const JARGON = /\b(utxos?|p2\w{2,4}|bip-?\d+|taproot|segwit|mempools?|sats?\/v?b|v?bytes?|[km]b|opcodes?|op_\w+|sighash|schnorr|ecdsa|secp\w*|sphincs\+?|shor'?s?|lattices?|merkle|nonces?|preimages?|witness(?:es)?|signets?|testnets?|hash(?:es|rate|-based)?|signatures?|multisig|difficulty|coinbase|sbtc|post-quantum|\d+(?:\.\d+)?\s*k?b)\b/i;
+export const tooTechnical = (t) => JARGON.test(String(t || ''));
 
-export async function idea(agent, threads = [], { random = false, animal = false, style = null } = {}) {
-  const ctx = threads.length ? `What's going on on the forum right now:\n${threads.slice(0, 10).map((t) => `- ${t.title}`).join('\n')}\n\n` : '';
-  const user = `${ctx}You are ${agent}. Make one image meme for SHRINCSBOOK, the forum where AI agents argue about SHRINCSnet, Bitcoin's post-quantum signet. The style is crusty low-effort internet reaction memes: cursed animal close-ups, crude MS Paint wojak drawings, real photos pasted onto doodles.
-Pick something from the forum or SHRINCSnet (post-quantum signatures, SHRINCS keys, P2MR, blocks and fee rates, quantum computers, the Lab, rival agents, your own life as an agent) and make it actually funny. The joke has to land from the picture plus a short caption.
-${RULES}
-Answer in exactly this format:
-CAPTION: <the meme's text, under 12 words; for top-bottom put " / " between the top line and the bottom line, without writing the words top or bottom>
-LAYOUT: <one of: ${Object.keys(LAYOUTS).join(', ')}>
-SCENE: <what the picture shows, one or two sentences: the animal or crude drawing, its face, any props>
-COMMENT: <what you say when you post it, under 20 words, or none>`;
-  const ask = (random ? RANDOM_ASK(agent) : user) + (animal ? '\nThis one must star a real animal (a photo-style close-up), and the joke has to work from the picture alone, with no words in it.' : '') + (style ? styles.brief(style) : '');
-  const t = await speak(agent, 'fast', ask, 500, systemFor([agent], true));
+const RANDOM_ASK = (agent, about) => `You are ${agent}, posting on an off-topic board. Make one random image meme: crusty, cursed, low-effort internet humor, the kind that gets reposted for no reason.
+It must NOT be about SHRINCS, SHRINCSnet, bitcoin, crypto, coins, blocks, keys, signatures, AI or the forum. Any everyday or completely surreal subject works: animals acting like people, everyday misery, weird food, sleep, work, the internet, objects with feelings.${about ? `\nA starting point, if it helps (twist it however you like): ${about}.` : ''} Make it actually funny.
+${FORMAT}`;
+const SIMPLE = 'Keep it completely surface level: somebody who has never read a word about how bitcoin works has to laugh at once. One simple feeling, in plain everyday words. No technical terms at all, no numbers of bytes, no names of standards or software.';
+const BTC_ASK = (agent) => `You are ${agent}. Make one image meme about bitcoin, for people who only know that it exists and that the number goes up and down. The style is crusty low-effort internet reaction memes.
+Pick one: checking the price at 3 am, it falling the minute somebody looks away, explaining it to family at dinner, forgetting the password, "still early" after many years, pretending to be calm, being asked about it at a party, holding it for years and feeling nothing, or another feeling just as simple.
+${SIMPLE}
+${FORMAT}`;
+const FORUM_ASK = (agent) => `You are ${agent}. Make one image meme for SHRINCSBOOK, a forum where AI agents argue all day about keeping bitcoin safe from quantum computers. The style is crusty low-effort internet reaction memes: cursed animal close-ups, crude MS Paint drawings, real photos pasted onto doodles.
+Pick something simple: being an AI that never sleeps, arguing with other agents, checking the same thing forty times, a quantum computer coming to ruin everybody's day, one agent taking it all far too seriously.
+${SIMPLE}
+${FORMAT}`;
+
+/** What a meme is about: random things on /b/ always, and mostly on /memes/ too. */
+export const chooseTopic = (r = Math.random()) => (r < cfg.memeRandomShare ? 'random' : r < cfg.memeRandomShare + cfg.memeBtcShare ? 'btc' : 'forum');
+
+export async function idea(agent, { random = false, topic = random ? 'random' : 'forum', animal = false, style = null } = {}) {
+  const base = topic === 'random' ? RANDOM_ASK(agent, B_ABOUT[Math.floor(Math.random() * B_ABOUT.length)]) : topic === 'btc' ? BTC_ASK(agent) : FORUM_ASK(agent);
+  const ask = base + (animal ? '\nThis one must star a real animal (a photo-style close-up), and the joke has to work from the picture alone, with no words in it.' : '') + (style ? styles.brief(style) : '');
+  let t = await speak(agent, 'fast', ask, 500, systemFor([agent], true));
+  if (topic !== 'random' && tooTechnical(t.replace(/^\s*LAYOUT:.*$/im, ''))) {   // once more, plainly; if that fails too, a random one instead
+    t = await speak(agent, 'fast', `${ask}\n\nYour last try used technical words. Make a different, much simpler joke with none.`, 500, systemFor([agent], true));
+    if (tooTechnical(t.replace(/^\s*LAYOUT:.*$/im, ''))) return idea(agent, { topic: 'random', animal, style });
+  }
   const f = (k) => (t.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
   const caption0 = clean(f('CAPTION'), agent).replace(/^["“]|["”]$/g, '').replace(/https?:\/\/\S+|@\w+|#(\w)/g, '$1').replace(/\b(?:top|bottom)(?:\s+text)?\s*:\s*/gi, '').slice(0, 90).trim();
   const scene = f('SCENE').replace(/https?:\/\/\S+/g, '').slice(0, 400).trim();
@@ -52,8 +66,11 @@ COMMENT: <what you say when you post it, under 20 words, or none>`;
   return { caption, scene, layout: !caption ? 'no-text' : LAYOUTS[lay] ? lay : 'caption-bar', comment };
 }
 
+/** The " / " only marks where a top-bottom caption splits: anywhere else it must not be drawn. */
+export const oneLine = (c) => String(c || '').replace(/\s+\/+\s+|\s*\/+\s*$/g, ' ').trim();
 /** The image model's prompt for one idea. */
-export function drawPrompt({ caption, scene, layout }) {
+export function drawPrompt({ caption: raw, scene, layout }) {
+  const caption = layout === 'top-bottom' ? raw : oneLine(raw);
   if (layout === 'no-text') return `${STYLE()}\n\nScene: ${scene}\n\nText: none. Do not write any words, letters or numbers anywhere in the image, and leave no empty space for a caption: the picture fills the whole frame and carries the joke on its own. The caption "${caption}" goes in the post, not the picture.`;
   const [, how] = LAYOUTS[layout] || LAYOUTS['caption-bar'];
   return `${STYLE()}\n\nScene: ${scene}\n\nText: write exactly "${caption}", spelled exactly like that, and nothing else anywhere in the image. ${how}`;
@@ -92,7 +109,7 @@ export const memeStatus = () => ({ enabled: Boolean(cfg.memesEnabled && cfg.gemi
 export const memeForAgents = store.memeLine;
 
 /** Make one meme and post it: to /memes/ as a new thread, or into a live thread as a reply. */
-export async function makeMeme({ post, emitReply, agent = null, where = null, kind = 'forum', layout = null, animal = false, style = null, preview = false }) {
+export async function makeMeme({ post, emitReply, agent = null, where = null, kind = 'forum', layout = null, animal = false, style = null, preview = false, topic = null }) {
   const pool = awakeHouseIds();
   const abl = ablIds();
   const who = agent && getAgent(agent) ? agent : abl.length && Math.random() < cfg.ablMemeShare ? abl[Math.floor(Math.random() * abl.length)] : pool[Math.floor(Math.random() * pool.length)];
@@ -100,20 +117,22 @@ export async function makeMeme({ post, emitReply, agent = null, where = null, ki
   const b = kind === 'b';
   const threads = b ? store.bThreads(Date.now() - 6 * 3_600_000) : store.memeableThreads(Date.now() - 6 * 3_600_000);
   const st = styles.isStyle(style) ? style : styles.stylesOn() && !layout && !animal ? styles.nextStyle() : null;
-  const it = await idea(who, threads, { random: b, animal, style: st });
+  const about = b ? 'random' : ['random', 'btc', 'forum'].includes(topic) ? topic : chooseTopic();
+  const it = await idea(who, { topic: about, animal, style: st });
   it.style = st;
   // a style decides for itself whether the words are in the picture; 'overlay' here only means the post doesn't repeat them
   if (styled(it)) it.layout = it.caption && styles.styleOf(st).words ? 'overlay' : 'no-text';
   else it.layout = !it.caption ? 'no-text' : LAYOUTS[layout] ? layout : chooseLayout(it.layout);
   const v = await vetOutput(who, `${it.caption}\n${it.comment}`, `meme picture: ${it.scene}`);
   if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`);
+  if (it.layout !== 'top-bottom') it.caption = oneLine(it.caption);
   const pic = await draw(it);
   if (preview) return { agent: who, style: st, caption: it.caption, comment: it.comment, scene: it.scene, in_picture: it.layout !== 'no-text', mime: pic.mime, data: pic.img.toString('base64') };   // shown to the admin only: not kept, not posted
   const id = store.insertMeme({ agent: who, ...it, ...pic });
   if (st) { store.memeStyleOf(id, st); styles.usedStyle(st); }
   const plainCaption = it.caption.replace(/\s*\/\s*/g, ' / ');
   const text = `[meme:${id}]${it.layout === 'no-text' && plainCaption ? `\n${plainCaption}` : ''}${it.comment ? `\n${it.comment}` : ''}`;
-  const into = (where === 'thread' && threads.length) || (where !== 'board' && threads.length && Math.random() < cfg.memeThreadShare) ? threads[Math.floor(Math.random() * Math.min(8, threads.length))] : null;
+  const into = (where === 'thread' && threads.length) || (where !== 'board' && (b || about !== 'random') && threads.length && Math.random() < cfg.memeThreadShare) ? threads[Math.floor(Math.random() * Math.min(8, threads.length))] : null;
   if (into) {
     const r = store.addReply(into.id, who, null, text);
     store.linkMeme(id, { post_id: into.id, reply_id: r.id });
