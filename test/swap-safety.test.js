@@ -260,3 +260,19 @@ test('a swap that comes in while swaps are paused, or the new token cannot be re
   assert.equal(store.migrateDeposit(a.s).mode, 'swap'); for (let i = 0; i < 3; i++) await swap.processPayouts(); assert.equal(received(a.w), 0n);
   swap.setPaused(false); await drain(); assert.equal(received(a.w), 1_000_000n);
 });
+
+test('a holder the snapshot left out gets its allowance once, and its earlier deposit waits for approval instead of being paid', async () => {
+  calm(); const { cfg } = await import('../src/config.js'), [w, held] = swap.MISSED[0], amt = held / 5n;
+  const s = deposit(w, amt); await migrate.record(s, 'page', 'swap'); assert.equal(store.migratePayout(s).state, 'none');
+  const was = cfg.swapApproval; cfg.swapApproval = true;
+  try {
+    assert.equal(swap.addMissed(), swap.MISSED.length); assert.equal(store.migrateAllowance(w).amount, held.toString());
+    await swap.processPayouts(); await swap.processPayouts();
+    const p = store.migratePayout(s); assert.equal(p.state, 'approval'); assert.equal(p.amount, amt.toString()); assert.equal(p.over, '0'); assert.equal(received(w), 0n, 'nothing is sent before approval');
+    assert.equal(swap.addMissed(), 0, 'only once');
+    const s2 = deposit(w, held); await migrate.record(s2, 'page', 'swap'); assert.equal(store.migratePayout(s2).amount, (held - amt).toString()); assert.equal(store.migratePayout(s2).over, amt.toString());
+    assert.equal(swap.addMissed(), 0); assert.equal(store.migratePayoutsOf(w).length, 2);
+    for (const x of [s, s2]) swap.approve([{ deposit: x, amount: store.migratePayout(x).amount }]);
+    await drain(); assert.equal(received(w), held, 'exactly what it held, no more');
+  } finally { cfg.swapApproval = was; }
+});

@@ -115,6 +115,26 @@ export function seedSnapshot(oldDecimals = 6) {
   console.log(r.status === 'loaded' ? `swap: snapshot loaded, ${r.loaded} wallets (${tag})` : `swap: snapshot file not loaded, ${r.reason}`);
   return r;
 }
+/**
+ * Holders the snapshot left out: smart accounts (a program holds the tokens for one person's wallet) looked like pools. Each gets what it
+ * held at the snapshot, once, and the deposits it had already made and was owed nothing for are worked out again. They then wait for approval.
+ */
+export const MISSED = [['VZjYbkQU57L8uJ5A6LttvUZ8mqRrYvhEpyJGm2QU1hA', 7_848_961_450_618n], ['uoXnefcthbD6yUy9ypap6KSeWbtuhjVKsWWuFhWyLBf', 739_591_488_379n]];
+export function addMissed() {
+  if (store.getState('swap_missed_added') === '1' || !store.migrateAllowanceCount()) return 0;
+  let n = 0;
+  store.db.exec('BEGIN');
+  try {
+    for (const [w, amount] of MISSED) {
+      if (store.migrateAllowance(w)) continue;   // the admin already set one
+      store.putMigrateAllowance(w, amount.toString(), 'added', 'left out of the snapshot: smart account'); n++;
+      const again = store.forgetUnpaidPayouts(w);
+      console.log(`swap: ${w} added with ${amount} raw old; ${again} deposit(s) to work out again`);
+    }
+    store.setState('swap_missed_added', '1'); store.db.exec('COMMIT');
+  } catch (e) { store.db.exec('ROLLBACK'); throw e; }
+  return n;
+}
 const sum = (xs) => xs.reduce((t, x) => t + BigInt(x), 0n);
 /** Old $SB a wallet may still swap: its allowance less what it has swapped and what it deposited for the airdrop (net of refunds). */
 export function remaining(wallet) {
@@ -378,6 +398,7 @@ export function kick() { if (!timer) return; clearTimeout(kickT); kickT = setTim
 export function start(oldDecimals = 6) {
   oldDec = oldDecimals;
   seedSnapshot(oldDecimals);
+  addMissed();
   if (store.getState('swap_early_moved') !== '1') { moveEarly(); if (EARLY.every(([w]) => store.migrateDepositsOf(w).length)) store.setState('swap_early_moved', '1'); }
   if (timer) return;
   if (!configured()) { if (cfg.swapMint || cfg.swapSecret) console.log('swap: not live (needs SWAP_MINT and a valid SWAP_WALLET_SECRET)'); return; }
