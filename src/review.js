@@ -558,6 +558,8 @@ export async function waitGate(number, waitMs = cfg.reviewGateWaitMs) {
 /** Tasks handed straight back because no agent here can do that kind. They don't use up the day's tasks, up to reviewUntouchedPerDay of them. */
 const UNTOUCHED = 'Released untouched.';
 export const untouchedToday = () => db.prepare("SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ? AND outcome = 'blocked-tool' AND note LIKE '%Released untouched.'").get(Date.parse(today())).n;
+/** May a review start on DeepSeek now? Not in its double-price hours. A task the operator names, and the repair of a PR, are not held back. */
+export const deepseekHours = (at = now()) => !cfg.reviewDeepseekOffpeak || !spend.deepseekPeak(at, 10 * 60_000);
 /** How many of today's tasks a model has worked. */
 export function workedToday(model) {
   const n = (extra) => db.prepare(`SELECT COUNT(*) AS n FROM review_work WHERE started_at >= ? AND model LIKE ? ${extra}`).get(Date.parse(today()), model).n;
@@ -981,7 +983,7 @@ export async function reviewTick({ task = null } = {}) {
   // Otherwise DeepSeek works them, then Abliteration (@frontier); a task the operator names goes to the first of those that is set up
   if (cfg.reviewClaude && (task || done < cfg.reviewTasksPerDay)) leaseModel = cfg.reviewModel;
   else if (task && (deepseekOn() || ablOn())) leaseModel = deepseekOn() ? cfg.reviewDeepseekModel : cfg.ablModel;
-  else if (deepseekOn() && dsDone < cfg.reviewDeepseekPerDay) leaseModel = cfg.reviewDeepseekModel;
+  else if (deepseekOn() && dsDone < cfg.reviewDeepseekPerDay && deepseekHours()) leaseModel = cfg.reviewDeepseekModel;
   else if (ablOn() && ablDone < cfg.reviewAblPerDay) leaseModel = cfg.ablModel; // @frontier's own task, after the Lab's
   else return null; // a task the operator names by id is outside the daily count
   if (!task && now() - (+store.getState('review_last_next') || 0) < cfg.reviewEveryMs) return null;
@@ -1026,7 +1028,7 @@ export async function reviewTick({ task = null } = {}) {
     let ready = await modelReady();
     if (!ready.ok && !task) {
       // the day's turn falls to the next model that still has its own tasks left and has credits
-      const next = [deepseekOn() && dsDone < cfg.reviewDeepseekPerDay && cfg.reviewDeepseekModel, ablOn() && ablDone < cfg.reviewAblPerDay && cfg.ablModel].filter((m) => m && m !== leaseModel);
+      const next = [deepseekOn() && dsDone < cfg.reviewDeepseekPerDay && deepseekHours() && cfg.reviewDeepseekModel, ablOn() && ablDone < cfg.reviewAblPerDay && cfg.ablModel].filter((m) => m && m !== leaseModel);
       log('wait', `${ready.why}${next.length ? `; trying ${next.join(', then ')}` : ''}`);
       for (const m of next) { leaseModel = m; ready = await modelReady(); if (ready.ok) break; log('wait', ready.why); }
       if (!ready.ok) return null;

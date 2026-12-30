@@ -14,7 +14,7 @@ const mock = http.createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: j.id, result })}\n\n`);
 }).listen(0);
-process.env.DB_PATH = ':memory:';
+process.env.REVIEW_DEEPSEEK_OFFPEAK = 'off'; process.env.DB_PATH = ':memory:';
 process.env.REVIEW_API = `http://127.0.0.1:${mock.address().port}/api/v1`;
 const rv = await import('../src/review.js');
 

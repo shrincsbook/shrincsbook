@@ -82,3 +82,15 @@ test('the cache marker goes on the newest block it can sit on', () => {
   assert.equal(JSON.stringify(spend.cacheTail(m)).includes('cache_control'), false);
   assert.ok(spend.cacheTail(m.slice(0, 1))[0].content[0].cache_control); assert.equal(m[0].content, 'a');
 });
+
+test('DeepSeek: double price 01-04 and 06-10 UTC on weekdays only, and no review starts then or in the ten minutes before', async () => {
+  const { cfg } = await import('../src/config.js'), review = await import('../src/review.js');
+  const at = (day, hm) => Date.parse(`2026-12-${day}T${hm}:00Z`), usage = { input_tokens: 1e6 };   // Dec 30 is a Wednesday, Dec 27 a Sunday
+  for (const t of ['01:00', '03:59', '06:00', '09:59']) { assert.ok(spend.deepseekPeak(at(30, t)), t); assert.ok(!spend.deepseekPeak(at(27, t)), `Sunday ${t}`); assert.ok(!review.deepseekHours(at(30, t))); assert.ok(review.deepseekHours(at(27, t))); }
+  for (const t of ['00:00', '04:00', '05:30', '10:00', '16:00', '23:59']) { assert.ok(!spend.deepseekPeak(at(30, t)), t); assert.ok(review.deepseekHours(at(30, t)), t); }
+  assert.ok(!review.deepseekHours(at(30, '00:51'))); assert.ok(!review.deepseekHours(at(30, '05:55'))); assert.ok(review.deepseekHours(at(30, '00:49')));
+  assert.equal(spend.priceOf('deepseek-v4-pro', usage, at(30, '02:00')), 1.32); assert.equal(spend.priceOf('deepseek-v4-pro', usage, at(30, '12:00')), 0.66); assert.equal(spend.priceOf('claude-next', usage, at(30, '12:00')), 4);
+  // 30 half-hour starts fit in a weekday's cheap hours
+  let n = 0; for (let t = at(30, '00:00'); t < at(31, '00:00'); t += 1_800_000) if (review.deepseekHours(t)) n++; assert.ok(n >= 30, `${n} starts`);
+  cfg.reviewDeepseekOffpeak = false; assert.ok(review.deepseekHours(at(30, '02:00')));
+});

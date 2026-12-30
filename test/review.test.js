@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-process.env.DB_PATH = ':memory:';
+process.env.REVIEW_DEEPSEEK_OFFPEAK = 'off'; process.env.DB_PATH = ':memory:';
 process.env.ANTHROPIC_API_KEY = 'test-key';
 process.env.REVIEW_GITHUB_TOKEN = 'github_pat_SECRET_never_shown';
 process.env.REVIEW_GIT_NAME = 'cats';

@@ -10,7 +10,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS spend (day TEXT NOT NULL, provider TEXT NOT 
   input INTEGER NOT NULL DEFAULT 0, cache_write INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, searches INTEGER NOT NULL DEFAULT 0,
   usd REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, provider, model, what))`);
 
-// USD per million tokens (platform.claude.com and api-docs.deepseek.com, Dec 2026). DeepSeek at its peak rates, so the figure is never low.
+// USD per million tokens (platform.claude.com and api-docs.deepseek.com, Dec 2026). DeepSeek's are its peak rates; priceOf halves them off-peak.
 const PRICES = [
   [/haiku/, { in: 0.1, out: 0.5, write: 0.125, hit: 0.01, long: 5 }], // five times the price past 100,000 tokens of prompt
   [/sonnet/, { in: 2, out: 10, write: 2.5, hit: 0.1 }],
@@ -18,12 +18,20 @@ const PRICES = [
   [/deepseek/, { in: 0.3, out: 1.2, write: 0.3, hit: 0.006 }],
   [/^claude/, { in: 4, out: 20, write: 5, hit: 0.2 }], // Opus, and any Claude model not listed: never priced too low
 ];
+// DeepSeek charges double 01:00-04:00 and 06:00-10:00 UTC, Monday to Friday (api-docs.deepseek.com/quick_start/pricing, Dec 2026).
+// Chinese public holidays are off-peak all day; they are treated as ordinary days here, so a cost is never shown too low.
+const PEAK = [[1, 4], [6, 10]];
+/** Is it DeepSeek's peak time at `at`, or will it be within `ahead` milliseconds? */
+export function deepseekPeak(at = Date.now(), ahead = 0) {
+  const peak = (ms) => { const d = new Date(ms), h = d.getUTCHours(), day = d.getUTCDay(); return day > 0 && day < 6 && PEAK.some(([a, b]) => h >= a && h < b); };
+  return peak(at) || (ahead > 0 && peak(at + ahead));
+}
 const SEARCH_USD = 0.01;
-export function priceOf(model, u = {}) {
+export function priceOf(model, u = {}, at = Date.now()) {
   const p = PRICES.find(([re]) => re.test(model || ''))?.[1];
   if (!p) return 0;
   const i = u.input_tokens || 0, w = u.cache_creation_input_tokens || 0, h = u.cache_read_input_tokens || 0;
-  const x = p.long && i + w + h > 100_000 ? p.long : 1;
+  const x = /deepseek/.test(model) && !deepseekPeak(at) ? 0.5 : p.long && i + w + h > 100_000 ? p.long : 1;
   return (x * (i * p.in + (u.output_tokens || 0) * p.out + w * p.write + h * p.hit)) / 1e6 + (u.server_tool_use?.web_search_requests || 0) * SEARCH_USD;
 }
 export const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);

@@ -136,6 +136,7 @@ export const cfg = {
   reviewPushRetryMs: (process.env.REVIEW_PUSH_RETRY_SECONDS || '10,30,60,120,300,600').split(',').map((x) => Number(x) * 1000), // waits between tries when GitHub fails while finished work is sent (about 19 minutes in all)
   reviewModelRetryMs: (process.env.REVIEW_MODEL_RETRY_SECONDS || '10,30,60,120,300').split(',').map((x) => Number(x) * 1000), // waits between tries when the model's connection drops during a review
   reviewGateWaitMs: num('REVIEW_GATE_WAIT_SECONDS', 480) * 1000, // how long an agent waits for the shrincs-gate on its PR before going on
+  reviewDeepseekOffpeak: env.REVIEW_DEEPSEEK_OFFPEAK !== 'off', // DeepSeek starts no review in its double-price hours, or in the 10 minutes before them
   reviewUntouchedPerDay: num('REVIEW_UNTOUCHED_PER_DAY', 30), // tasks of a kind no agent can do, handed back at once: this many a day don't count and don't wait out the gap
   reviewEveryMs: num('REVIEW_GAP_MINUTES', 30) * 60_000,
   // the watcher: new tasks on shrincs.review, claimed the moment they open

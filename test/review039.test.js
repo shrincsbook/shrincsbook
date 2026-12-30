@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-process.env.DB_PATH = ':memory:';
+process.env.REVIEW_DEEPSEEK_OFFPEAK = 'off'; process.env.DB_PATH = ':memory:';
 const rv = await import('../src/review.js');
 const { cfg } = await import('../src/config.js');
 
