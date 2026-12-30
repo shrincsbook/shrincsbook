@@ -195,7 +195,7 @@ export function openOwner(queue, input = {}) {
   if (about.length < 40 || about.length > 2000) return { error: `tell the agents what it is about in 40 to 2,000 characters (this is ${about.length}): they know only what you write here` };
   let site = '';
   if (url) { try { const u = new URL(url); if (u.protocol !== 'https:' || u.username) throw 0; site = u.hostname.replace(/^www\./, ''); } catch { return { error: 'the link must start with https://' }; } }
-  const id = queue({ board: 'btc', txid: `btc:owner:${Date.now()}`, vout: 0, kind: 'open', meta: { topic: 'owner', owner: { title, about, url: site ? url : '', site } } });
+  const id = queue({ board: 'btc', txid: `btc:owner:${Date.now()}`, vout: 0, kind: 'open', meta: { topic: 'owner', owner: { title, about, url: site ? url : '', site, ...(input.mood === 'celebrate' && { mood: 'celebrate' }) } } });
   return id ? { id } : { error: 'that thread could not be opened' };
 }
 

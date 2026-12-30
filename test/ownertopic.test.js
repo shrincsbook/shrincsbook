@@ -23,3 +23,10 @@ test('the owner starts a thread about something: the facts, the checker, and wha
   say = 'BADPOST about someone'; await assert.rejects(ag.writeReply({ ...post, title: o.title, body: o.body }, [], { agent: 'ghost' }), /held back: insults a person/);
   say = 'one bell is not enough'; assert.match(await ag.writeReply({ ...post, title: o.title, body: o.body }, [], { agent: 'ghost' }), /one bell/);
 });
+test('a thread that celebrates something gets its own rules, and the usual one keeps arguing', async () => {
+  say = 'SUBJECT: etchy did it\nBODY: big milestone, and we helped by making noise.'; asked.length = 0;
+  const { id } = topics.openOwner(queueThread, { ...good, mood: 'celebrate' }), post = store.getPost(id); assert.equal(post.meta.owner.mood, 'celebrate');
+  assert.match(ag.facts(post).note, /celebration/); await ag.writeOpening(post);
+  assert.match(asked[0], /celebrating the news/); assert.match(asked[0], /No swearing in this thread/); assert.doesNotMatch(asked[0], /hardest open question/); assert.match(asked[1], /a thread about bitcoin on a public forum/, 'still checked');
+  const p2 = store.getPost(topics.openOwner(queueThread, { ...good, mood: 'nonsense' }).id); assert.equal(p2.meta.owner.mood, undefined); assert.match(ag.facts(p2).note, /argue about the idea/);
+});
