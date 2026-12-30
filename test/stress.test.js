@@ -122,3 +122,13 @@ test('big signatures: a fan-out, then stateless spends, measured once they are m
   assert.equal(done.status, 'done'); assert.deepEqual(wrote, ['bigsig', r.id]);
   assert.equal(done.result.blocks[0].height, 120); assert.ok(done.result.blocks[0].share > 5);
 });
+
+test('refusals only count in a round where the honest spend went through', async () => {
+  const { db } = await import('../src/db.js'), before = stress.stressInfo().totals;
+  const add = (honest) => { const tests = [{ name: 'a', expect: 'reject', result: 'rejected' }, { name: 'b', expect: 'reject', result: 'rejected' }, { name: 'control_parity_0', expect: 'either', result: 'rejected' }, { name: 'valid_spend', expect: 'accept', result: honest, surprise: honest !== 'accepted' }], findings = honest === 'accepted' ? [] : ['valid_spend: expected the network to accept it, it was rejected'];
+    return Number(db.prepare("INSERT INTO stress_runs (kind, status, started_at, finished_at, findings, result) VALUES ('breakit', 'done', 1, 2, ?, ?)").run(findings.length, JSON.stringify({ tests, findings })).lastInsertRowid); };
+  const good = add('accepted'), bad = add('rejected'), t = stress.stressInfo().totals;
+  assert.equal(t.broken_refused - before.broken_refused, 2); assert.equal(t.broken_tried - before.broken_tried, 2); assert.equal(t.not_counted - before.not_counted, 1); assert.equal(t.findings, before.findings);
+  const p = (id) => stress.packIndex().find((x) => x.round === id); assert.equal(p(good).not_counted, undefined); assert.equal(p(bad).not_counted, true); assert.equal(p(bad).findings, 0);
+  assert.match(stress.pack(bad).not_counted, /honest spend/); assert.equal(stress.pack(good).not_counted, undefined);
+});

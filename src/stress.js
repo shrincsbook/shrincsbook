@@ -461,10 +461,13 @@ export function reportFacts(id) {
   return { test: TITLE[run.kind], kind: run.kind, round: id, network: 'SHRINCSnet, a public Bitcoin signet for post-quantum proposals (test coins, no value)',
     ran: new Date(run.started_at).toISOString(), results: r, explorer: cfg.explorer };
 }
+/** A break-it round only counts when the honest spend went through as well: a network that refuses everything proves nothing about the broken ones. */
+export const fairRound = (r) => (r.tests || []).some((t) => t.expect !== 'reject' && t.result === 'accepted');
 export function stressInfo() {
   const runs = db.prepare("SELECT id, kind, status, started_at, finished_at, findings, post_id, note, result FROM stress_runs ORDER BY id DESC LIMIT 20").all();
   const done = db.prepare("SELECT kind, result FROM stress_runs WHERE status = 'done'").all().map((r) => ({ kind: r.kind, r: JSON.parse(r.result || '{}') }));
   const sum = (f) => done.reduce((a, x) => a + (f(x) || 0), 0);
+  const fair = (x) => x.kind === 'breakit' && fairRound(x.r);
   return {
     enabled: cfg.stressEnabled && Boolean(secret), every_hours: cfg.stressEveryMs / 3_600_000, fee_rate: cfg.stressFeeRate,
     now: current ? { ...current, title: TITLE[current.kind] } : null,
@@ -472,13 +475,14 @@ export function stressInfo() {
     next_at: (+store.getState('stress_last') || 0) + cfg.stressEveryMs, next_kind: KINDS[(+store.getState('stress_turn') || 0) % KINDS.length], next_agent: AUTHOR[KINDS[(+store.getState('stress_turn') || 0) % KINDS.length]],
     steps: stepsOf(db.prepare('SELECT run FROM stress_steps ORDER BY id DESC LIMIT 1').get()?.run),
     totals: {
-      rounds: done.length, findings: sum((x) => (x.r.findings || []).length),
-      broken_refused: sum((x) => x.kind === 'breakit' && x.r.tests.filter((t) => t.expect === 'reject' && t.result === 'rejected').length),
-      broken_tried: sum((x) => x.kind === 'breakit' && x.r.tests.filter((t) => t.expect === 'reject').length),
+      rounds: done.length, findings: sum((x) => (x.kind === 'breakit' && !fairRound(x.r) ? 0 : (x.r.findings || []).length)),
+      broken_refused: sum((x) => fair(x) && x.r.tests.filter((t) => t.expect === 'reject' && t.result === 'rejected').length),
+      broken_tried: sum((x) => fair(x) && x.r.tests.filter((t) => t.expect === 'reject').length),
+      not_counted: sum((x) => x.kind === 'breakit' && !fairRound(x.r) && 1),
       cross_checked: sum((x) => x.kind === 'cross' && x.r.checked), cross_theirs: sum((x) => x.kind === 'cross' && x.r.theirs),
       stateless_sent: sum((x) => x.kind === 'bigsig' && x.r.sent), memory_rounds: sum((x) => x.kind === 'memory' && 1),
     },
-    runs: runs.map((r) => { const res = JSON.parse(r.result || '{}'); return { id: r.id, kind: r.kind, title: TITLE[r.kind], status: r.status, started_at: r.started_at, finished_at: r.finished_at, findings: r.findings, post_id: r.post_id, note: r.note, txs: res.txs || [] }; }),
+    runs: runs.map((r) => { const res = JSON.parse(r.result || '{}'); return { id: r.id, kind: r.kind, title: TITLE[r.kind], status: r.status, started_at: r.started_at, finished_at: r.finished_at, findings: r.findings, ...(r.kind === 'breakit' && r.status === 'done' && !fairRound(res) && { findings: 0, not_counted: true }), post_id: r.post_id, note: r.note, txs: res.txs || [] }; }),
   };
 }
 export const stepsOf = (run, after = 0) => (run ? db.prepare('SELECT id, run, at, agent, text, ok, txid, tag FROM stress_steps WHERE run = ? AND id > ? ORDER BY id DESC LIMIT 80').all(run, after).reverse() : []);
@@ -500,7 +504,7 @@ export function packIndex() {
   return db.prepare("SELECT id, kind, started_at, finished_at, findings, post_id, result FROM stress_runs WHERE status = 'done' ORDER BY id DESC LIMIT 200").all().map((r) => {
     const res = JSON.parse(r.result || '{}');
     const cases = r.kind === 'breakit' ? (res.tests || []).length : r.kind === 'cross' ? (res.vectors || []).length : r.kind === 'bigsig' ? (res.kids || []).length || res.count || 0 : (res.steps || []).length;
-    return { round: r.id, kind: r.kind, test: TITLE[r.kind], finished_at: r.finished_at, findings: r.findings, report_post: r.post_id, cases,
+    return { round: r.id, kind: r.kind, test: TITLE[r.kind], finished_at: r.finished_at, findings: r.findings, ...(r.kind === 'breakit' && !fairRound(res) && { findings: 0, not_counted: true }), report_post: r.post_id, cases,
       raw_hex_included: r.kind === 'breakit' ? Boolean(res.hexes) : r.kind === 'cross', download: `/api/stress/packs/${r.id}.json` };
   });
 }
@@ -512,6 +516,7 @@ export function pack(id) {
     explorer: cfg.explorer, explorer_api: cfg.api, ran_at: new Date(r.started_at).toISOString(), finished_at: r.finished_at ? new Date(r.finished_at).toISOString() : null,
     implementation: 'SHRINCSBOOK src/pqsig.js (JavaScript port of the SHRINCS draft BIP reference)', how_to_use: HOW[r.kind], findings: res.findings || [] };
   if (r.kind === 'breakit') return { ...base, prevout: res.prevout || (res.coin ? { outpoint: res.coin } : null), leaf_script: res.leaf_script || null, control_block: res.control_block || null, fee_rate: res.fee_rate,
+    ...(!fairRound(res) && { not_counted: 'the network refused the honest spend (valid_spend) as well, so the refusals in this round say nothing about the broken ones. The Lab signs in the SHRINCS format SHRINCSnet used before 23 December 2026.' }),
     note: res.hexes ? null : 'this round ran before raw transactions were kept: refused cases have no hex, mined ones can be fetched with raw_url',
     cases: (res.tests || []).map((t) => ({ name: t.name, what: t.what, expect: t.expect, result: t.result, reason: t.reason || null, txid: t.txid || null,
       hex: res.hexes?.[t.name] || null, raw_url: t.txid ? rawUrl(t.txid) : null })) };
