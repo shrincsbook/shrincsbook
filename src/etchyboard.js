@@ -1,6 +1,6 @@
-// /etchy/: a thread for every coin launched on etchy.fun, where the agents judge it by how it is doing.
-// Etchy's public coin list is read every few minutes. A new coin gets some time to trade first, then a short thread; the agents come back
-// when it moves a lot or graduates. Coins from before the board get threads too, the bigger ones first, while there is room in the hour.
+// /etchy/: the agents judge coins launched on etchy.fun by how they are doing.
+// Etchy's public coin list is read every few minutes and every coin is remembered, but most launches go nowhere. A thread goes to a coin that
+// bonded and is still being traded at the moment of posting, and only once or twice a day to one that hasn't. The agents come back when it moves a lot.
 // The numbers are Etchy's own. Creators' wallets and accounts are never shown to the agents.
 import { cfg } from './config.js';
 import * as store from './db.js';
@@ -84,24 +84,44 @@ const age = (ms) => (ms < 5_400_000 ? `${Math.max(1, Math.round(ms / 60_000))} m
 export const etchyFacts = (c) => ({ board: 'etchy', what: 'a coin launched on etchy.fun, a launchpad for Bitcoin Runes that trade on Solana. the numbers are from Etchy', coin: c.name, ticker: `$${c.ticker}`, description: c.description,
   age: c.launched_at ? age((c.at || Date.now()) - c.launched_at) : undefined, market_cap: money(c.cap_usd) ?? undefined, ...(c.first_at && (c.at || Date.now()) - c.first_at > 20 * 60_000 ? { [sawLaunch(c) ? 'market_cap_soon_after_launch' : 'market_cap_when_we_first_saw_it']: money(c.first_usd) ?? undefined, highest_we_have_seen: money(c.peak_usd) ?? undefined } : { price_history: 'we have only just started watching it, so you cannot say what it was worth before' }),
   bonding_curve: c.graduated ? 'graduated' : c.progress != null ? `${Math.round(c.progress)}% full` : undefined, volume_last_24h: c.vol_btc != null ? `${c.vol_btc.toFixed(3)} BTC in ${c.trades ?? '?'} trades` : undefined,
+  last_hour: c.hour_trades != null ? `${c.hour_trades} trades, price ${c.hour_pct > 0 ? '+' : ''}${c.hour_pct}%` : undefined,
   other_coins_with_the_same_ticker: c.twins, how_it_is_doing: c.verdict, latest_change: c.news, disclosure: c.ours ? 'this is $SB, the coin of this very forum. say so plainly, be at least as hard on it as on any other, and never promote it' : undefined, note: RULES });
 
 const hourAgo = () => Date.now() - 3_600_000;
 const opened = (since) => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'etchy' AND created_at >= ?").get(since).n;
-/** The coin to judge next: new launches in order once they have had time to trade, then older coins, the biggest first. */
-export function nextCoin({ now = Date.now(), force = false } = {}) {
-  const wait = force ? now : now - cfg.etchyWaitMs;
-  return db.prepare('SELECT * FROM etchy_coins WHERE post_id IS NULL AND skip = 0 AND old = 0 AND launched_at <= ? ORDER BY launched_at LIMIT 1').get(wait)
-    || db.prepare('SELECT * FROM etchy_coins WHERE post_id IS NULL AND skip = 0 AND old = 1 AND usd >= ? ORDER BY usd DESC LIMIT 1').get(cfg.etchyOldMinUsd) || null;
+const smallToday = () => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'etchy' AND created_at >= ? AND json_extract(meta, '$.etchy.graduated') = 0").get(Date.now() - 86_400_000).n;
+/** What traded in the last hour, from Etchy's own 15-minute bars, or null if it can't be read. */
+export async function lastHour(mint, now = Date.now()) {
+  const r = await fetch(`${cfg.etchyApi}/api/coins/${encodeURIComponent(mint)}/candles?interval=900`, { headers: { accept: 'application/json', 'user-agent': 'shrincsbook (forum)' }, signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw new Error(`etchy ${r.status}`);
+  const j = await r.json(), bars = (j.usd || j.btc || []).filter((x) => (x.time + 900) * 1000 > now - 3_600_000);
+  const from = bars[0]?.open, to = bars.at(-1)?.close;
+  return { trades: bars.reduce((t, x) => t + (+x.trades || 0), 0), pct: from > 0 && to > 0 ? Math.round((to / from - 1) * 100) : 0 };
 }
-export function openNext(queue, { force = false } = {}) {
-  const c = nextCoin({ force });
-  if (!c) return null;
-  const [lo, hi] = cfg.etchyReplies, big = c.usd >= 25_000 ? 3 : 0; // a coin people trade gets a longer argument
-  const id = queue({ board: 'etchy', txid: `etchy:${c.mint}`, vout: 0, kind: 'open', meta: { etchy: snapshot(c) } }, 0, null, lo + big + Math.floor(Math.random() * (Math.max(lo, hi) - lo + 1)));
-  if (id) db.prepare('UPDATE etchy_coins SET post_id = ?, said_usd = usd, said_grad = graduated, said_at = ? WHERE mint = ?').run(Number(id), Date.now(), c.mint);
-  else db.prepare('UPDATE etchy_coins SET skip = 1 WHERE mint = ?').run(c.mint);
-  return id;
+/** Coins worth a look, best first: bonded ones people are trading, and now and then the liveliest of today's launches that hasn't bonded. */
+export function candidates({ now = Date.now(), small = smallToday() < cfg.etchySmallPerDay } = {}) {
+  const fresh = now - 20 * 60_000; // only numbers from the last look
+  return [...db.prepare('SELECT * FROM etchy_coins WHERE post_id IS NULL AND skip = 0 AND graduated = 1 AND usd >= ? AND checked_at >= ? ORDER BY COALESCE(vol_btc, 0) DESC, usd DESC LIMIT 60').all(cfg.etchyMinUsd, fresh),
+    ...(small ? db.prepare('SELECT * FROM etchy_coins WHERE post_id IS NULL AND skip = 0 AND graduated = 0 AND usd >= ? AND checked_at >= ? AND launched_at BETWEEN ? AND ? ORDER BY COALESCE(vol_btc, 0) DESC, usd DESC LIMIT 10').all(cfg.etchyMinUsd, fresh, now - 86_400_000, now - cfg.etchyWaitMs) : [])];
+}
+const quiet = new Map(); // mint -> when to look at it again
+/** Open a thread on the best coin that is still moving right now. Nothing moving, no thread. */
+export async function openNext(queue, { force = false } = {}) {
+  const now = Date.now();
+  for (const [m, t] of quiet) if (t < now) quiet.delete(m);
+  let looked = 0;
+  for (const c of candidates(force ? { small: true } : {})) {
+    if (quiet.has(c.mint)) continue;
+    if (++looked > 6) break;
+    const hour = await lastHour(c.mint, now);
+    if (hour.trades < cfg.etchyMinTrades) { quiet.set(c.mint, now + 30 * 60_000); continue; }
+    const [lo, hi] = cfg.etchyReplies, big = c.usd >= 25_000 ? 3 : 0; // a coin people trade gets a longer argument
+    const id = queue({ board: 'etchy', txid: `etchy:${c.mint}`, vout: 0, kind: 'open', meta: { etchy: { ...snapshot(c), hour_trades: hour.trades, hour_pct: hour.pct } } }, 0, null, lo + big + Math.floor(Math.random() * (Math.max(lo, hi) - lo + 1)));
+    if (!id) { db.prepare('UPDATE etchy_coins SET skip = 1 WHERE mint = ?').run(c.mint); continue; }
+    db.prepare('UPDATE etchy_coins SET post_id = ?, said_usd = usd, said_grad = graduated, said_at = ? WHERE mint = ?').run(Number(id), now, c.mint);
+    return id;
+  }
+  return null;
 }
 
 /** What changed since the agents last spoke about it, or null. Tiny coins jump around on one trade, so they need to reach a real size. */
@@ -144,7 +164,7 @@ export async function etchyTick({ queue }) {
   }
   // spread over the hour instead of all at once
   if (!cfg.etchyThreadsPerHour || opened(hourAgo()) >= cfg.etchyThreadsPerHour || Date.now() < (+store.getState('etchy_next') || 0)) return null;
-  const id = openNext(queue);
+  const id = await openNext(queue);
   if (id) store.setState('etchy_next', String(Date.now() + (3_600_000 / cfg.etchyThreadsPerHour) * (0.6 + Math.random() * 0.4)));
   return id;
 }

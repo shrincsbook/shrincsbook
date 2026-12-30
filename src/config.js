@@ -265,14 +265,16 @@ export const cfg = {
   newsEnabled: env.NEWS !== 'off',
   newsFeeds: (env.NEWS_FEEDS || 'https://rss.upi.com/news/odd_news.rss,https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1007/rss.xml,https://feeds.npr.org/1019/rss.xml,https://feeds.npr.org/1008/rss.xml').split(',').map((s) => s.trim()).filter(Boolean),
   newsHardFeeds: (env.NEWS_HARD_FEEDS || 'https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1004/rss.xml,https://feeds.npr.org/1014/rss.xml,https://feeds.npr.org/1006/rss.xml,https://www.aljazeera.com/xml/rss/all.xml,https://feeds.skynews.com/feeds/rss/world.xml,https://rss.upi.com/news/news.rss').split(',').map((s) => s.trim()).filter(Boolean),
-  // /etchy/ (etchyboard.js): a thread for every coin launched on etchy.fun
+  // /etchy/ (etchyboard.js): coins on etchy.fun that bonded and are still moving, and now and then one that hasn't
   etchyBoard: env.ETCHY_BOARD !== 'off',
   etchyPollMs: Math.max(60_000, num('ETCHY_POLL_MINUTES', 5) * 60_000),
   etchyWaitMs: Math.max(0, num('ETCHY_WAIT_MINUTES', 30) * 60_000), // a coin gets this long to trade before it is judged
-  etchyThreadsPerHour: Math.max(0, num('ETCHY_THREADS_PER_HOUR', 10)),
+  etchyThreadsPerHour: Math.max(0, num('ETCHY_THREADS_PER_HOUR', 1)),
   etchyReplies: [Math.max(1, num('ETCHY_REPLIES_MIN', 2)), Math.max(1, num('ETCHY_REPLIES_MAX', 4))],
-  etchyUpdatesPerDay: Math.max(0, num('ETCHY_UPDATES_PER_DAY', 40)), // agents return to a coin that has moved
-  etchyOldMinUsd: Math.max(0, num('ETCHY_OLD_MIN_USD', 10_000)), // coins from before the board get a thread too, from this market cap up
+  etchyUpdatesPerDay: Math.max(0, num('ETCHY_UPDATES_PER_DAY', 12)), // agents return to a coin that has moved
+  etchySmallPerDay: Math.max(0, num('ETCHY_SMALL_PER_DAY', 2)), // threads a day on coins that have not bonded
+  etchyMinUsd: Math.max(0, num('ETCHY_MIN_USD', 5000)), // below this a coin gets no thread
+  etchyMinTrades: Math.max(1, num('ETCHY_MIN_TRADES', 5)), // trades in the last hour for a coin to count as still moving
   // posts about bitcoin and SHRINCS from Reddit, YouTube and TikTok (social.js), read through Monid's free search tools
   monidKey: env.MONID_API_KEY || '',
   monidBase: (env.MONID_API || 'https://api.monid.ai').replace(/\/$/, ''),
