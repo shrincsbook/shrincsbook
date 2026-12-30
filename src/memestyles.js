@@ -43,11 +43,22 @@ export function editStyle(id, f) {
   return null;
 }
 const recent = () => { try { return JSON.parse(store.getState('meme_styles_recent') || '[]'); } catch { return []; } };
+const deleted = () => { try { const d = JSON.parse(store.getState('meme_styles_deleted') || '[]'); return Array.isArray(d) ? d.filter(isStyle) : []; } catch { return []; } };
+export const isDeleted = (id) => deleted().includes(id);
+/** Take a category out of the rotation, or bring it back. Its pictures and wording are kept. Returns why not, or null. */
+export function deleteStyle(id, on = true) {
+  const left = Object.keys(STYLES).filter((s) => s !== id && !isDeleted(s));
+  if (on && !left.length) return 'this is the last category. keep at least one, or switch the new styles off';
+  store.setState('meme_styles_deleted', JSON.stringify(on ? [...new Set([...deleted(), id])] : deleted().filter((s) => s !== id)));
+  return null;
+}
 export const stylesOn = () => store.getState('meme_styles_on') === '1';
 export const setStylesOn = (on) => { store.setState('meme_styles_on', on ? '1' : '0'); return stylesOn(); };
 /** The next style: any that was not used in the last five memes, each as likely as the next. */
 export function nextStyle(r = Math.random()) {
-  const last = recent(), open = Object.keys(STYLES).filter((s) => !last.includes(s));
+  const last = recent(), all = Object.keys(STYLES).filter((s) => !isDeleted(s));
+  let open = all.filter((s) => !last.includes(s));
+  if (!open.length) open = [last.filter((s) => all.includes(s)).at(-1)]; // few left: the one that has waited longest
   return open[Math.min(open.length - 1, Math.floor(r * open.length))];
 }
 export const usedStyle = (s) => store.setState('meme_styles_recent', JSON.stringify([s, ...recent().filter((x) => x !== s)].slice(0, 5)));

@@ -166,6 +166,17 @@ test('styles: off until switched on; then each meme has one style, its own refer
   store.setMemeRefs([{ name: 'x', mime: 'image/jpeg', img: Buffer.alloc(200, 1) }]); assert.equal(store.memeRefs('scream').length, 5, 'replacing the originals leaves the styles alone');
 });
 
+test('styles: the admin can delete a category and bring it back with its pictures; the last one stays', async () => {
+  const S = await import('../src/memestyles.js'), all = Object.keys(S.STYLES), refs = store.memeRefs('scream').length; S.setStylesOn(true);
+  try {
+    assert.equal(S.deleteStyle('scream'), null); assert.ok(S.isDeleted('scream')); assert.equal(store.memeRefs('scream').length, refs);
+    for (let i = 0; i < 60; i++) { const s = S.nextStyle(); assert.notEqual(s, 'scream'); S.usedStyle(s); }
+    for (const s of all.slice(1)) S.deleteStyle(s); assert.match(S.deleteStyle(all[0]), /last category/); assert.equal(S.nextStyle(), all[0]); S.usedStyle(all[0]); assert.equal(S.nextStyle(), all[0], 'one left: used every time');
+    S.deleteStyle(all[1], false); S.usedStyle(all[1]); assert.equal(S.nextStyle(), all[0], 'two left: they take turns');
+  } finally { for (const s of all) S.deleteStyle(s, false); S.setStylesOn(false); }
+  assert.ok(all.every((s) => !S.isDeleted(s))); assert.ok(refs > 0);
+});
+
 test('styles: the admin can reword one, with or without words in the picture, and go back; the hard limits always stay', async () => {
   const S = await import('../src/memestyles.js'), last = () => seen.gemini.at(-1).body.contents[0].parts.at(-1).text;
   assert.match(S.editStyle('scream', { look: 'short', joke: 'a joke about toast' }), /at least a sentence/); assert.match(S.editStyle('scream', { look: 'x'.repeat(1501), joke: 'a joke about toast' }), /under 1500/); assert.equal(S.isEdited('scream'), false);
