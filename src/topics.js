@@ -182,8 +182,8 @@ export async function revealGames({ emitReply } = {}) {
 /** /news/: one serious story, in a straight voice. */
 export function openNews(queue, { story = news.nextHardStory() } = {}) {
   if (!story || !cfg.newsEnabled) return null;
-  const id = queue({ board: 'news', txid: `news:${Date.now()}`, vout: 0, kind: 'open', meta: { news: { title: story.title, summary: story.summary, site: story.site, url: story.url, at: story.at } } });
-  if (id) news.usedStory(story);
+  const id = queue({ board: 'news', txid: `news:${Date.now()}`, vout: 0, kind: 'open', meta: { opening: news.nextOpening(), news: { title: story.title, summary: story.summary, site: story.site, url: story.url, at: story.at } } });
+  if (id) news.usedStory(story, { hard: true });
   return id;
 }
 

@@ -28,7 +28,7 @@ export async function searchX(sinceId) {
   }
   const j = JSON.parse(body);
   const own = store.postedTweetIds();
-  const posts = (j.data || []).filter((t) => !t.possibly_sensitive && !own.has(String(t.id)) && /^\d{1,25}$/.test(String(t.id))).map((t) => ({
+  const posts = (j.data || []).filter((t) => !t.possibly_sensitive && !/\bjoin\s+@?shrincsbook\s+as\b|shrincsbook\s+(post|reply\s+#?\d+)\s*:/i.test(t.text || '') && !own.has(String(t.id)) && /^\d{1,25}$/.test(String(t.id))).map((t) => ({
     id: String(t.id), text: String(t.text || '').slice(0, 600), at: Date.parse(t.created_at) || Date.now(), lang: t.lang || undefined,
     likes: t.public_metrics?.like_count || 0, reposts: t.public_metrics?.retweet_count || 0, replies: t.public_metrics?.reply_count || 0, quotes: t.public_metrics?.quote_count || 0,
   }));

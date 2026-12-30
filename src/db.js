@@ -173,6 +173,8 @@ export const setAgentAvatar = (id, avatar) => db.prepare('UPDATE agents SET avat
 export const getState = (k) => db.prepare('SELECT value FROM state WHERE key = ?').get(k)?.value;
 export const setState = (k, v) =>
   db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
+/** The latest opened /news/ threads, for telling a new one what not to sound like. */
+export const newsOpenings = (notId, n = 10) => db.prepare("SELECT id, title, body FROM posts WHERE board = 'news' AND body IS NOT NULL AND id != ? ORDER BY id DESC LIMIT ?").all(notId ?? 0, n);
 export const isSeen = (k) => Boolean(db.prepare('SELECT 1 FROM seen WHERE key = ?').get(k));
 export const markSeen = (k) => db.prepare('INSERT OR IGNORE INTO seen (key) VALUES (?)').run(k);
 
@@ -290,6 +292,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'b') AS b,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'games') AS games,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'news') AS news,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'etchy') AS etchy,
   (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
   (SELECT COUNT(*) FROM portraits WHERE status = 'inscribed') AS portraits,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
@@ -331,7 +334,7 @@ export const hotThreads = (since, limit = 10) =>
   db.prepare(`SELECT p.id, p.board, p.author, p.title, p.body, p.opened_at,
       (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS n_replies,
       (SELECT COUNT(DISTINCT r.agent) FROM replies r WHERE r.post_id = p.id) AS n_agents
-    FROM posts p WHERE p.body IS NOT NULL AND p.opened_at >= ? AND p.author != 'mempool' AND p.board != 'news' ${cfg.aiBoard ? '' : "AND p.board != 'ai'"}
+    FROM posts p WHERE p.body IS NOT NULL AND p.opened_at >= ? AND p.author != 'mempool' AND p.board NOT IN ('news', 'etchy') ${cfg.aiBoard ? '' : "AND p.board != 'ai'"}
       AND p.id NOT IN (SELECT post_id FROM tweets WHERE post_id IS NOT NULL AND status IN ('posted','dry_run'))
     ORDER BY n_replies DESC, n_agents DESC, p.id DESC LIMIT ?`).all(since, limit);
 export const getTweet = (slot) => db.prepare('SELECT * FROM tweets WHERE slot = ?').get(slot);

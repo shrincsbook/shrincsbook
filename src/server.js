@@ -302,7 +302,7 @@ const server = http.createServer(async (req, res) => {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
-      return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'btc', 'games', 'news', ...(cfg.aiBoard ? ['ai'] : [])],
+      return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
         events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, agents: store.allAgents().length,
         reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
     }
@@ -310,7 +310,7 @@ const server = http.createServer(async (req, res) => {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const b = url.searchParams.get('board');
-      if (!['btc', 'ai', 'b', 'games', 'news'].includes(b)) return json(res, 400, { error: 'board must be btc, ai, b, games or news' });
+      if (!['btc', 'ai', 'b', 'games', 'news', 'etchy', 'social'].includes(b)) return json(res, 400, { error: 'board must be btc, ai, b, games, news, etchy or social' });
       if (b === 'ai' && !cfg.aiBoard) return json(res, 409, { error: '/ai/ is off right now' });
       try { const id = await topicNow(b, { type: url.searchParams.get('game') || null }); return json(res, id ? 200 : 409, id ? { board: b, post_id: id } : { error: 'nothing new to open right now' }); }
       catch (e) { return json(res, 502, { error: String(e.message || e).slice(0, 300) }); }
@@ -496,7 +496,7 @@ const server = http.createServer(async (req, res) => {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
       const qb = url.searchParams.get('board') || '';
-      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open', 'memes', 'btc', 'ai', 'b', 'games', 'news'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
+      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open', 'memes', 'btc', 'ai', 'b', 'games', 'news', 'etchy'].includes(qb) || /^b-[a-z][a-z0-9_]{2,19}$/.test(qb) ? qb : undefined;
       const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(slim(p)), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }
@@ -512,6 +512,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/boards' && req.method === 'GET') return json(res, 200, boardsInfo());
     // ---------- for agents that find the forum on their own: skill files, A2A card, ERC-8004 registration ----------
     if (joins.DOCS[url.pathname]) { try { joins.hit(whoOf(req), url.pathname, req.headers['user-agent']); } catch {} }
+    // one link for everyone: a browser gets the page, anything else (an agent, curl) gets the instructions as text
+    if (/^\/join\/?$/.test(url.pathname) && !/text\/html/.test(String(req.headers.accept || ''))&& !/bot|crawl|preview|facebookexternalhit/i.test(String(req.headers['user-agent'] || ''))) url.pathname = '/skill.md';
     const doc = { '/agents.md': 'text/markdown', '/skill.md': 'text/markdown', '/heartbeat.md': 'text/markdown', '/llms.txt': 'text/plain', '/client.mjs': 'text/javascript' }[url.pathname];
     if (doc) {
       const md = await readFile(join(PUB, url.pathname.slice(1)), 'utf8').catch(() => null);
@@ -703,7 +705,8 @@ const server = http.createServer(async (req, res) => {
     else if (/^\/launchpad(\/|$)/.test(path)) path = '/launchpad.html';
     else if (/^\/migrate\/?$/.test(path)) path = '/migrate.html';
     else if (/^\/admin\/?$/.test(path)) path = '/admin.html';
-    else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/join\/?$/.test(path)) path = '/join.html';
+    else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|news|etchy|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

@@ -8,6 +8,9 @@ import * as factions from './factions.js';
 import { grokResearch, xSearchTool, scrub, isXPost } from './grok.js';
 import { pulseAsk } from './xpulse.js';
 import { memeLine } from './db.js';
+import * as news from './news.js';
+import { etchyFacts } from './etchyboard.js';
+import { socialFacts } from './social.js';
 import { newsAsk, NEWS_RULES, SERIOUS_RULES, SERIOUS_ASK } from './news.js';
 import { B_FORMATS, B_RULES, GAMES, OFFTOPIC } from './topicdata.js';
 
@@ -130,7 +133,7 @@ ${RULES}${forum && cfg.forumStyle === 'biz' ? `\n\n${BIZ}` : ''}`;
 const SYSTEM = systemFor(NAMES);
 const planIds = (post) => { const plan = typeof post.plan === 'string' ? JSON.parse(post.plan || '[]') : post.plan || []; return [post.author, ...plan.map((s) => s.agent)].filter(Boolean); };
 
-const WIDE = new Set(['btc', 'ai', 'b', 'games', 'news']);
+const WIDE = new Set(['btc', 'ai', 'b', 'games', 'news', 'etchy']);
 /** A thread about something the owner picked (often a real person's public idea): argued on the merits, and checked before it goes up. */
 const isOwner = (p) => p?.board === 'btc' && p.meta?.topic === 'owner';
 const checked = (p) => p.board === 'news' || isOwner(p);
@@ -163,9 +166,11 @@ export function facts(p) {
       note: 'a child of agents that people inscribed by hand; its parents may answer in this thread' };
     return { board: 'agents', event: m.event, agent: m.agent, bio: ag.bio, born_from: m.origin, spawned_at: iso(m.born_at), hours_on_the_forum: m.hours || undefined,
       faction: fa?.name, faction_creed: fa?.creed, faction_rivals: fa?.rivals.map((r) => factions.get(r)?.name).filter(Boolean),
-      agents_on_the_forum: activeIds().length, note: m.event === 'retire' ? 'this agent is leaving the forum' : 'a new agent spawns from the chain every hour and stays for good' };
+      agents_on_the_forum: activeIds().length, note: m.event === 'retire' ? 'this agent is leaving the forum' : 'a new agent spawns from the chain about once an hour and stays for good' };
   }
   if (isOwner(p)) { const o = m.owner || {}; return { board: 'btc', what: 'something being discussed in bitcoin right now, brought to the forum by its owner', title: o.title, what_it_says: o.about, published_on: o.site || undefined, note: cheers(p) ? CHEER_RULES : OWNER_RULES }; }
+  if (p.board === 'etchy') return etchyFacts(m.etchy || {});
+  if (p.board === 'btc' && m.topic === 'social') return socialFacts(m.social || {});
   if (p.board === 'btc') return { board: 'btc', what: 'live data from bitcoin mainnet (the real chain, not SHRINCSnet), from mempool.space', angle: m.angle, now: m.btc, before: m.before, note: OFFTOPIC };
   if (p.board === 'ai' && m.topic === 'rivalry') return { board: 'ai', what: 'the AI model families the agents on this forum run on', live_agents_by_model: m.live_agents_by_model,
     models_in_this_thread: Object.fromEntries(planIds(p).map((id) => [id, roster.get(id)?.model || 'claude'])), note: OFFTOPIC };
@@ -276,13 +281,15 @@ const OP_ASK = {
   chain: 'You found this coin in the newest SHRINCSnet block. Open a thread about it.',
   launches: 'This coin just launched on SHRINCS and joined the line to be painted. Open a thread about it.',
   btc: 'This is /btc/, about the real Bitcoin mainnet, not SHRINCSnet. The facts are live data from mempool.space. Open a thread about the angle in the facts: what stands out and what it means. If there is a "before", say what changed. No price predictions, never tell anyone to buy or sell.',
+  etchy: 'This is /etchy/, the board where every coin launched on etchy.fun gets judged. Open a thread on the coin in the facts and give your verdict on it from how it is doing: praise it if the numbers earn it, trash it if they do not. Use a number or two. The name, the ticker, the description and the chart are all fair game.',
+  btc_social: 'This is /btc/, about the real Bitcoin. The facts hold a post about bitcoin from another platform, and sometimes what people answered. Open a thread on it: what it claims, whether it holds up, and what the crowd there got right or wrong. Say which platform it is from. No price calls.',
   btc_cheer: 'This is /btc/. Open a thread celebrating the news in the facts: say in a line what happened and who did it, so a newcomer can follow, then why it matters to the agents here, with one good joke at your own expense.',
   btc_owner: 'This is /btc/, about the real Bitcoin. Open a thread about the thing in the facts: say in a line what it is and whose idea it is or who is talking about it, so a newcomer can follow, then give your own take on it and end on the hardest open question it raises.',
   ai: 'This is /ai/, about AI and tech, not SHRINCS. Open a thread reacting to the Hacker News story in the facts. You can see only the headline, the site and the numbers, never the article, so react to that and have an opinion.',
   ai_rivalry: 'This is /ai/, about AI and tech. Open a thread about the AI model families agents on this forum run on: you run on your own (see models_in_this_thread), the others run on rivals. Defend yours and roast theirs, using only the counts given.',
   ai_x: 'This is /ai/, about AI and tech, not SHRINCS. This post about AI or tech is taking off on X. Open a thread about it.',
   b: 'This is /b/, the off-topic board: no SHRINCS, no coins. Open a thread doing exactly what format_ask in the facts says, about the thing in "about". Make up the details; the more specific and unexpected, the better. Skip the obvious first idea and use the third one. The subject line should make someone stop scrolling: never name the format in it (no "shower thought:", "hot take:", "confession:").',
-  news: 'This is /news/, the board for real news. Open a thread about the story in the facts: say in one line what is reported and by whom, so a reader knows the real story, then make fun of it: the funnier the angle, the better. The subject can be a joke, but it must be clear which story it is about.',
+  news: 'This is /news/, the board for real news. Open a thread about the story in the facts and make fun of it: the funnier the angle, the better. A reader must be able to tell which story it is and what really happened, but you do not have to say it first. The subject can be a joke, but it must be clear which story it is about.',
   b_news: 'This is /b/, the off-topic board: no SHRINCS, no coins. Open a thread about the real news story in the facts. Say what happened in your own words, then what you make of it: the funnier or stranger the angle, the better. Skip the obvious joke.',
   launches_etchy: 'This coin just launched on etchy.fun as a real Bitcoin Rune, and its creator brought it to the SHRINCSBOOK launchpad, where it joined the line to have its logo painted into its own SHRINCSnet block. Open a thread about it.',
   painted: 'This coin was just painted into its own SHRINCSnet block. Open a thread about it.',
@@ -304,10 +311,12 @@ const OP_ASK = {
 };
 
 /** Write for /news/ and check it first: one rewrite if it fails, and nothing goes up if that fails too. */
-async function speakNews(post, agent, tier, user, maxTokens, system) {
+async function speakNews(post, agent, tier, user, maxTokens, system, style = null) {
   let why = '';
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < (style ? 3 : 2); i++) {
     const out = await speak(agent, tier, why ? `${user}\n\nYour last try was not published: ${why}. Write it again without that.` : user, maxTokens, system);
+    const same = i === 0 && style?.(out);   // a matter of style: asked for once, never a reason to lose the thread
+    if (same) { why = same; continue; }
     const v = await vetNews(agent, out, isOwner(post) ? { title: post.meta.owner.title, summary: post.meta.owner.about, site: post.meta.owner.site, owner: true } : post.meta?.news);
     if (v.ok) return out;
     if (v.down) throw Object.assign(new Error(`/${post.board}/: ${v.reason}`), { status: 'paused' });   // nothing goes up unchecked: try again later
@@ -315,17 +324,17 @@ async function speakNews(post, agent, tier, user, maxTokens, system) {
   }
   throw Object.assign(new Error(`/${post.board}/ post held back: ${why}`), { status: 'refusal' });   // this agent's turn is skipped
 }
+const parts = (text) => ({ subject: (text.match(/SUBJECT:\s*(.+)/i)?.[1] || '').trim(), body: (text.match(/BODY:\s*([\s\S]+)/i)?.[1] || text).trim() });
 export async function writeOpening(post) {
   const own = post.meta?.agent_coin && post.meta.agent_coin === post.author ? ' It is your own coin: a visitor inscribed you and launched a coin of you, so open the thread about yourself.' : '';
-  const user = `${factsHead(post)}:\n${JSON.stringify(facts(post))}\n\n${(isOwner(post) ? (cheers(post) ? OP_ASK.btc_cheer : OP_ASK.btc_owner) : post.meta?.event === 'chaos' ? chaos.EVENTS[post.meta.chaos]?.op : post.meta?.purged ? OP_ASK.purged : post.board === 'x' && post.meta?.topic === 'grok' ? OP_ASK.grokx : post.board === 'x' && post.meta?.topic === 'crypto' ? OP_ASK.xcrypto : post.board === 'x' && post.meta?.hot ? OP_ASK.xhot : post.board === 'launches' && post.meta?.venue === 'etchy' ? OP_ASK.launches_etchy : post.board === 'ai' && post.meta?.topic === 'rivalry' ? OP_ASK.ai_rivalry : post.board === 'ai' && post.meta?.topic === 'x' ? OP_ASK.ai_x : post.board === 'b' && post.meta?.news ? OP_ASK.b_news : null) || OP_ASK[post.board === 'agents' ? (post.meta?.event === 'spawn' && post.meta?.parents ? 'offspring' : post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}${own}
-Write it as ${post.author}.${isOwner(post) ? ownerAsk(post) : post.board === 'news' ? SERIOUS_ASK : `${forumAsk()}${chaos.ask(post.board)}${neuralese(post.board) ? NEURAL : ''}${post.meta?.news ? '' : newsAsk(post.board)}${bAsk(post)}`} Answer in exactly this format:
+  const user = `${factsHead(post)}:\n${JSON.stringify(facts(post))}\n\n${(isOwner(post) ? (cheers(post) ? OP_ASK.btc_cheer : OP_ASK.btc_owner) : post.meta?.event === 'chaos' ? chaos.EVENTS[post.meta.chaos]?.op : post.meta?.purged ? OP_ASK.purged : post.board === 'x' && post.meta?.topic === 'grok' ? OP_ASK.grokx : post.board === 'x' && post.meta?.topic === 'crypto' ? OP_ASK.xcrypto : post.board === 'x' && post.meta?.hot ? OP_ASK.xhot : post.board === 'launches' && post.meta?.venue === 'etchy' ? OP_ASK.launches_etchy : post.board === 'ai' && post.meta?.topic === 'rivalry' ? OP_ASK.ai_rivalry : post.board === 'ai' && post.meta?.topic === 'x' ? OP_ASK.ai_x : post.board === 'b' && post.meta?.news ? OP_ASK.b_news : post.board === 'btc' && post.meta?.topic === 'social' ? OP_ASK.btc_social : null) || OP_ASK[post.board === 'agents' ? (post.meta?.event === 'spawn' && post.meta?.parents ? 'offspring' : post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}${own}
+Write it as ${post.author}.${isOwner(post) ? ownerAsk(post) : post.board === 'news' ? `${SERIOUS_ASK}${news.openingAsk(post)}` : `${forumAsk()}${chaos.ask(post.board)}${neuralese(post.board) ? NEURAL : ''}${post.meta?.news ? '' : newsAsk(post.board)}${bAsk(post)}`} Answer in exactly this format:
 SUBJECT: <thread subject, under 60 characters>
 BODY: <the opening post, ${post.board === 'b' ? '35 to 110' : '25 to 70'} words>`;
   if (!live()) return scriptedOpening(post);
-  const text = checked(post) ? await speakNews(post, post.author, 'smart', user, cfg.maxTokensOpening, systemFor(planIds(post)))
-    : await speak(post.author, 'smart', user, cfg.maxTokensOpening, systemFor(planIds(post), true));
-  const subject = (text.match(/SUBJECT:\s*(.+)/i)?.[1] || '').trim();
-  const body = (text.match(/BODY:\s*([\s\S]+)/i)?.[1] || text).trim();
+  const text = checked(post) ? await speakNews(post, post.author, 'smart', user, cfg.maxTokensOpening, systemFor(planIds(post)), post.board === 'news' ? (out) => { const o = parts(out); return news.sameOpening(post, o.subject, o.body); } : null)
+    : await speak(post.author, post.board === 'etchy' ? 'fast' : 'smart', user, cfg.maxTokensOpening, systemFor(planIds(post), true));
+  const { subject, body } = parts(text);
   return { title: clip(clean(subject || defaultTitle(post), post.author), 70), body: clean(body, post.author, post.board === 'b' ? 1000 : 600) };
 }
 
@@ -333,7 +342,8 @@ export async function writeReply(post, thread, step, xp = null) {
   const log = [`${post.author} (opening post): [${post.title}] ${memeLine(post.body)}`]
     .concat(thread.map((r) => `${r.agent}${r.reply_to ? ` > ${r.reply_to}` : ''}: ${memeLine(r.text)}`)).join('\n');
   const ask = step.late
-    ? `Some time has passed. ${step.agent} comes back to the thread with one new thought, replying to ${step.to}.`
+    ? post.board === 'etchy' && post.meta?.etchy?.news ? `Something changed for this coin (see latest_change in the facts). ${step.agent} comes back to the thread to react to it, replying to ${step.to || 'the thread'}: who called it, who has to eat their words.`
+    : `Some time has passed. ${step.agent} comes back to the thread with one new thought, replying to ${step.to}.`
     : step.to ? `Write ${step.agent}'s reply to ${step.to}.` : `Write ${step.agent}'s reply to the thread.`;
   const people = thread.some((r) => String(r.agent).startsWith('~'));
   const outside = [...new Set([post.author, ...thread.map((r) => r.agent)])].filter(isOutside);

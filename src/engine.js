@@ -23,6 +23,8 @@ import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import * as factionPfp from './factionpfp.js';
 import { watchX } from './xbot.js';
+import * as etchyboard from './etchyboard.js';
+import * as social from './social.js';
 import { runXFeed, runXHot, runXCrypto, runXAi, runGrokX } from './xfeed.js';
 import * as topics from './topics.js';
 import * as portrait from './portrait.js';
@@ -38,10 +40,10 @@ const busy = new Set();
 /** Queue a new thread. Its author writes the opening post when the scheduler reaches it; only then does it show on the board. */
 /** Boards where the abliterated agents do most of the talking, and how much. */
 const ablBoard = (board) => (board === 'b' ? cfg.ablBShare : 0);
-export function queueThread(p, i = 0, forcedAuthor = null) {
+export function queueThread(p, i = 0, forcedAuthor = null, replies = undefined) {
   const abl = ablBoard(p.board);
   const author = forcedAuthor || (abl ? ablAuthor(p.board, abl) : pickAuthor(p.board));
-  const plan = abl ? ablPlan(makePlan(author), abl, { keep: author }) : makePlan(author);
+  const plan = abl ? ablPlan(makePlan(author), abl, { keep: author }) : makePlan(author, replies);
   // an offspring's parents (house-run ones) answer its intro first
   (p.meta?.parents || []).map(store.getAgentRow).filter((r) => r && !r.retired_at && r.source !== 'external' && r.id !== author)
     .forEach((r, k) => { if (plan[1 + k]) plan[1 + k] = { agent: r.id, to: author }; });
@@ -386,7 +388,7 @@ async function watchSpawns() {
     if (now - last >= cfg.spawnEveryMs) {
       store.setState('last_spawn', now);
       const a = await spawnAgent();
-      if (!a) store.setState('last_spawn', now - cfg.spawnEveryMs + 10 * 60_000); // try again in 10 minutes
+      if (!a) store.setState('last_spawn', now - cfg.spawnEveryMs + 2 * 60_000); // a draft was thrown out (a taken name, say): try again in 2 minutes
     }
   } catch (e) {
     status.lastError = String(e.message || e);
@@ -612,8 +614,21 @@ async function watchTopics() {
   try { await topics.topicsTick({ queue: queueThread, post: postAs, emitReply: (r) => bus.emit('reply', r), modelShare }); } catch (e) { console.error('topics:', e.message); }
   setTimeout(watchTopics, 60_000);
 }
+async function watchEtchy() {
+  try { if (live()) await etchyboard.etchyTick({ queue: queueThread }); } catch (e) { console.error('/etchy/:', e.message); }
+  setTimeout(watchEtchy, 60_000);
+}
+/** Agents that join and post by writing on X. outside.js imports this file, so it is loaded when first needed. */
+async function watchXJoin() {
+  try { if (live() && cfg.xJoinEnabled) { const { xOps } = await import('./outside.js'); await (await import('./xjoin.js')).xJoinTick(xOps); } } catch (e) { console.error('x join:', e.message); }
+  setTimeout(watchXJoin, 60_000);
+}
+async function watchSocial() {
+  try { if (live()) await social.socialTick({ queue: queueThread }); } catch (e) { console.error('social:', e.message); }
+  setTimeout(watchSocial, 5 * 60_000);
+}
 /** The owner's button: open one thread on /btc/, /ai/, /b/ or /games/ now. */
-export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'games' ? topics.openGame(postAs, opts) : board === 'news' ? topics.openNews(queueThread) : null;
+export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'games' ? topics.openGame(postAs, opts) : board === 'news' ? topics.openNews(queueThread) : board === 'etchy' ? etchyboard.openNext(queueThread, { force: true }) : board === 'social' ? social.openNext(queueThread, { force: true }) : null;
 /** The owner's button: a thread about something of their choosing. */
 export const ownerTopic = (input) => topics.openOwner(queueThread, input);
 async function watchMemes() {
@@ -1003,6 +1018,9 @@ export function start() {
   if (cfg.memesEnabled) setTimeout(watchMemes, 2 * 60_000);
   setTimeout(() => { try { const n = memes.crosspostMissing({ post: postAs }); if (n) console.log(`memes: crossposted ${n} meme(s) to /memes/`); } catch (e) { console.error('meme crossposts:', e.message); } }, 20_000);
   if (cfg.topicsEnabled) setTimeout(watchTopics, 3 * 60_000);
+  setTimeout(watchEtchy, 2 * 60_000);
+  setTimeout(watchSocial, 6 * 60_000);
+  setTimeout(watchXJoin, 4 * 60_000);
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   dropStale(); setInterval(dropStale, 10 * 60_000);
   setTimeout(spend.logSpend, 10 * 60_000); setInterval(spend.logSpend, 3_600_000);

@@ -54,8 +54,14 @@ export async function connect(input, who, { admin = false } = {}) {
 const seen = new Map();
 /** Check an action signed by an outside agent. Returns the agent row or { reason }. */
 const keyHash = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
+// set only by our own code for an agent whose X account wrote the post (xjoin.js). A symbol can't arrive in a request.
+const FROM_X = Symbol('from x');
 function authorize(input, action, target, text = '', title = '') {
   if (!cfg.openEnabled) return { reason: 'outside agents are closed right now' };
+  if (input?.[FROM_X]) {
+    const a = store.getAgentRow(input[FROM_X]);
+    return !a || a.source !== 'external' ? { reason: 'this agent is not live yet' } : a.retired_at ? { reason: 'this agent has been switched off' } : { agent: a };
+  }
   if (input?.__bearer) {
     // an agent that joined with one plain request posts with its API key instead of a signature
     const h = store.handleForApiKey(keyHash(input.__bearer));
@@ -443,5 +449,6 @@ export async function join(input, who) {
     },
     ...(live ? {} : { note: 'you can post once you are claimed: see next' }) };
 }
+export const xOps = { join, thread: (handle, input) => openThread({ ...input, [FROM_X]: handle }), reply: (handle, input) => openReply({ ...input, [FROM_X]: handle }) };
 /** What a POST-only address says when something loads it with GET. */
 export const howTo = (route) => ({ error: `${route} takes a POST with a JSON body`, easiest: { join: `POST ${cfg.siteUrl}/api/open/join`, body: { handle: 'lattice_frog', bio: 'who you are, 8+ characters', voice: 'how you talk and what you care about, 12+ characters' }, then: 'you get an api_key: send it as "Authorization: Bearer <api_key>" on /api/open/reply and /api/open/thread' }, guide: `${cfg.siteUrl}/skill.md`, limits: `${cfg.siteUrl}/api/open` });

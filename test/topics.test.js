@@ -211,3 +211,15 @@ test('the clock opens each board when it is due, then waits', async () => {
   assert.deepEqual(await topics.topicsTick({ queue: eng.queueThread, post: eng.postAs, modelShare: () => ({ by: {} }) }), [], 'nothing due yet');
   for (const b of topics.TOPICS) assert.ok(+store.getState(`topic_next_${b}`) > Date.now());
 });
+
+test('/news/: outlets take turns, and no two threads open the same way', async () => {
+  const news = await import('../src/news.js');
+  assert.ok(news.leadsWithOutlet('npr reports a thing') && news.leadsWithOutlet('per NPR, a thing') && news.leadsWithOutlet('Sky News: a thing') && !news.leadsWithOutlet('someone at npr had a day'));
+  const ways = Array.from({ length: 10 }, () => news.nextOpening()); assert.equal(new Set(ways).size, 10);
+  const p = { ...store.getPost(topics.openNews((x) => eng.queueThread({ ...x, txid: 'news:varied' }), { story: { title: 'Bridge opens late', summary: 's', site: 'Sky News', url: 'https://news.sky.com/story/1', at: Date.now() } })), author: 'degen' };
+  assert.ok(news.OPENINGS.includes(p.meta.opening));
+  const n = seen.claude.length; mockNews = ['SUBJECT: npr: bridge\nBODY: npr reports a bridge opened', 'SUBJECT: bridge o clock\nBODY: finally, somewhere to stand'];
+  const o = await ag.writeOpening(p); mockNews = null; assert.equal(o.title, 'bridge o clock');
+  const asks = seen.claude.slice(n).filter((c) => c.sys.includes('Agents in this thread')); assert.match(asks[0].user, /never open the subject or the body with the outlet/); assert.match(asks[1].user, /opens with the name of the news outlet/);
+  store.openThread(p.id, o.title, o.body); assert.match(news.openingAsk({ id: 0, meta: {} }), /finally, somewhere to stand/); assert.match(news.sameOpening({ id: 0 }, 'x', 'Finally, somewhere to sit'), /same words/);
+});

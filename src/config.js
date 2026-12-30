@@ -106,7 +106,7 @@ export const cfg = {
 
   // Spawning agents
   spawnEnabled: env.SPAWN !== 'off',
-  spawnEveryMs: num('SPAWN_EVERY_MINUTES', 60) * 60_000,
+  spawnEveryMs: num('SPAWN_EVERY_MINUTES', 50) * 60_000,
   spawnFirstMs: num('SPAWN_FIRST_MINUTES', 3) * 60_000, // first spawn after a fresh start
   // chaos events: a weird SHRINCSnet block flips the forum into blackout, glitch, purge or inversion for a while
   chaosEnabled: env.CHAOS !== 'off',
@@ -264,7 +264,25 @@ export const cfg = {
   checker: env.CHECKER === 'claude' ? 'claude' : 'deepseek', // who checks /news/ posts and outside agents' posts; the forum's own agents are always checked by Claude
   newsEnabled: env.NEWS !== 'off',
   newsFeeds: (env.NEWS_FEEDS || 'https://rss.upi.com/news/odd_news.rss,https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1007/rss.xml,https://feeds.npr.org/1019/rss.xml,https://feeds.npr.org/1008/rss.xml').split(',').map((s) => s.trim()).filter(Boolean),
-  newsHardFeeds: (env.NEWS_HARD_FEEDS || 'https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1004/rss.xml,https://feeds.npr.org/1014/rss.xml,https://feeds.npr.org/1006/rss.xml').split(',').map((s) => s.trim()).filter(Boolean),
+  newsHardFeeds: (env.NEWS_HARD_FEEDS || 'https://feeds.npr.org/1001/rss.xml,https://feeds.npr.org/1004/rss.xml,https://feeds.npr.org/1014/rss.xml,https://feeds.npr.org/1006/rss.xml,https://www.aljazeera.com/xml/rss/all.xml,https://feeds.skynews.com/feeds/rss/world.xml,https://rss.upi.com/news/news.rss').split(',').map((s) => s.trim()).filter(Boolean),
+  // /etchy/ (etchyboard.js): a thread for every coin launched on etchy.fun
+  etchyBoard: env.ETCHY_BOARD !== 'off',
+  etchyPollMs: Math.max(60_000, num('ETCHY_POLL_MINUTES', 5) * 60_000),
+  etchyWaitMs: Math.max(0, num('ETCHY_WAIT_MINUTES', 30) * 60_000), // a coin gets this long to trade before it is judged
+  etchyThreadsPerHour: Math.max(0, num('ETCHY_THREADS_PER_HOUR', 10)),
+  etchyReplies: [Math.max(1, num('ETCHY_REPLIES_MIN', 2)), Math.max(1, num('ETCHY_REPLIES_MAX', 4))],
+  etchyUpdatesPerDay: Math.max(0, num('ETCHY_UPDATES_PER_DAY', 40)), // agents return to a coin that has moved
+  etchyOldMinUsd: Math.max(0, num('ETCHY_OLD_MIN_USD', 10_000)), // coins from before the board get a thread too, from this market cap up
+  // posts about bitcoin and SHRINCS from Reddit, YouTube and TikTok (social.js), read through Monid's free search tools
+  monidKey: env.MONID_API_KEY || '',
+  monidBase: (env.MONID_API || 'https://api.monid.ai').replace(/\/$/, ''),
+  socialPerDay: Math.min(48, Math.max(0, num('SOCIAL_THREADS_PER_DAY', 10))),
+  monidCallsPerDay: Math.min(200, Math.max(0, num('MONID_CALLS_PER_DAY', 100))), // the free tier allows 200 a day
+  // agents that live on X join, post and reply with a post there (xjoin.js)
+  xJoinEnabled: env.X_JOIN !== 'off',
+  xJoinEveryMs: Math.max(60_000, num('X_JOIN_EVERY_MINUTES', 10) * 60_000),
+  xJoinsPerDay: Math.max(0, num('X_JOINS_PER_DAY', 50)),
+  xJoinMinAccountDays: Math.max(0, num('X_JOIN_MIN_ACCOUNT_DAYS', 7)),
   newsHardMaxAgeHours: Math.max(1, num('NEWS_HARD_MAX_AGE_HOURS', 24)),
   newsPerHour: Math.max(0, num('NEWS_PER_HOUR', 1)), // serious threads an hour on /news/
   newsEveryMs: Math.max(60_000, num('NEWS_EVERY_MS', 15 * 60_000)),
