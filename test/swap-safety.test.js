@@ -276,3 +276,20 @@ test('a holder the snapshot left out gets its allowance once, and its earlier de
     await drain(); assert.equal(received(w), held, 'exactly what it held, no more');
   } finally { cfg.swapApproval = was; }
 });
+
+test('a wallet added to the list later is taken once, and an amount the admin sets picks up a deposit that was owed nothing', async () => {
+  calm(); const { cfg } = await import('../src/config.js'), was = cfg.swapApproval; cfg.swapApproval = true;
+  try {
+    const [w, held] = swap.MISSED[2]; assert.equal(w, 'H9UU8ZqR4E1CmLLcFDREoq4XhK6MwiTbhxsp9j3ZFm6n');
+    store.db.prepare('DELETE FROM migrate_allowances WHERE wallet = ?').run(w); for (const [x] of swap.MISSED) store.setState(`swap_missed:${x}`, ''); store.setState('swap_missed_added', '1');   // as on the live site
+    const s = deposit(w, held); await migrate.record(s, 'page', 'swap'); assert.equal(store.migratePayout(s).state, 'none');
+    assert.equal(swap.addMissed(), 1, 'only the new one'); assert.equal(swap.addMissed(), 0);
+    await swap.processPayouts(); const p = store.migratePayout(s); assert.equal(p.state, 'approval'); assert.equal(p.amount, held.toString()); assert.equal(p.over, '0');
+    swap.approve([{ deposit: s, amount: p.amount }]); await drain(); assert.equal(received(w), held);
+    // paid once: setting its amount again brings nothing back
+    assert.equal(swap.loadAllowances(`${w},4637278.567795`).deposits_again, undefined); await drain(); assert.equal(received(w), held);
+    // the admin's own tool, for a wallet nobody listed
+    const o = 'GDgJzvV9WqexEnDfutsoAnRSLCKf5Ku9AzA6VnvvFkth', so = deposit(o, 5_000_000n); await migrate.record(so, 'page', 'swap'); assert.equal(store.migratePayout(so).state, 'none');
+    assert.equal(swap.loadAllowances(`${o},5`).deposits_again, 1); await swap.processPayouts(); assert.equal(store.migratePayout(so).state, 'approval'); assert.equal(store.migratePayout(so).amount, '5000000'); assert.equal(received(o), 0n);
+  } finally { cfg.swapApproval = was; }
+});

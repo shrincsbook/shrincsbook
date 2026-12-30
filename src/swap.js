@@ -90,14 +90,16 @@ export function loadAllowances(text, { mode = 'add', source = 'admin', oldDecima
   }
   if (bad.length) return { status: 'rejected', reason: `lines that are not "wallet,amount": ${bad.slice(0, 10).join(', ')}${bad.length > 10 ? '…' : ''}`, loaded: 0 };
   const keep = mode === 'snapshot' ? new Set(store.migrateAllowances().filter((r) => r.source !== 'snapshot').map((r) => r.wallet)) : new Set();
+  let again = 0;   // deposits that were owed nothing until now: worked out again under the amount the admin just set
   store.db.exec('BEGIN');
   try {
     if (mode === 'replace') store.clearMigrateAllowances();
     if (mode === 'snapshot') store.clearSnapshotAllowances();
-    for (const [w, raw] of rows) if (!keep.has(w)) store.putMigrateAllowance(w, raw.toString(), source, note);
+    for (const [w, raw] of rows) if (!keep.has(w)) { store.putMigrateAllowance(w, raw.toString(), source, note); if (source === 'admin') again += Number(store.forgetUnpaidPayouts(w)); }
     store.db.exec('COMMIT');
   } catch (e) { store.db.exec('ROLLBACK'); throw e; }
-  return { status: 'loaded', loaded: rows.length, wallets: store.migrateAllowanceCount() };
+  if (again) kick();
+  return { status: 'loaded', loaded: rows.length, wallets: store.migrateAllowanceCount(), ...(again && { deposits_again: again }) };
 }
 /**
  * On start: the snapshot file shipped with the site is loaded, and loaded again when the file has changed (each row keeps the file's hash).
@@ -119,19 +121,24 @@ export function seedSnapshot(oldDecimals = 6) {
  * Holders the snapshot left out: smart accounts (a program holds the tokens for one person's wallet) looked like pools. Each gets what it
  * held at the snapshot, once, and the deposits it had already made and was owed nothing for are worked out again. They then wait for approval.
  */
-export const MISSED = [['VZjYbkQU57L8uJ5A6LttvUZ8mqRrYvhEpyJGm2QU1hA', 7_848_961_450_618n], ['uoXnefcthbD6yUy9ypap6KSeWbtuhjVKsWWuFhWyLBf', 739_591_488_379n]];
+export const MISSED = [['VZjYbkQU57L8uJ5A6LttvUZ8mqRrYvhEpyJGm2QU1hA', 7_848_961_450_618n], ['uoXnefcthbD6yUy9ypap6KSeWbtuhjVKsWWuFhWyLBf', 739_591_488_379n],
+  ['H9UU8ZqR4E1CmLLcFDREoq4XhK6MwiTbhxsp9j3ZFm6n', 4_637_278_567_795n]];
 export function addMissed() {
-  if (store.getState('swap_missed_added') === '1' || !store.migrateAllowanceCount()) return 0;
+  // one mark per wallet, so a later name can join the list; the old single mark covers the first two
+  const key = (w) => `swap_missed:${w}`, first = store.getState('swap_missed_added') === '1' ? 2 : 0;
+  const todo = MISSED.filter(([w], i) => i >= first && store.getState(key(w)) !== '1');
+  if (!todo.length || !store.migrateAllowanceCount()) return 0;
   let n = 0;
   store.db.exec('BEGIN');
   try {
-    for (const [w, amount] of MISSED) {
+    for (const [w, amount] of todo) {
+      store.setState(key(w), '1');
       if (store.migrateAllowance(w)) continue;   // the admin already set one
       store.putMigrateAllowance(w, amount.toString(), 'added', 'left out of the snapshot: smart account'); n++;
       const again = store.forgetUnpaidPayouts(w);
       console.log(`swap: ${w} added with ${amount} raw old; ${again} deposit(s) to work out again`);
     }
-    store.setState('swap_missed_added', '1'); store.db.exec('COMMIT');
+    store.db.exec('COMMIT');
   } catch (e) { store.db.exec('ROLLBACK'); throw e; }
   return n;
 }
