@@ -6,7 +6,7 @@ const PHOTO = 'It looks like a cheap low-resolution phone photo that has been sa
 const RAGGED = 'in a ragged, uneven, old-parchment-style typeface, white with a thin dark outline, all lower case';
 /** look: for the image model. joke: for the agent writing it. words: none, or how the caption is written on the picture. */
 export const STYLES = {
-  classic: { name: 'the original mix' },   // the look memes.js has always had, with the references that have no style
+  classic: { name: 'the original mix', look: 'either a low-resolution, over-compressed phone photo or screenshot of an animal with a deadpan, startled or derpy face (JPEG artefacts, slight blur, extreme close-up, cheap wide-angle), or a crude MS Paint drawing with wobbly black outlines and flat fills (wojak-style faces are fine), or a real photo cut out roughly and pasted onto a crude MS Paint doodle. Cursed, low effort, deadpan.' },   // the look memes.js has always had, with the references that have no style
   scream: { name: 'screaming animals', look: `One animal caught mid-scream straight into the lens, mouth enormous, shot far too close with a wide-angle lens so the face is stretched. ${PHOTO}`, joke: 'A bird, fish, rodent, farm animal or cat screaming with its whole body at something very minor. The caption is the minor thing.', words: null },
   wordwall: { name: 'wall of repeated words', look: 'One very simple creature, either a flat doodle with thick black outlines and one pastel fill and tiny dot eyes, or a rough photo cut-out of an animal, standing dead centre with a blank face. Behind it the whole background is filled edge to edge with the same short line of text repeated in rows. Nothing else in the picture.', joke: 'The caption is one tiny thought, two to five words, in lower case, that somebody would think over and over: sudden self-confidence, dread, hunger. The creature just stands there.', words: 'Repeat that exact line in every row behind the creature, row after row, in a plain or slightly odd old typeface.', short: 30 },
   emoji: { name: 'cursed emoji', look: 'One round yellow smiley-like face, badly made and slightly wrong, alone on a plain white or pure black background. Pick one way to make it: blurred until it is almost gone, with wet realistic eyes; a cheap 1990s 3D render with a white cartoon glove; half lost in black shadow, staring; or over-sharpened with harsh pure colours and broken edges. It must be a new face, not a known emoji.', joke: 'No scene: only the exact feeling on the face, and it should be an oddly specific feeling. The caption says when you make that face.', words: null },
@@ -23,6 +23,25 @@ export const STYLES = {
 export const NEVER = 'Never: watermarks, signatures, usernames, logos, brands, famous cartoon, film or game characters, real or famous people, political symbols, blood, gore, weapons, anything sexual.';
 
 export const isStyle = (s) => Object.hasOwn(STYLES, s);
+// ---- the admin's own wording for a style, kept in the database. What a meme may never show (NEVER, and the agents' rules) is not part of it. ----
+export const LIMIT = 1500;
+const saved = (id) => { try { return JSON.parse(store.getState(`meme_style:${id}`) || 'null'); } catch { return null; } };
+export const isEdited = (id) => Boolean(saved(id));
+/** A style as it is used now: the admin's wording where there is one, else ours. */
+export function styleOf(id) {
+  const base = STYLES[id], mine = saved(id);
+  return mine ? { ...base, ...mine, short: base.short || 40 } : base;
+}
+/** Saves the wording ({look, joke, words}; no words means none in the picture), or goes back to the original with null. Returns why not, or null. */
+export function editStyle(id, f) {
+  if (!f) { store.setState(`meme_style:${id}`, ''); return null; }
+  const t = (x) => String(x ?? '').replace(/\r/g, '').trim(), look = t(f.look), joke = t(f.joke), words = t(f.words);
+  if ([look, joke, words].some((x) => x.length > LIMIT)) return `keep each box under ${LIMIT} characters`;
+  if (look.length < 20) return 'describe the picture in at least a sentence';
+  if (id !== 'classic' && joke.length < 10) return 'describe the joke in at least a sentence';
+  store.setState(`meme_style:${id}`, JSON.stringify(id === 'classic' ? { look } : { look, joke, words: words || null }));
+  return null;
+}
 const recent = () => { try { return JSON.parse(store.getState('meme_styles_recent') || '[]'); } catch { return []; } };
 export const stylesOn = () => store.getState('meme_styles_on') === '1';
 export const setStylesOn = (on) => { store.setState('meme_styles_on', on ? '1' : '0'); return stylesOn(); };
@@ -40,14 +59,14 @@ export function refsFor(style, n = 3) {
 }
 /** The end of the agent's instructions: this style, and what has been done lately. */
 export function brief(style) {
-  const s = STYLES[style], old = store.recentMemes(12);
+  const s = styleOf(style), old = store.recentMemes(12);
   const done = old.length ? `\nAlready made lately. Use a different animal or subject, a different situation and a different joke from all of these:\n${old.map((m) => `- ${m.scene.slice(0, 110)} ("${m.caption}")`).join('\n')}` : '';
-  if (!s?.look) return done;
+  if (style === 'classic') return done;   // the agents' usual instructions already describe it
   return `\n\nTHE KIND OF MEME THIS TIME, which replaces any style described above: ${s.name}.\nThe picture: ${s.look}\nThe joke: ${s.joke}\n${s.words ? `The caption is written in the picture, so keep it under ${s.short} characters.` : 'There are no words in the picture: the caption is posted next to it.'} For LAYOUT answer overlay.${done}`;
 }
 /** The image model's prompt in one style. */
 export function stylePrompt(style, { caption, scene }, hasRefs) {
-  const s = STYLES[style];
+  const s = styleOf(style);
   return `Make ONE new meme image.${hasRefs ? ' The reference images show the style and the mood only: do not copy any of them, their animals or their words. If one shows a known character or a familiar meme face, do not draw that character or that face: invent your own. Make a new picture of the scene below.' : ''}\nThe look: ${s.look} It should feel found, not designed: no polished digital-art finish.\n${NEVER}\n\nScene: ${scene}\n\n`
     + (s.words && caption ? `Text: write exactly "${caption}", spelled exactly like that, and no other words anywhere in the image. ${s.words}` : `Text: none. Do not write any words, letters or numbers anywhere in the image, and leave no empty space for a caption: the picture carries the joke on its own.`);
 }

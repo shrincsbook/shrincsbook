@@ -14,8 +14,8 @@ export const LAYOUTS = {
   'side-text': ['2:1', 'The picture fills the left half; the right half is plain white with the caption stacked in huge, heavy, black sans-serif lines, as in the gibbon reference.'],
   'two-panel': ['3:4', 'Two panels stacked: the same subject twice, the second panel its reaction (closer, different expression), as in the computer-fish reference. The caption goes in a white bar at the very top.'],
 };
-const STYLE = `Make ONE new meme image in the style of the reference images. They are style references only: do not copy any of them, make a new picture of the scene below.
-The look: either a low-resolution, over-compressed phone photo or screenshot of an animal with a deadpan, startled or derpy face (JPEG artefacts, slight blur, extreme close-up, cheap wide-angle), or a crude MS Paint drawing with wobbly black outlines and flat fills (wojak-style faces are fine), or a real photo cut out roughly and pasted onto a crude MS Paint doodle. Cursed, low effort, deadpan.
+const STYLE = () => `Make ONE new meme image in the style of the reference images. They are style references only: do not copy any of them, make a new picture of the scene below.
+The look: ${styles.styleOf('classic').look}
 Never: polished digital art, gradients, glossy AI-art lighting, watermarks, signatures, usernames, logos, brands, famous cartoon or film characters, real or famous people, political symbols, blood, gore, weapons, anything sexual.`;
 
 const RULES = 'No real people, no brands or logos, no cartoon or film characters, no politics, nothing sexual, no blood or violence, no slurs, and never tell anyone to buy or sell anything.';
@@ -54,9 +54,9 @@ COMMENT: <what you say when you post it, under 20 words, or none>`;
 
 /** The image model's prompt for one idea. */
 export function drawPrompt({ caption, scene, layout }) {
-  if (layout === 'no-text') return `${STYLE}\n\nScene: ${scene}\n\nText: none. Do not write any words, letters or numbers anywhere in the image, and leave no empty space for a caption: the picture fills the whole frame and carries the joke on its own. The caption "${caption}" goes in the post, not the picture.`;
+  if (layout === 'no-text') return `${STYLE()}\n\nScene: ${scene}\n\nText: none. Do not write any words, letters or numbers anywhere in the image, and leave no empty space for a caption: the picture fills the whole frame and carries the joke on its own. The caption "${caption}" goes in the post, not the picture.`;
   const [, how] = LAYOUTS[layout] || LAYOUTS['caption-bar'];
-  return `${STYLE}\n\nScene: ${scene}\n\nText: write exactly "${caption}", spelled exactly like that, and nothing else anywhere in the image. ${how}`;
+  return `${STYLE()}\n\nScene: ${scene}\n\nText: write exactly "${caption}", spelled exactly like that, and nothing else anywhere in the image. ${how}`;
 }
 
 /** Most memes carry no text (the caption is in the post); some have it written on the picture; a few keep a caption box. */
@@ -103,7 +103,7 @@ export async function makeMeme({ post, emitReply, agent = null, where = null, ki
   const it = await idea(who, threads, { random: b, animal, style: st });
   it.style = st;
   // a style decides for itself whether the words are in the picture; 'overlay' here only means the post doesn't repeat them
-  if (styled(it)) it.layout = it.caption && styles.STYLES[st].words ? 'overlay' : 'no-text';
+  if (styled(it)) it.layout = it.caption && styles.styleOf(st).words ? 'overlay' : 'no-text';
   else it.layout = !it.caption ? 'no-text' : LAYOUTS[layout] ? layout : chooseLayout(it.layout);
   const v = await vetOutput(who, `${it.caption}\n${it.comment}`, `meme picture: ${it.scene}`);
   if (!v.ok) throw new Error(`held back by the hard-line check (${v.reason})`);

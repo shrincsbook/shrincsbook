@@ -163,3 +163,15 @@ test('styles: off until switched on; then each meme has one style, its own refer
   assert.equal(store.removeMemeRef(store.memeRefs()[0].id), 0, 'an original reference cannot be removed here');
   store.setMemeRefs([{ name: 'x', mime: 'image/jpeg', img: Buffer.alloc(200, 1) }]); assert.equal(store.memeRefs('scream').length, 5, 'replacing the originals leaves the styles alone');
 });
+
+test('styles: the admin can reword one, with or without words in the picture, and go back; the hard limits always stay', async () => {
+  const S = await import('../src/memestyles.js'), last = () => seen.gemini.at(-1).body.contents[0].parts.at(-1).text;
+  assert.match(S.editStyle('scream', { look: 'short', joke: 'a joke about toast' }), /at least a sentence/); assert.match(S.editStyle('scream', { look: 'x'.repeat(1501), joke: 'a joke about toast' }), /under 1500/); assert.equal(S.isEdited('scream'), false);
+  assert.equal(S.editStyle('scream', { look: 'A single goose made of toast, lit by a fridge.', joke: 'The goose has regrets about breakfast.', words: 'Write it in jam.' }), null);
+  let p = await eng.memeNow({ style: 'scream', preview: true });
+  assert.match(last(), /goose made of toast/); assert.match(last(), /write exactly "[\s\S]*Write it in jam/); assert.doesNotMatch(last(), /mid-scream/); assert.match(last(), /Never: [\s\S]*real or famous people/); assert.equal(p.in_picture, true);
+  assert.match(seen.claudeUsers.slice(-2).join(' '), /regrets about breakfast/); assert.match(seen.claudeUsers.slice(-2).join(' '), /No real people/);
+  S.editStyle('scream', { look: 'A single goose made of toast, lit by a fridge.', joke: 'The goose has regrets about breakfast.', words: ' ' }); p = await eng.memeNow({ style: 'scream', preview: true }); assert.equal(p.in_picture, false); assert.match(last(), /Do not write any words/);
+  S.editStyle('scream', null); assert.equal(S.isEdited('scream'), false); await eng.memeNow({ style: 'scream', preview: true }); assert.match(last(), /mid-scream/);
+  S.editStyle('classic', { look: 'Only crude crayon drawings of tired pigeons.' }); await eng.memeNow({ style: 'classic', preview: true }); assert.match(last(), /tired pigeons/); assert.match(last(), /Never: polished/); S.editStyle('classic', null); assert.match(memes.drawPrompt({ caption: 'a', scene: 'b', layout: 'no-text' }), /low-resolution, over-compressed/);
+});

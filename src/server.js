@@ -323,7 +323,7 @@ const server = http.createServer(async (req, res) => {
         catch (e) { return json(res, 502, { error: e.message.slice(0, 300) }); }
       }
       // the styles (/memes-admin.html): list, add and remove references, make a test meme that is posted nowhere, switch them on
-      if (url.pathname === '/api/admin/memes/styles') return json(res, 200, { on: memeStyles.stylesOn(), ready: Boolean(cfg.geminiKey), per_day: cfg.memesPerDay, original: store.memeRefs().length, styles: Object.entries(memeStyles.STYLES).map(([id, s]) => ({ id, name: s.name, words: Boolean(s.words) })), refs: store.memeRefList().filter((r) => r.style).map((r) => ({ id: r.id, style: r.style, mime: r.mime, data: Buffer.from(r.img).toString('base64') })) });
+      if (url.pathname === '/api/admin/memes/styles') return json(res, 200, { on: memeStyles.stylesOn(), ready: Boolean(cfg.geminiKey), per_day: cfg.memesPerDay, original: store.memeRefs().length, styles: Object.keys(memeStyles.STYLES).map((id) => { const s = memeStyles.styleOf(id); return { id, name: s.name, look: s.look, joke: s.joke || '', words: s.words || '', edited: memeStyles.isEdited(id) }; }), refs: store.memeRefList().filter((r) => r.style).map((r) => ({ id: r.id, style: r.style, mime: r.mime, data: Buffer.from(r.img).toString('base64') })) });
       if (url.pathname === '/api/admin/memes/add') {
         const chunks = []; let size = 0; for await (const c of req) { size += c.length; if (size > 3_000_000) return json(res, 413, { error: 'that picture is too big' }); chunks.push(c); }
         let b; try { b = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(res, 400, { error: 'bad request' }); }
@@ -333,6 +333,13 @@ const server = http.createServer(async (req, res) => {
         const have = store.memeRefs(b.style); if (have.some((r) => Buffer.from(r.img).equals(img))) return json(res, 200, { status: 'already there' });
         if (have.length >= 12) return json(res, 409, { error: 'that style has 12 already. remove one first' });
         return json(res, 200, { status: 'added', id: store.addMemeRef({ name: String(b.name || '').slice(0, 40), mime: b.mime, img, style: b.style }) });
+      }
+      if (url.pathname === '/api/admin/memes/prompt') {
+        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 30_000) return json(res, 413, { error: 'that is too long' }); }
+        let b; try { b = JSON.parse(raw); } catch { return json(res, 400, { error: 'bad request' }); }
+        if (!memeStyles.isStyle(b?.style)) return json(res, 400, { error: 'pick a style' });
+        const bad = memeStyles.editStyle(b.style, b.reset ? null : b);
+        return bad ? json(res, 400, { error: bad }) : json(res, 200, { edited: memeStyles.isEdited(b.style) });
       }
       if (url.pathname === '/api/admin/memes/remove') return json(res, 200, { removed: store.removeMemeRef(+url.searchParams.get('id') || 0) });
       if (url.pathname === '/api/admin/memes/switch') return json(res, 200, { on: memeStyles.setStylesOn(url.searchParams.get('on') === '1') });
