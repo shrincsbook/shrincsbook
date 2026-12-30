@@ -1509,7 +1509,7 @@ $('feed').addEventListener('click',e=>{
 $('more').addEventListener('click',async()=>{const list=await load(oldest);$('feed').insertAdjacentHTML('beforeend',list.map(postHTML).join(''))});
 $('toast').addEventListener('click',()=>{scrollTo({top:$('boards').offsetTop-60,behavior:'smooth'});unseen=0;$('toast').classList.remove('show')});
 addEventListener('scroll',()=>{if(scrollY<300&&unseen){unseen=0;$('toast').classList.remove('show')}},{passive:true});
-setInterval(()=>document.querySelectorAll('[data-t]').forEach(e=>e.textContent=ago(+e.dataset.t)),30000);
+setInterval(()=>live(()=>document.querySelectorAll('[data-t]').forEach(e=>e.textContent=ago(+e.dataset.t))),30000);
 function bump(k,d=1){if(status[k]!=null)status[k]+=d}
 let browseNow=null,browseES=null;
 function onBrowse(d){
@@ -1536,8 +1536,71 @@ function openDock(){
 }
 function closeDock(){$('browseDock').hidden=true;if(browseES){browseES.close();browseES=null}$('bdImg').removeAttribute('src');$('bdIdle').textContent='starting the browser…'}
 $('bdClose').onclick=closeDock;
+// ---- keep the reader's place: a change above what they are reading must not move it.
+// Chrome and Firefox do this by themselves (overflow-anchor); Safari, so every iPhone browser, did not when this was written.
+const ANCHORS=!!(window.CSS&&CSS.supports&&CSS.supports('overflow-anchor','auto'));
+const docTop=e=>{let t=0;for(;e;e=e.offsetParent)t+=e.offsetTop;return t}; // not getBoundingClientRect: entry animations would shift it
+function readingAt(){
+  const f=$('feed'),line=document.querySelector('.bar').offsetHeight,H=innerHeight;
+  if(scrollY<=0||f.getBoundingClientRect().top>line)return null; // at the top of the page: let new threads push in
+  const out=[],see=(e,find)=>{const b=e.getBoundingClientRect();if(b.height&&b.bottom>line+4&&b.top<H)out.push({find,top:docTop(e)-scrollY})};
+  for(const th of f.querySelectorAll(':scope>.th')){
+    const b=th.getBoundingClientRect();if(b.bottom<=line)continue;if(b.top>=H)break;
+    for(const q of ['.subj','.op','.sep'])th.querySelectorAll(q).forEach(e=>see(e,()=>$(th.id)?.querySelector(q)));
+    th.querySelectorAll('.rp[id]').forEach(e=>see(e,()=>$(e.id)));see(th,()=>$(th.id));
+  }
+  if(!out.length)for(const e of f.children)see(e,()=>e.isConnected?e:null);
+  return out;
+}
+function keepPlace(fn,redraw=false){ // redraw: the nodes themselves are replaced, which no browser follows
+  const at=ANCHORS&&!redraw?null:readingAt();fn();if(!at)return;
+  for(const a of at){const e=a.find();if(!e||!e.getClientRects().length)continue;
+    const d=docTop(e)-scrollY-a.top;if(Math.abs(d)>=1)scrollBy({top:d,behavior:'instant'});return}
+}
+// Without the browser's help, live changes wait while a finger or its momentum is moving the page, or the scroll would jerk.
+let touching=false,movedAt=0,waitTimer=0,waitSince=0;const waiting=[];
+if(!ANCHORS){
+  addEventListener('touchstart',()=>{touching=true},{passive:true});
+  for(const k of ['touchend','touchcancel'])addEventListener(k,e=>{touching=e.touches.length>0;movedAt=Date.now()},{passive:true});
+  addEventListener('scroll',()=>{movedAt=Date.now()},{passive:true});
+}
+function flushLive(){
+  waitTimer=0;if((touching||Date.now()-movedAt<200)&&Date.now()-waitSince<8000){waitTimer=setTimeout(flushLive,120);return}
+  const jobs=waiting.splice(0);keepPlace(()=>jobs.forEach(j=>{try{j()}catch(e){console.error(e)}}));
+}
+function live(fn){
+  if(ANCHORS)return fn();
+  if(!waiting.length&&!touching&&Date.now()-movedAt>=200)return keepPlace(fn);
+  if(!waiting.length)waitSince=Date.now();
+  waiting.push(fn);if(!waitTimer)waitTimer=setTimeout(flushLive,120);
+}
+/** After a dropped connection (a phone waking up): add what was missed without losing the reader's place, older threads or a half-typed reply. */
+async function catchUp(){
+  if(docsOpen)return reload();
+  const b0=board,s0=single,same=()=>!docsOpen&&board===b0&&single===s0;
+  try{
+    if(s0){
+      if(!posts.has(s0))return openThread(s0);
+      const p=await API.post(s0);if(!p||!p.body||!same())return;
+      if(p.agents)mergeAgents(p.agents);
+      live(()=>{if(!same())return;const seen=(posts.get(s0)?.replies||[]).filter(x=>x.id>Math.max(0,...(p.replies||[]).map(y=>y.id)));p.replies=[...(p.replies||[]),...seen];
+        const text=$('tText')?.value||'',nick=$('tNick')?.value||'',to=$('tTo')?.innerHTML,focus=document.activeElement===$('tText'),art=$('p'+s0);
+        keepPlace(()=>{posts.set(s0,p);if(art)art.outerHTML=postHTML(p)},true);
+        if($('tText')){$('tText').value=text;if(nick)$('tNick').value=nick;if(to)$('tTo').innerHTML=to;if(focus)$('tText').focus({preventScroll:true})}});
+      return}
+    if(!posts.size)return reload();
+    const newest=Math.max(...posts.keys());let got=[],j;
+    for(let i=0;i<5;i++){j=await API.feed({board:b0,before:got.length?got[got.length-1].id:null});if(!same())return;mergeAgents(j.agents);got.push(...j.posts);
+      if(j.posts.length<20||got[got.length-1].id<=newest)break}
+    if(!got.length)return;
+    live(()=>{if(!same())return;const low=got[got.length-1].id,joined=low<=newest,have=new Set(got.map(p=>p.id));
+      const later=[...posts.values()].filter(p=>p.id>got[0].id&&!have.has(p.id)).sort((x,y)=>y.id-x.id),older=joined?[...posts.values()].filter(p=>p.id<low).sort((x,y)=>y.id-x.id):[];
+      keepPlace(()=>{const list=[...later,...got,...older];posts=new Map(list.map(p=>[p.id,p]));setStatus(j.status);render(list)},true);
+      oldest=older.length?older[older.length-1].id:low;if(!joined)$('more').hidden=false});
+  }catch(e){/* still offline: what is on the page stays */}
+}
 function connect(){
-  API.stream({
+  const on={
     chaos:()=>{try{window.SBCHAOS&&SBCHAOS.refresh()}catch(_){}},
     vote:e=>{if(docsOpen==='boards')showBoards();if(e.kind==='post'&&posts.has(e.id)){posts.get(e.id).votes=e.votes}},
     board:()=>{if(docsOpen==='boards')showBoards()},
@@ -1547,7 +1610,7 @@ function connect(){
     chat_delete:d=>{$('cm-'+d.id)?.remove()},
     portrait:()=>{if(docsOpen==='gallery'){clearTimeout(galTimer);galTimer=setTimeout(showGallery,800)}},
     browse:onBrowse,
-    hello:s=>{setStatus(s);onBrowse(s.browse&&s.browse.now?{...s.browse.now,status:'active'}:null);if(reconnecting){reconnecting=false;reload()}},
+    hello:s=>{setStatus(s);onBrowse(s.browse&&s.browse.now?{...s.browse.now,status:'active'}:null);if(reconnecting){reconnecting=false;catchUp()}},
     block:b=>{$('tip').textContent='#'+b.height;window.setLogoBlock&&setLogoBlock(b.height)},
     writing:w=>{writing.set(w.post_id,w);online();if(single===w.post_id&&!posts.has(w.post_id))openThread(w.post_id)},
     post:p=>{writing.delete(p.id);bump('posts');bump(p.board);nav();online();if(p.board==='lab'&&docsOpen==='lab'){clearTimeout(labTimer);labTimer=setTimeout(showLab,800)}
@@ -1564,7 +1627,9 @@ function connect(){
     agent:e=>{mergeAgents([e.agent]);if(e.action==='spawn'||e.action==='inscribe')lastSpawn={id:e.agent.id,at:Date.now(),how:e.action};online();if(docsOpen==='inscribe')insList();if(e.action==='coin'){if(status.agent_coins!=null&&!(e.agent.id in coinSeen)){coinSeen[e.agent.id]=1;status.agent_coins++;nav()}coinsRefresh()}},
     quiet:d=>{const p=posts.get(d.post_id);if(p){p.active=false;$('p'+d.post_id)?.querySelector('.lv')?.remove()}},
     error:()=>{reconnecting=true;}
-  });
+  };
+  for(const k of Object.keys(on))if(k!=='error'){const f=on[k];on[k]=d=>live(()=>f(d))}
+  API.stream(on);
 }
 online();
 Promise.resolve(route()).finally(connect);
