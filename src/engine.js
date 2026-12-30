@@ -68,10 +68,32 @@ export async function processBlock(height) {
   return made;
 }
 
+/**
+ * SHRINCSnet is a test network, and it is started over from block 0 now and then (23 December 2026: from 8,510 back to 0). The site would
+ * wait for a height it may never see again. A tip far below the last block read, with a fresh timestamp (an explorer that is only
+ * reading its old chain again shows old ones), means a new chain: start from its tip, measure again, and forget coins that are not on it.
+ */
+export async function checkRestart(tip) {
+  const last = Number(store.getState('last_height'));
+  if (!last || !Number.isFinite(tip) || tip > last - 100) return false;
+  const info = await chain.blockInfo(await chain.blockHash(tip));
+  if (!(Date.now() / 1000 - info.timestamp < 6 * 3600)) return false;
+  const kept = [];
+  for (const u of ledger()) { try { await api(`/tx/${u.txid}`); kept.push(u); } catch (e) { if (e.status !== 404 && e.status !== 400) throw e; } }   // the explorer is down: the next round tries again
+  saveLedger(kept);
+  bench.startOver();
+  store.setState('last_height', Math.max(0, tip - Math.max(1, cfg.backfillBlocks)));
+  store.setState('chain_restart', JSON.stringify({ seen_at: Date.now(), was_at: last, now_at: tip }));
+  const again = store.retryRefusedPortraits();
+  console.log(`chain: SHRINCSnet started over (it was at block ${last}, now ${tip}). wallet: ${walletBalance()} sats left on this chain; ${again} portrait(s) to write again`);
+  setTimeout(() => bench.backfill(Math.max(cfg.benchBackfill, cfg.benchBackfill && 288)), 1000);   // about half a day of blocks
+  return true;
+}
 async function watchChain() {
   try {
     const tip = await chain.tipHeight();
     status.tip = tip;
+    await checkRestart(tip);
     let last = Number(store.getState('last_height'));
     if (!last) last = tip - cfg.backfillBlocks;
     for (let h = last + 1, n = 0; h <= tip && n < 3; h++, n++) {
@@ -413,6 +435,20 @@ export async function importFunding(txid) {
   if (added) console.log(`wallet funded: +${added} sats from ${txid}`);
   return { added_sats: added, balance_sats: walletBalance() };
 }
+/** The inscription wallet is out of test coins: ask the faucet, at most every two hours (the Lab and the launchpad share its queue). */
+export async function topUpWallet(claim = pad.claimFaucet) {
+  const waiting = store.getState('wallet_topup');
+  if (waiting) {
+    try { await importFunding(waiting); store.setState('wallet_topup', ''); return true; }
+    catch (e) { if (e.status === 404 && Date.now() - (+store.getState('wallet_topup_at') || 0) > 3_600_000) store.setState('wallet_topup', ''); return false; }
+  }
+  if (Date.now() - (+store.getState('wallet_topup_at') || 0) < 2 * 3_600_000) return false;
+  store.setState('wallet_topup_at', Date.now());
+  const txid = await claim(inscribeWallet().address, cfg.walletTopUp);
+  if (!txid) { store.setState('wallet_topup_at', Date.now() - 100 * 60_000); return false; }   // the faucet was busy: again in 20 minutes
+  store.setState('wallet_topup', txid);
+  return false;
+}
 export async function walletInfo() {
   const w = inscribeWallet();
   return { address: w.address, balance_sats: walletBalance() };
@@ -734,7 +770,7 @@ async function watchPortraits() {
       const q = store.portraitsIn(['sending', 'queued', 'waiting_for_funds'])[0];
       if (q) {
         const res = await withWallet(() => sendPortrait(q));
-        if (!res.funds) { if (q.status === 'queued') store.setPortrait(q.agent, { status: 'waiting_for_funds' }); }
+        if (!res.funds) { if (q.status === 'queued') store.setPortrait(q.agent, { status: 'waiting_for_funds' }); await topUpWallet(); }
         else { store.setPortrait(q.agent, { status: 'sent', txids: res.txids, sent_at: Date.now() }); bus.emit('portrait', { agent: q.agent, status: 'sent' }); console.log(`portrait: @${q.agent} written in ${res.txids.length} transactions`); }
       }
     }

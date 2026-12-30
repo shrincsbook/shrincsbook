@@ -59,6 +59,9 @@ export function recordBlock(height, hash, info, txs) {
   } catch (e) { console.error('bench:', e.message); }
 }
 
+/** The chain was started over: numbers from the old one would sit on top of the new blocks' heights. */
+export const startOver = () => { db.prepare('DELETE FROM bench_blocks').run(); };
+
 /** On a fresh start, measure the last few blocks so the page has numbers right away (gently: one block every few seconds). */
 export async function backfill(n = cfg.benchBackfill) {
   try {

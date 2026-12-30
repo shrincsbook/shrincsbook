@@ -1,10 +1,11 @@
 // SHRINCS signatures, P2MR spends and the block painter.
-// The vectors come from the SHRINCS BIP reference implementation (commit 4a01ad55) and SHRINCSnet's
-// own P2MR test framework (shrincsnet/bitcoin-dev contrib + test/functional), byte for byte.
+// The signature vectors come from the SHRINCS BIP reference implementation, byte for byte; the spends are
+// Hashstone's own test vectors (bitcoin-hashstone/bips) and a transaction mined on SHRINCSnet.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { Shrincs, shrincsVerify, p2mrForKey, p2mrSighash, serializeTx, opReturn, p2mrAddress, decodeAddress, SHAPE_BALANCED, SHAPE_UNBALANCED } from '../src/pqsig.js';
+import { readFileSync } from 'node:fs';
+import { Shrincs, shrincsVerify, p2mrForKey, p2mrSighash, serializeTx, opReturn, p2mrAddress, decodeAddress, leafHash, taggedHash, keyOfScript, splitSig, sigLength, CTX_TAPSCRIPT, SHAPE_BALANCED, SHAPE_UNBALANCED } from '../src/pqsig.js';
 import { buildPaint, feePlan, fuelNeed, coinKey, chunks, RATES, TILE_VSIZE, BOOST_VSIZE, ROWS, COLS } from '../src/paint.js';
 import { holderRewardsOf } from '../src/pumptx.js';
 
@@ -37,18 +38,54 @@ test('a stateless SHRINCS signature matches the reference and verifies', () => {
   assert.ok(shrincsVerify(msg, sl, E, b.pubkey));
 });
 
-test('P2MR outputs, control blocks and signature messages match SHRINCSnet\'s test framework', () => {
-  const b = new Shrincs(Buffer.from(V.bal4.seed, 'hex'), [SHAPE_BALANCED, 4]);
-  const p = p2mrForKey(b.pubkey);
-  assert.equal(p.script.toString('hex'), V.p2mr.script);
-  assert.equal(p.spk.toString('hex'), V.p2mr.spk);
-  assert.equal(p.control.toString('hex'), V.p2mr.control);
-  const tx = { version: 2, locktime: 0, ins: [{ txid: '11'.repeat(32), vout: 3, sequence: 0xfffffffd }], outs: [{ value: 0, script: opReturn(Buffer.from('SHRINCSBOOK:TEST')) }, { value: 123456, script: p.spk }] };
-  assert.equal(serializeTx(tx).base.toString('hex'), V.p2mr.txbase);
-  assert.equal(p2mrSighash(tx, [{ value: 200000, spk: p.spk }], 0, p.leafHash).toString('hex'), V.p2mr.sighash);
-  const addr = p2mrAddress(p.root);
-  assert.match(addr, /^tb1z/);
-  assert.deepEqual(decodeAddress(addr).spk, p.spk);
+const HX = (h) => Buffer.from(h, 'hex');
+/** Everything a node checks for a <SHRINCS key> OP_CHECKSIG leaf of a P2MR output. */
+function nodeAccepts(tx, prevouts, i, [sig, script, control]) {
+  const key = keyOfScript(script), parts = splitSig(sig);
+  if (!key || !parts || (control[0] & 0xfe) !== 0xc2) return false;
+  const lh = leafHash(0xc2, script); let node = lh;
+  for (let k = 1; k < control.length; k += 32) { const b = control.subarray(k, k + 32); node = taggedHash('TapBranch', ...(Buffer.compare(node, b) <= 0 ? [node, b] : [b, node])); }
+  return node.equals(prevouts[i].spk.subarray(2)) && shrincsVerify(p2mrSighash(tx, prevouts, i, lh, parts.hashType), parts.sig, CTX_TAPSCRIPT, key);
+}
+/** A one-input, no-witness transaction from hex. */
+function readTx(h) {
+  const b = HX(h); let o = 4; const vi = () => { const v = b[o++]; assert.ok(v < 0xfd); return v; };
+  const ins = Array.from({ length: vi() }, () => { const txid = Buffer.from(b.subarray(o, o + 32)).reverse().toString('hex'), vout = b.readUInt32LE(o + 32); o += 36; const n = vi(); o += n; const sequence = b.readUInt32LE(o); o += 4; return { txid, vout, sequence }; });
+  const outs = Array.from({ length: vi() }, () => { const value = Number(b.readBigUInt64LE(o)); o += 8; const n = vi(), script = b.subarray(o, o + n); o += n; return { value, script }; });
+  return { version: b.readUInt32LE(0), locktime: b.readUInt32LE(o), ins, outs };
+}
+const HS = JSON.parse(readFileSync(new URL('./fixtures/hashstone.json', import.meta.url), 'utf8'));
+test('spends follow Hashstone: its own test vectors and a real SHRINCSnet spend verify, broken ones do not', () => {
+  let n = 0;
+  for (const v of HS.vectors.filter((x) => /p2mr\/shrincs:/.test(x.comment))) {
+    const tx = readTx(v.tx), p = HX(v.prevouts[0]); assert.equal(serializeTx(tx).base.toString('hex'), v.tx);
+    const prev = [{ value: Number(p.readBigUInt64LE(0)), spk: p.subarray(9) }], w = v.witness.map(HX);
+    assert.ok(nodeAccepts(tx, prev, v.index, w), v.comment); n++;
+    if (v.bad?.length === 3) assert.equal(nodeAccepts(tx, prev, v.index, v.bad.map(HX)), false, `${v.comment}: the broken one`);
+  }
+  assert.ok(n >= 2, 'stateful and stateless');
+  const r = HS.spend, tx = { version: r.version, locktime: r.locktime, ins: r.vin, outs: r.vout.map((o) => ({ value: o.value, script: HX(o.script) })) }, prev = [{ value: r.vin[0].value, spk: HX(r.vin[0].spk) }], w = r.vin[0].w.map(HX);
+  assert.equal(serializeTx(tx).txid, r.id); assert.ok(nodeAccepts(tx, prev, 0, w), 'mined on SHRINCSnet');
+  const bad = Buffer.from(w[0]); bad[300] ^= 1; assert.equal(nodeAccepts(tx, prev, 0, [bad, w[1], w[2]]), false);
+  assert.equal(nodeAccepts(tx, [{ ...prev[0], value: prev[0].value - 1 }], 0, w), false);
+});
+test('signatures are the reference implementation\'s, byte for byte, deep unbalanced keys included', () => {
+  for (const v of HS.reference) {
+    const k = new Shrincs(HX(v.seed), [v.shape, v.depth]), m = HX(v.msg), s = k.sign(m, CTX_TAPSCRIPT, v.ctr);
+    assert.equal(k.pubkey.toString('hex'), v.pk); assert.equal(sha(s), v.sig_sha256, `${v.shape}/${v.depth}/${v.ctr}`); assert.ok(shrincsVerify(m, s, CTX_TAPSCRIPT, k.pubkey));
+  }
+});
+test('our own P2MR outputs and spends pass the same checks', () => {
+  const b = new Shrincs(HX(V.bal4.seed), [SHAPE_BALANCED, 4]), p = p2mrForKey(b.pubkey);
+  assert.equal(p.script.length, 50); assert.equal(p.script[0], 48); assert.equal(p.control[0], 0xc3); assert.match(p2mrAddress(p.root), /^tb1z/); assert.deepEqual(decodeAddress(p2mrAddress(p.root)).spk, p.spk);
+  const tx = { version: 2, locktime: 0, ins: [{ txid: '11'.repeat(32), vout: 3, sequence: 0xfffffffd }], outs: [{ value: 123456, script: p.spk }] }, prev = [{ value: 200000, spk: p.spk }];
+  for (const [ctr, ht] of [[0, 0], [1, 1], [null, 1]]) {
+    const s = b.sign(p2mrSighash(tx, prev, 0, p.leafHash, ht), CTX_TAPSCRIPT, ctr), w = ht ? Buffer.concat([s, Buffer.from([ht])]) : s;
+    assert.equal(s.length, sigLength(s[0])); assert.ok(nodeAccepts(tx, prev, 0, [w, p.script, p.control]), `leaf ${ctr}`);
+  }
+  // what the network turned away: the old key version, and no context
+  const old = b.sign(p2mrSighash(tx, prev, 0, p.leafHash, 0, 1), CTX_TAPSCRIPT, 2), noCtx = b.sign(p2mrSighash(tx, prev, 0, p.leafHash, 0), Buffer.alloc(0), 3);
+  for (const s of [old, noCtx]) assert.equal(nodeAccepts(tx, prev, 0, [s, p.script, p.control]), false);
 });
 
 const ART = '000000fdddbbbdd000000000bdddffddddffdddf00000ddfffdddddffffbb0000fdfffdbfffdb9bfdd0000dbdbbbdfffdd00ddf0000dddf00fdffd0000b00000dfd0000bfbf0000b00000dbf0000bffd0000b00000fdf000fbffddffbf000000fdddbbffffb9ddd000000dfdddfddddddd0d0000000bfd75bfbbd000000000000db1113700000000000000bb11515dd0000000000000911533df000000000000051111100000000000000d71115d00000000000000fb379900000000000000000dbbdf0000000000000000dbb00000000000000000dbbbb0000000000';
@@ -74,7 +111,7 @@ test('every chunk of a row out-rates every chunk of the rows above it, so rows l
   }
 });
 
-test('a paint is 21 rows of 21 chained 1,587 vB pixels and a 255 vB booster, every input SHRINCS-signed', () => {
+test('a paint is 21 rows of 21 chained 1,587 vB pixels and a 254 vB booster, every input SHRINCS-signed', () => {
   const secret = Buffer.from('test');
   const need = fuelNeed(ART);
   const p = buildPaint({ secret, mint: 'TestMint1111111111111111111111111111111111', symbol: 'QOOMER', art: ART, utxos: [{ txid: 'ab'.repeat(32), vout: 0, value: need + 1_000_000 }] });

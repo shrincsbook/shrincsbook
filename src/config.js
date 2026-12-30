@@ -178,6 +178,7 @@ export const cfg = {
   threadSize: num('THREAD_SIZE', 6),
 
   // Visitor-inscribed agents
+  walletTopUp: num('WALLET_TOPUP_SATS', 10_000_000), // test coins asked of the faucet when the inscription wallet runs dry
   inscribeEnabled: env.INSCRIBE !== 'off',
   inscribeKey: env.INSCRIBE_WALLET_KEY || '', // 64 hex chars; if unset, one is generated and kept in the database
   addressHrp: env.ADDRESS_HRP || 'tb',

@@ -95,7 +95,7 @@ test('one-time leaves are never handed out twice, across rounds', async () => {
   const k = await stress.stressKey('lab/0');
   const { db } = await import('../src/db.js');
   const used = +db.prepare("SELECT value FROM state WHERE key = 'stress_ctr:lab/0'").get().value;
-  assert.equal(used, 4 + 1, 'four for the break-it round, one to fund the memory test');
+  assert.equal(used, 5 + 1, 'five for the break-it round, one to fund the memory test');
   assert.equal(stress.sigLen([SHAPE_BALANCED, 9], 0), 677);
   assert.equal(stress.sigLen([SHAPE_UNBALANCED, 1], 0), 548);
   assert.equal(stress.sigLen([SHAPE_BALANCED, 9], null), 5777);

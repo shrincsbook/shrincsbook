@@ -9,10 +9,10 @@
 // Every transaction is a P2MR spend signed with SHRINCS, a hash-based post-quantum signature, through
 // leaf version 0xc2. Each coin has its own SHRINCS key (balanced, 512 one-time leaves): the split
 // signs with leaf 0 (and 484+ for extra inputs), tile (r, c) with 1 + 21r + c. Each row's booster
-// spends through its own one-leaf key, so its signature and size (255 vB) stay the smallest SHRINCS allows.
+// spends through its own one-leaf key, so its signature and size (254 vB) stay the smallest SHRINCS allows.
 // No leaf ever signs twice: everything is signed once, stored, and only ever re-sent as it is.
 import crypto from 'node:crypto';
-import { Shrincs, SHAPE_BALANCED, SHAPE_UNBALANCED, p2mrForKey, p2mrAddress, p2mrSighash, serializeTx, opReturn, shrincsVerify, SIGHASH_ALL } from './pqsig.js';
+import { Shrincs, SHAPE_BALANCED, SHAPE_UNBALANCED, p2mrForKey, p2mrAddress, p2mrSighash, serializeTx, opReturn, shrincsVerify, SIGHASH_ALL, CTX_TAPSCRIPT } from './pqsig.js';
 
 export const ROWS = 21, COLS = 21, PIXELS = ROWS * COLS;
 /** One digit per fee level of the explorer: 0-9 then a-z, 36 levels. */
@@ -23,7 +23,7 @@ export const RATES = DIGITS.split('').map((_, i) => (i === 0 ? 0.6 : (LEVELS[i] 
 /** The explorer's colour for each fee level (mempool's default palette). */
 export const COLORS = ['007d3d', '557d00', '5d7d01', '637d02', '6d7d04', '757d05', '7d7d06', '867d08', '8c7d09', '957d0b', '9b7d0c', 'a67d0e', 'aa7d0f', 'b27d10', 'bb7d11', 'bf7d12', 'bf7815',
   'bf7319', 'be6c1e', 'be6820', 'bd6125', 'bd5c28', 'bc552d', 'bc4f30', 'bc4a34', 'bb4339', 'bb3d3c', 'bb373f', 'ba3243', 'b92b48', 'b9254b', 'b8214d', 'b71d4f', 'b61951', 'b41453', 'b30e55'];
-export const TILE_VSIZE = 1587, BOOST_VSIZE = 255;
+export const TILE_VSIZE = 1587, BOOST_VSIZE = 254;
 export const TXS = PIXELS + ROWS; // 462 painted transactions: 441 pixels, 21 boosters
 /** A stateful signature of a balanced depth-9 key: indicator, R, 2-byte leaf index, WOTS+C counter and chains, 9 auth nodes. */
 export const SIG_LEN = 1 + 16 + 2 + 2 + 32 * 16 + 16 * 9; // 677 bytes, plus the hash type
@@ -149,8 +149,8 @@ export function buildPaint({ secret, mint, attempt = 0, symbol, art, utxos, spli
 
   const sign = (tx, prevouts, i, k, leaf, sk = key, pp = p2mr) => {
     const m = p2mrSighash(tx, prevouts, i, pp.leafHash);
-    const sig = sk.sign(m, Buffer.alloc(0), leaf);
-    if (!shrincsVerify(m, sig, Buffer.alloc(0), sk.pubkey)) throw new Error('a SHRINCS signature did not verify');
+    const sig = sk.sign(m, CTX_TAPSCRIPT, leaf);
+    if (!shrincsVerify(m, sig, CTX_TAPSCRIPT, sk.pubkey)) throw new Error('a SHRINCS signature did not verify');
     return [Buffer.concat([sig, Buffer.from([SIGHASH_ALL])]), pp.script, pp.control];
   };
 

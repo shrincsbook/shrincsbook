@@ -394,6 +394,8 @@ const portraitRow = (r) => (r ? { ...r, txids: JSON.parse(r.txids || '[]'), heig
 export const addPortrait = (agent) => db.prepare("INSERT OR IGNORE INTO portraits (agent, status, created_at) VALUES (?, 'drawing', ?)").run(agent, Date.now()).changes;
 export const getPortrait = (agent) => portraitRow(db.prepare('SELECT * FROM portraits WHERE agent = ?').get(agent));
 export const portraitsIn = (statuses) => db.prepare(`SELECT * FROM portraits WHERE status IN (${statuses.map(() => '?').join(',')}) ORDER BY id`).all(...statuses).map(portraitRow);
+/** Portraits the network turned away (their coins were on a chain that no longer exists) go back in the queue. Nothing of them was written. */
+export const retryRefusedPortraits = () => db.prepare("UPDATE portraits SET status = 'queued', error = NULL, txids = '[]', heights = '[]' WHERE status = 'failed' AND error = 'the network refused a portrait transaction' AND art IS NOT NULL").run().changes;
 export function setPortrait(agent, f) {
   const keys = Object.keys(f);
   db.prepare(`UPDATE portraits SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE agent = ?`).run(...keys.map((k) => (Array.isArray(f[k]) ? JSON.stringify(f[k]) : f[k])), agent);

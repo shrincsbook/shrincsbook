@@ -41,8 +41,9 @@ export function classifyInput(vin) {
   const t = vin.prevout?.scriptpubkey_type || '';
   const w = vin.witness || [];
   if (t === 'v0_p2wpkh') return { kind: 'p2wpkh', sig: hexLen(w[0]), script: 0 };
-  if (t === 'v1_p2tr') return { kind: 'p2tr', sig: hexLen(w[0]), script: w.length > 2 ? hexLen(w[w.length - 2]) : 0 };
-  if (t !== 'v2_p2mr' && !t.includes('p2mr')) return { kind: 'other', sig: hexLen(w[0]), script: 0 };
+  const tr = t === 'v1_p2tr';
+  if (tr && !(w.length >= 3 && /^c[23]/.test(w[w.length - 1]))) return { kind: 'p2tr', sig: hexLen(w[0]), script: w.length > 2 ? hexLen(w[w.length - 2]) : 0 }; // since Hashstone a Taproot leaf can hold a SHRINCS or P-521 key too (leaf version 0xc2)
+  if (!tr && t !== 'v2_p2mr' && !t.includes('p2mr')) return { kind: 'other', sig: hexLen(w[0]), script: 0 };
   const sig = hexLen(w[0]);
   const script = w.length >= 3 ? hexLen(w[w.length - 2]) : 0;
   let kind = 'unknown';

@@ -1,32 +1,33 @@
 // SHRINCS post-quantum signatures and Pay-to-Merkle-Root (P2MR) spends for SHRINCSnet.
 //
-// The SHRINCS functions follow the reference code of the SHRINCS BIP draft 0.2.0
-// (github.com/SHRINCS/shrincs-bip, commit 4a01ad55, CC0-1.0 OR MIT), which is what
-// SHRINCSnet's consensus code verifies. Trees are computed once and cached instead of
+// The SHRINCS functions follow the reference code of the SHRINCS BIP draft (BIP 363)
+// (github.com/SHRINCS/shrincs-bip, commit 3f17646, CC0-1.0 OR MIT), which is what
+// SHRINCSnet's consensus code verifies. A leaf index has at most 32 bits (it was 64 until 23 December 2026). Trees are computed once and cached instead of
 // recomputed per signature; the outputs are the same bytes. Only SHA-256 is used.
 //
-// P2MR follows doc/p2mr-pqc.md of shrincsnet/bitcoin-dev (branch 26-12-08-p2mr-shrincs-p521):
-// witness v2 output OP_2 <merkle root>, leaf version 0xc2 with a typed key 0x01 || SHRINCS key,
-// BIP 342 signature message with key_version 0x01, and a hash type byte that is always present.
+// Spends follow Hashstone, which SHRINCSnet has run since 23 December 2026 (shrincsnet/bitcoin-dev, branch
+// hashstone-signet; bip-tapscript-c2.md of bitcoin-hashstone/bips): witness v2 output OP_2 <merkle root>, leaf version
+// 0xc2, the plain 48-byte SHRINCS key (a key's type is its length), the BIP 342 signature message with key_version
+// 0x03, SHRINCS context "bitcoin/tapscript", and a hash type byte that is left off for SIGHASH_DEFAULT.
 //
 // Stateful SHRINCS keys are one-time per leaf: never sign twice with one state counter.
 import crypto from 'node:crypto';
 
-// ---- parameters (SHRINCS draft 0.2.0) ----
+// ---- parameters (SHRINCS draft, BIP 363) ----
 const N = 16;
 const W_BITS = 4;
 const TW_COUNT1 = 32, TW_COUNT2 = 3, TW_COUNT = 35, TW_CHECKSUM_MAX = 480;
 const C_COUNT = 32, C_SUM = 240;
 const LAYERS = 5, XMSS_H = 9, FORS_H = 13, FORS_K = 10;
 export const FXMSS_HEIGHT = 255;
-const FXMSS_INDEX_BITS = 64, BXMSS_MAX_DEPTH = 64;
+const FXMSS_INDEX_BITS = 32, BXMSS_MAX_DEPTH = 32;
 const XMSS_SIG = TW_COUNT * N + N * XMSS_H; // 704
 const FORS_SIG = N * FORS_K * (FORS_H + 1); // 2240
 const FORS_DIGEST = 17, TREE_IDX_BYTES = 5, LEAF_IDX_BYTES = 2, TREE_IDX_BITS = 36;
 export const SPHX_SIG = N + FORS_SIG + LAYERS * XMSS_SIG; // 5776
 export const SL_SIG = 1 + SPHX_SIG; // 5777
 const SF_MIN = 1 + 16 + 1 + 2 + C_COUNT * N + 16; // 548
-const SF_MAX = 1 + 16 + 8 + 2 + C_COUNT * N + 16 * FXMSS_HEIGHT;
+const SF_MAX = 1 + 16 + 4 + 2 + C_COUNT * N + 16 * FXMSS_HEIGHT;
 export const SHAPE_UNBALANCED = 0, SHAPE_BALANCED = 1;
 
 // ADRS types
@@ -258,7 +259,7 @@ export class Shrincs {
     const digest = hMsgSf(R, this.pkSeed, this.sfRoot, lh, li, bound);
     const depth = FXMSS_HEIGHT - lh;
     const parts = [cSign(h, this.skSeed, digest, lh, li, this.shape, this.depth)];
-    for (let level = 0; level < depth; level++) parts.push(this.fx.get(`${lh + level}:${(li >> level) ^ 1}`));
+    for (let level = 0; level < depth; level++) parts.push(this.fx.get(`${lh + level}:${Math.floor(li / 2 ** level) ^ 1}`));
     const ib = Buffer.alloc(Math.ceil(Math.min(depth, FXMSS_INDEX_BITS) / 8));
     let v = BigInt(li); for (let i = ib.length - 1; i >= 0; i--) { ib[i] = Number(v & 255n); v >>= 8n; }
     return Buffer.concat([Buffer.from([lh]), R, ib, ...parts]);
@@ -338,18 +339,22 @@ export const opReturn = (data) => Buffer.concat([Buffer.from([0x6a]), push(data)
 
 // ---- P2MR ----
 export const LEAF_PQC = 0xc2;
-export const KEY_TYPE_SHRINCS = 0x01;
-export const SIGHASH_ALL = 0x01;
+export const KEY_VERSION_SHRINCS = 0x03;
+export const CTX_TAPSCRIPT = Buffer.from('bitcoin/tapscript');
+export const SIGHASH_DEFAULT = 0x00, SIGHASH_ALL = 0x01;
 const OP_CHECKSIG = 0xac, OP_RETURN = 0x6a;
 export const leafHash = (version, script) => taggedHash('TapLeaf', Buffer.from([version]), vbytes(script));
 const branch = (a, b) => (Buffer.compare(a, b) <= 0 ? taggedHash('TapBranch', a, b) : taggedHash('TapBranch', b, a));
 
 /**
  * The P2MR output of a SHRINCS key: two leaves of version 0xc2 (a tree of one leaf of 0xc2 is
- * anyone-can-spend), the key's <0x01||key> OP_CHECKSIG and an unspendable OP_RETURN marker leaf.
+ * anyone-can-spend), the key's <key> OP_CHECKSIG and an unspendable OP_RETURN marker leaf.
  */
+export const keyScript = (pubkey) => Buffer.concat([push(pubkey), Buffer.from([OP_CHECKSIG])]);
+/** The key of a <48-byte key> OP_CHECKSIG leaf script, or null. */
+export const keyOfScript = (s) => (s.length === 50 && s[0] === 48 && s[49] === OP_CHECKSIG ? s.subarray(1, 49) : null);
 export function p2mrForKey(pubkey, tag = Buffer.from('SHRINCSBOOK')) {
-  const script = Buffer.concat([push(Buffer.concat([Buffer.from([KEY_TYPE_SHRINCS]), pubkey])), Buffer.from([OP_CHECKSIG])]);
+  const script = keyScript(pubkey);
   const marker = Buffer.concat([Buffer.from([OP_RETURN]), push(tag)]);
   const lh = leafHash(LEAF_PQC, script), mh = leafHash(LEAF_PQC, marker);
   const root = branch(lh, mh);
@@ -391,8 +396,8 @@ export const p2mrAddress = (root, hrp = 'tb') => segwitAddress(2, root, hrp);
  * BIP 341/342 signature message hash for input i spent through a leaf (ext_flag 1), with the
  * PQC leaf version's key_version. prevouts: [{value, spk}] for every input.
  */
-export function p2mrSighash(tx, prevouts, i, leafH, hashType = SIGHASH_ALL, keyVersion = KEY_TYPE_SHRINCS) {
-  if (hashType !== SIGHASH_ALL) throw new Error('only SIGHASH_ALL is supported');
+export function p2mrSighash(tx, prevouts, i, leafH, hashType = SIGHASH_ALL, keyVersion = KEY_VERSION_SHRINCS) {
+  if (hashType !== SIGHASH_ALL && hashType !== SIGHASH_DEFAULT) throw new Error('only SIGHASH_ALL and SIGHASH_DEFAULT are supported');
   const shaPrevouts = sha256(Buffer.concat(tx.ins.map((x) => Buffer.concat([rev(x.txid), u32(x.vout)]))));
   const shaAmounts = sha256(Buffer.concat(prevouts.map((p) => u64(p.value))));
   const shaSpks = sha256(Buffer.concat(prevouts.map((p) => vbytes(p.spk))));
@@ -401,6 +406,16 @@ export function p2mrSighash(tx, prevouts, i, leafH, hashType = SIGHASH_ALL, keyV
   const msg = Buffer.concat([Buffer.from([0x00, hashType]), u32(tx.version), u32(tx.locktime), shaPrevouts, shaAmounts, shaSpks, shaSeqs, shaOuts,
     Buffer.from([0x02]), u32(i), leafH, Buffer.from([keyVersion]), u32(0xffffffff)]);
   return taggedHash('TapSighash', msg);
+}
+
+/** The length of a SHRINCS signature, from its first byte (without a hash type). */
+export function sigLength(indicator) { const d = FXMSS_HEIGHT - indicator; return d === 0 ? SL_SIG : 1 + 16 + Math.ceil(Math.min(d, FXMSS_INDEX_BITS) / 8) + 2 + C_COUNT * N + N * d; }
+/** Splits a witness signature into { sig, hashType } as leaf version 0xc2 does, or null when its length is wrong. */
+export function splitSig(w) {
+  if (!w.length) return null;
+  const n = sigLength(w[0]);
+  if (w.length === n) return { sig: w, hashType: SIGHASH_DEFAULT };
+  return w.length === n + 1 && w[n] !== SIGHASH_DEFAULT ? { sig: w.subarray(0, n), hashType: w[n] } : null;
 }
 
 /** Serialize a transaction: base (for the txid), full (with witnesses), weight, vsize. */

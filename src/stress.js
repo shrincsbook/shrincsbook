@@ -11,7 +11,7 @@ import { cfg } from './config.js';
 import { db } from './db.js';
 import * as store from './db.js';
 import { p2mrForKey, p2mrAddress, p2mrSighash, serializeTx, opReturn, leafHash, taggedHash, push as pushData, leafSelect,
-  LEAF_PQC, SIGHASH_ALL, KEY_TYPE_SHRINCS, SHAPE_BALANCED, SHAPE_UNBALANCED, FXMSS_HEIGHT, SL_SIG } from './pqsig.js';
+  LEAF_PQC, SIGHASH_ALL, KEY_VERSION_SHRINCS, CTX_TAPSCRIPT, keyScript, keyOfScript, sigLength, splitSig, SHAPE_BALANCED, SHAPE_UNBALANCED, FXMSS_HEIGHT, SL_SIG } from './pqsig.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS stress_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, status TEXT NOT NULL,
   started_at INTEGER NOT NULL, finished_at INTEGER, result TEXT, findings INTEGER NOT NULL DEFAULT 0, post_id INTEGER, note TEXT)`);
@@ -79,14 +79,14 @@ export function sigLen(structure, ctr) {
   const pos = leafSelect(structure[0], structure[1], ctr);
   if (!pos) return SL_SIG;
   const d = FXMSS_HEIGHT - pos[1];
-  return 1 + 16 + Math.ceil(Math.min(d, 64) / 8) + 514 + 16 * d;
+  return sigLength(FXMSS_HEIGHT - d);
 }
 /** Sign input i of tx with key k. ctr: 'next' (a fresh one-time leaf), a number (a given leaf) or null (stateless). */
-async function signInput(k, tx, prevouts, i, { ctr = 'next', leafH = k.p2mr.leafHash, keyVersion = KEY_TYPE_SHRINCS, hashType = SIGHASH_ALL } = {}) {
+async function signInput(k, tx, prevouts, i, { ctr = 'next', leafH = k.p2mr.leafHash, keyVersion = KEY_VERSION_SHRINCS, hashType = SIGHASH_ALL, ctx = CTX_TAPSCRIPT.toString() } = {}) {
   const c = ctr === 'next' ? takeLeaf(k) : ctr;
   if (ctr === 'next' && c == null) throw new Error(`stress key ${k.label} is out of one-time leaves`);
   const m = p2mrSighash(tx, prevouts, i, leafH, SIGHASH_ALL, keyVersion);
-  const sig = Buffer.from(await work({ op: 'sign', seed: k.seed, structure: k.structure, message: m.toString('hex'), ctr: c }), 'hex');
+  const sig = Buffer.from(await work({ op: 'sign', seed: k.seed, structure: k.structure, message: m.toString('hex'), ctr: c, ctx }), 'hex');
   return { sig: Buffer.concat([sig, Buffer.from([hashType])]), ctr: c };
 }
 const vsizeOf = (tx, k, lens) => serializeTx(tx, lens.map((l) => [Buffer.alloc(l + 1), k.p2mr.script, k.p2mr.control])).vsize;
@@ -168,7 +168,6 @@ async function labSpend(k, coins, outs, note) {
 /** The node's own words for a refusal, short: the message inside the RPC error. */
 const why = (r) => { const m = /"message":"([^"]+)"/.exec(r || ''); return (m ? m[1] : String(r || '')).replace(/\s*\(.*$/, '').slice(0, 70); };
 const flip = (b, i) => { const c = Buffer.from(b); c[Math.min(i, c.length - 1)] ^= 1; return c; };
-const keyScript = (pub) => Buffer.concat([pushData(Buffer.concat([Buffer.from([KEY_TYPE_SHRINCS]), pub])), Buffer.from([0xac])]);
 
 // ---------- 1. break-it: every broken spend must be refused ----------
 async function breakIt(run) {
@@ -179,14 +178,15 @@ async function breakIt(run) {
   const tx = { version: 2, locktime: 0, ins: [{ txid: coin.txid, vout: coin.vout, sequence: SEQ }], outs: [] };
   const fee = Math.ceil(vsizeOf({ ...tx, outs: [{ value: 0, script: L.p2mr.spk }, { value: 0, script: opReturn(Buffer.from('SHRINCSBOOK:STRESS:breakit')) }] }, L, [sigLen(L.structure, 0)]) * cfg.stressFeeRate) + 50;
   tx.outs = [{ value: coin.value - fee, script: L.p2mr.spk }, { value: 0, script: opReturn(Buffer.from('SHRINCSBOOK:STRESS:breakit')) }];
-  step(`one real coin (${coin.value.toLocaleString('en-US')} sats) to break 18 ways. signing the honest spend first, with one-time leaf ${+store.getState(`stress_ctr:${L.label}`) || 0}`);
+  step(`one real coin (${coin.value.toLocaleString('en-US')} sats) to break 19 ways. signing the honest spend first, with one-time leaf ${+store.getState(`stress_ctr:${L.label}`) || 0}`);
   const good = await signInput(L, tx, prev, 0);
-  step('signing the bad ones: another key, another message, key_version 0, the wrong leaf, and a 5,777-byte stateless signature');
+  step('signing the bad ones: another key, another message, key_version 0, no context, the wrong leaf, and a 5,777-byte stateless signature');
   const other = await stressKey(`other/${run.id}`, [SHAPE_UNBALANCED, 1]);
   const otherSig = await signInput(other, tx, prev, 0, { ctr: 0, leafH: L.p2mr.leafHash });
   const tx2 = { ...tx, outs: [{ ...tx.outs[0], value: tx.outs[0].value - 1 }, tx.outs[1]] };
   const wrongMsg = await signInput(L, tx2, prev, 0);
   const kv0 = await signInput(L, tx, prev, 0, { keyVersion: 0x00 });
+  const noCtx = await signInput(L, tx, prev, 0, { ctx: '' });
   const marker = Buffer.concat([Buffer.from([0x6a]), pushData(TAG)]);
   const wrongLeaf = await signInput(L, tx, prev, 0, { leafH: leafHash(LEAF_PQC, marker) });
   const stateless = await signInput(L, tx, prev, 0, { ctr: null });
@@ -202,7 +202,8 @@ async function breakIt(run) {
     ['hashtype_missing', 'the hash type byte left off', W(ht(S, null), scr, ctl)],
     ['other_key', 'a valid signature, but from a different SHRINCS key', W(otherSig.sig, scr, ctl)],
     ['wrong_message', 'a valid signature over a different transaction (one sat less out)', W(wrongMsg.sig, scr, ctl)],
-    ['key_version_0', 'signed with key_version 0x00 in the sighash instead of SHRINCS\'s 0x01', W(kv0.sig, scr, ctl)],
+    ['key_version_0', 'signed with key_version 0x00 in the sighash instead of SHRINCS\'s 0x03', W(kv0.sig, scr, ctl)],
+    ['context_missing', 'signed without the "bitcoin/tapscript" context', W(noCtx.sig, scr, ctl)],
     ['sighash_wrong_leaf', 'signed over the other leaf\'s hash', W(wrongLeaf.sig, scr, ctl)],
     ['stateless_bitflip', 'a 5,777-byte stateless signature with one bit flipped', W(flip(stateless.sig, 3000), scr, ctl)],
     ['control_bad_path', 'one bit flipped in the Merkle path', W(S, scr, flip(ctl, 12))],
@@ -255,20 +256,21 @@ async function crossCheck(run) {
           const v = t.vin[i], w = v.witness || [];
           if (v.is_coinbase || !v.prevout || !/^5220[0-9a-f]{64}$/.test(v.prevout.scriptpubkey) || w.length !== 3) continue;
           const sig = Buffer.from(w[0], 'hex'), script = Buffer.from(w[1], 'hex'), control = Buffer.from(w[2], 'hex');
-          if (script.length !== 51 || script[0] !== 0x31 || script[1] !== KEY_TYPE_SHRINCS || script[50] !== 0xac) { out.skipped.script++; continue; }
+          const pub = keyOfScript(script), parts = pub && splitSig(sig);
+          if (!pub) { out.skipped.script++; continue; }
           if ((control[0] & 0xfe) !== LEAF_PQC || (control.length - 1) % 32) { out.skipped.script++; continue; }
-          if (sig[sig.length - 1] !== SIGHASH_ALL) { out.skipped.hashtype++; continue; }
+          if (!parts || parts.hashType > SIGHASH_ALL) { out.skipped.hashtype++; continue; }
           const lh = leafHash(control[0] & 0xfe, script);
           let node = lh; for (let j = 1; j < control.length; j += 32) node = branch(node, control.subarray(j, j + 32));
           if (node.toString('hex') !== v.prevout.scriptpubkey.slice(4)) { out.skipped.path++; continue; }
           const tx = { version: t.version, locktime: t.locktime, ins: t.vin.map((x) => ({ txid: x.txid, vout: x.vout, sequence: x.sequence })), outs: t.vout.map((o) => ({ value: o.value, script: Buffer.from(o.scriptpubkey, 'hex') })) };
           const prevouts = t.vin.map((x) => ({ value: x.prevout?.value ?? 0, spk: Buffer.from(x.prevout?.scriptpubkey || '', 'hex') }));
-          const m = p2mrSighash(tx, prevouts, i, lh);
-          const ok = await work({ op: 'verify', message: m.toString('hex'), sig: sig.subarray(0, -1).toString('hex'), pubkey: script.subarray(2, 50).toString('hex') });
+          const m = p2mrSighash(tx, prevouts, i, lh, parts.hashType);
+          const ok = await work({ op: 'verify', message: m.toString('hex'), sig: parts.sig.toString('hex'), pubkey: pub.toString('hex'), ctx: CTX_TAPSCRIPT.toString() });
           out.checked++; ours ? out.ours++ : out.theirs++; sig[0] === FXMSS_HEIGHT ? out.stateless++ : out.stateful++;
           if (ours) oursHere++;
           if (ok) out.verified++; else { out.failed.push({ txid: t.txid, input: i, height: h, stateless: sig[0] === FXMSS_HEIGHT, ours }); step(`${t.txid.slice(0, 12)}… input ${i}: the network took it, our verifier says no  ⚠`, { ok: false, txid: t.txid, tag: 'mismatch' }); }
-          if (!ours && ok && out.theirs <= 12) step(`${t.txid.slice(0, 12)}… input ${i} (another team, ${sig[0] === FXMSS_HEIGHT ? 'stateless' : 'stateful'}, ${sig.length - 1} bytes): verifies`, { ok: true, txid: t.txid, tag: 'verified' });
+          if (!ours && ok && out.theirs <= 12) step(`${t.txid.slice(0, 12)}… input ${i} (another team, ${sig[0] === FXMSS_HEIGHT ? 'stateless' : 'stateful'}, ${parts.sig.length} bytes): verifies`, { ok: true, txid: t.txid, tag: 'verified' });
         }
       }
     }
@@ -340,7 +342,7 @@ async function settleBig(run) {
 }
 
 // ---------- 4. wallet memory: what happens when a stateful wallet is restored from an old backup ----------
-const leafOf = (sig) => { if (sig[0] === FXMSS_HEIGHT) return null; const d = FXMSS_HEIGHT - sig[0], isz = Math.ceil(Math.min(d, 64) / 8); return Number(sig.readUIntBE(17, isz)); };
+const leafOf = (sig) => { if (sig[0] === FXMSS_HEIGHT) return null; const d = FXMSS_HEIGHT - sig[0], isz = Math.ceil(Math.min(d, 32) / 8); return Number(sig.readUIntBE(17, isz)); };
 async function memory(run) {
   const L = await labKey(), coins = await funds(L, 140_000);
   if (!coins) return LATER;
@@ -516,7 +518,7 @@ export function pack(id) {
     explorer: cfg.explorer, explorer_api: cfg.api, ran_at: new Date(r.started_at).toISOString(), finished_at: r.finished_at ? new Date(r.finished_at).toISOString() : null,
     implementation: 'SHRINCSBOOK src/pqsig.js (JavaScript port of the SHRINCS draft BIP reference)', how_to_use: HOW[r.kind], findings: res.findings || [] };
   if (r.kind === 'breakit') return { ...base, prevout: res.prevout || (res.coin ? { outpoint: res.coin } : null), leaf_script: res.leaf_script || null, control_block: res.control_block || null, fee_rate: res.fee_rate,
-    ...(!fairRound(res) && { not_counted: 'the network refused the honest spend (valid_spend) as well, so the refusals in this round say nothing about the broken ones. The Lab signs in the SHRINCS format SHRINCSnet used before 23 December 2026.' }),
+    ...(!fairRound(res) && { not_counted: 'the network refused the honest spend (valid_spend) as well, so the refusals in this round say nothing about the broken ones. From 23 to 30 December 2026 the Lab still signed in the format SHRINCSnet had used before.' }),
     note: res.hexes ? null : 'this round ran before raw transactions were kept: refused cases have no hex, mined ones can be fetched with raw_url',
     cases: (res.tests || []).map((t) => ({ name: t.name, what: t.what, expect: t.expect, result: t.result, reason: t.reason || null, txid: t.txid || null,
       hex: res.hexes?.[t.name] || null, raw_url: t.txid ? rawUrl(t.txid) : null })) };
