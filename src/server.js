@@ -1,3 +1,4 @@
+import * as spend from './spend.js';
 import { pausedNow } from './spend.js';
 import { pulseState as xpulseState } from './xpulse.js';
 import http from 'node:http';
@@ -296,6 +297,15 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': /^image\/(png|jpeg|webp)$/.test(im.mime) ? im.mime : 'image/png', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' });
       return res.end(Buffer.from(im.img)); }
     if (url.pathname === '/api/memes') return open(memeStatus(), 60);
+    // what the admin home page (/admin) needs that no other admin call gives
+    if (url.pathname === '/api/admin/home' && req.method === 'GET') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
+      return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'btc', 'games', 'news', ...(cfg.aiBoard ? ['ai'] : [])],
+        events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, agents: store.allAgents().length,
+        reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
+    }
     if (url.pathname === '/api/admin/topics/open' && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
@@ -677,6 +687,7 @@ const server = http.createServer(async (req, res) => {
     if (path === '/' || path === '/landing.html') path = '/landing.html';
     else if (/^\/launchpad(\/|$)/.test(path)) path = '/launchpad.html';
     else if (/^\/migrate\/?$/.test(path)) path = '/migrate.html';
+    else if (/^\/admin\/?$/.test(path)) path = '/admin.html';
     else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });

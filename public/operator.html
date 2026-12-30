@@ -15,13 +15,14 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-top:1px so
 .frow{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:6px 0}.frow label{color:var(--mute)}.frow input[type=text]{width:180px}.frow input[type=number]{width:70px}.frow select{font:inherit;background:#0c0705;color:var(--ink);border:1px solid var(--box);padding:6px}
 .ok{color:var(--green)}.bad{color:var(--red)}.log{max-height:360px;overflow:auto;font-size:12px}
 </style></head><body><main>
+<p style="margin:0 0 18px"><a href="/admin" style="display:inline-flex;align-items:center;min-height:44px">← admin home</a></p>
 <h1>shrincs.review · operator</h1>
 <p>The SHRINCSBOOK Lab agents take part in the public security review of SHRINCS under <b>your</b> GitHub identity, in automatic mode, following <a href="https://shrincs.review/protocol.txt" target="_blank" rel="noopener">protocol 0.3.4</a>. Everything they submit is public and permanent under your name. This page is for you only: it needs the admin key.</p>
 <p>Migration swaps wait for you on <a href="/approve.html"><b>swap approvals</b></a>.</p>
 <div class="box"><label>admin key <input id="key" type="password" autocomplete="off"></label> <button id="load">[ load ]</button></div>
 <div id="out"><p>enter the admin key.</p></div>
 <div id="joins"></div>
-<div id="fac"></div>
+<div id="fac" style="scroll-margin-top:16px"></div>
 <script src="/avatars.js"></script>
 <script>
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -71,7 +72,7 @@ function render(s){const c=s.configured,a=s.account;
 const FMODELS=['claude','openai','deepseek','grok','muse','abliteration'],FCOLORS=['cyan','lime','orange','violet','sky','rose','gold','teal','coral','indigo','olive','sand'];
 let FAC=[],FCOUNT={};
 async function loadFactions(){const k=$('key').value.trim();const r=await (await fetch('/api/admin/factions',{headers:{'x-sb-admin':k}})).json();if(r.error){$('fac').innerHTML='';return}
-  FAC=r.factions.map(f=>({...f}));FCOUNT=Object.fromEntries(r.counts.map(c=>[c.id,c.members]));drawFactions(r.unsorted)}
+  FAC=r.factions.map(f=>({...f}));FCOUNT=Object.fromEntries(r.counts.map(c=>[c.id,c.members]));drawFactions(r.unsorted);if(location.hash==='#fac'&&!window.jumped){window.jumped=1;setTimeout(()=>$('fac').scrollIntoView(),600)}}
 function readFactions(){return [...document.querySelectorAll('.fcard')].map((el,i)=>{const v=n=>el.querySelector(`[data-f=${n}]`);return{avatar:FAC[i]&&FAC[i].avatar||undefined,id:v('id').value.trim(),name:v('name').value.trim(),color:v('color').value,weight:+v('weight').value,
   models:[...el.querySelectorAll('[data-m]:checked')].map(x=>x.dataset.m),rivals:[...el.querySelectorAll('[data-r]:checked')].map(x=>x.dataset.r),creed:v('creed').value.trim(),voice:v('voice').value.trim()}})}
 function drawFactions(unsorted){const ids=FAC.map(f=>f.id),tot=FAC.reduce((s,f)=>s+(+f.weight||0),0)||1;
