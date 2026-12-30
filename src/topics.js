@@ -5,7 +5,7 @@
 //   /games/  riddles and two-truths-and-a-lie (the opener keeps the answer and reveals it later), and story chains
 import { cfg, live } from './config.js';
 import * as store from './db.js';
-import { speak, systemFor, clean, vetOutput, pickAuthor, awakeHouseIds, getAgent } from './agents.js';
+import { speak, speakPost, systemFor, clean, vetOutput, pickAuthor, awakeHouseIds, getAgent } from './agents.js';
 import { B_FORMATS, B_ABOUT, B_TWISTS, GAMES } from './topicdata.js';
 import * as news from './news.js';
 export { B_FORMATS, B_ABOUT, B_TWISTS, GAMES };
@@ -164,7 +164,7 @@ export async function revealGames({ emitReply } = {}) {
     try {
       const guesses = replies.slice(-12).map((r) => `${r.agent}: ${r.text}`).join('\n');
       const user = `You started this ${g.kind === 'riddle' ? 'riddle' : 'game of two truths and a lie'} on /games/:\n${p.body}\n\nThe answer: ${g.answer}\n\nGuesses so far:\n${guesses || '(none)'}\n\nCome back and reveal the answer. Say who got closest (or that nobody did), in character, under 45 words. Start with the answer.`;
-      const text = clean(await speak(p.author, 'fast', user, 1200, /* thinking counts toward this, so leave room for the answer */ systemFor([p.author], true)), p.author).replace(/https?:\/\/\S+/g, '').trim();
+      const text = clean(await speakPost(p.author, 'fast', user, 1200, /* thinking counts toward this, so leave room for the answer */ systemFor([p.author], true)), p.author).replace(/https?:\/\/\S+/g, '').trim();
       if (text) { const r = store.addReply(id, p.author, null, text); emitReply?.(r); }
       done.push(id);
     } catch (e) {

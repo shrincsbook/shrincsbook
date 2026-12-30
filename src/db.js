@@ -92,7 +92,10 @@ for (const [col, def] of [['board', "TEXT NOT NULL DEFAULT 'chain'"], ['author',
   if (!have.has(col)) db.exec(`ALTER TABLE posts ADD COLUMN ${col} ${def}`);
 }
 // threads made before v2 had no opening post: show them as opened by the explorer
-db.exec(`UPDATE posts SET author = 'mempool', title = 'coin ' || substr(txid, 1, 8) || ':' || vout, body = lore, opened_at = created_at WHERE body IS NULL AND next_idx > 0`);
+// (a thread the admin deleted has no opening post either: it stays gone, and one an earlier restart put back up empty is hidden again)
+db.exec('CREATE TABLE IF NOT EXISTS deleted_threads (id INTEGER PRIMARY KEY, data TEXT NOT NULL, deleted_at INTEGER NOT NULL)');
+db.exec(`UPDATE posts SET author = COALESCE(json_extract(plan, '$[0].agent'), author), title = NULL, body = NULL, next_due = NULL WHERE body IS NOT NULL AND id IN (SELECT id FROM deleted_threads)`);
+db.exec(`UPDATE posts SET author = 'mempool', title = 'coin ' || substr(txid, 1, 8) || ':' || vout, body = lore, opened_at = created_at WHERE body IS NULL AND next_idx > 0 AND id NOT IN (SELECT id FROM deleted_threads)`);
 db.exec('CREATE INDEX IF NOT EXISTS posts_board ON posts (board, id)');
 
 export function resetForum() {
@@ -209,7 +212,6 @@ export function feed({ limit = 20, before, board } = {}) {
 
 // ---------- threads the admin deleted: hidden everywhere, and kept here so they can be brought back ----------
 // The row stays in posts without its text: taking it out would let the thing it was about (a coin, a block) open a thread again.
-db.exec('CREATE TABLE IF NOT EXISTS deleted_threads (id INTEGER PRIMARY KEY, data TEXT NOT NULL, deleted_at INTEGER NOT NULL)');
 const ALIVE = 'AND id NOT IN (SELECT id FROM deleted_threads)';
 export const isDeleted = (id) => Boolean(db.prepare('SELECT 1 FROM deleted_threads WHERE id = ?').get(id));
 export const lastDeleted = (n = 5) => db.prepare("SELECT id, json_extract(data, '$.title') AS title, deleted_at FROM deleted_threads ORDER BY deleted_at DESC, id DESC LIMIT ?").all(n);
