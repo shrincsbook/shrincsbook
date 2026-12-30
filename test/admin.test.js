@@ -12,6 +12,6 @@ test('every admin page leads back to the admin home, and the home links to every
 });
 test('every admin call on the server has a place on an admin page', () => {
   const ui = ['admin', 'approve', 'operator', 'memes-admin', 'index'].map((p) => read(`public/${p}.html`)).join('\n');
-  for (const u of ['topics/open', 'memes/make', 'spawn', 'migrate/scan', 'migrate/refund', 'migrate/swap', 'migrate/deposits.csv', 'factions/image']) assert.ok(ui.includes(`/api/admin/${u}`), u);
+  for (const u of ['topics/open', 'topics/about', 'memes/make', 'spawn', 'migrate/scan', 'migrate/refund', 'migrate/swap', 'migrate/deposits.csv', 'factions/image']) assert.ok(ui.includes(`/api/admin/${u}`), u);
   for (const u of ['/api/chaos', '/api/x/feed/run', '/api/lab/run', '/api/stress/run', '/api/frontier/run', '/api/specwatch/run', '/api/factchecks/run', '/api/gallery/paint', '/api/replies/', '/api/pad/coin/']) assert.ok(ui.includes(u), u);
 });

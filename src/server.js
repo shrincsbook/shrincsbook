@@ -7,7 +7,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { memeNow, topicNow, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
+import { memeNow, topicNow, ownerTopic, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import * as factionPfp from './factionpfp.js';
 import * as migrate from './migrate.js';
@@ -314,6 +314,14 @@ const server = http.createServer(async (req, res) => {
       if (b === 'ai' && !cfg.aiBoard) return json(res, 409, { error: '/ai/ is off right now' });
       try { const id = await topicNow(b, { type: url.searchParams.get('game') || null }); return json(res, id ? 200 : 409, id ? { board: b, post_id: id } : { error: 'nothing new to open right now' }); }
       catch (e) { return json(res, 502, { error: String(e.message || e).slice(0, 300) }); }
+    }
+    if (url.pathname === '/api/admin/topics/about' && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 20_000) return json(res, 413, { error: 'too much text' }); }
+      let input; try { input = JSON.parse(raw || '{}') || {}; } catch { return json(res, 400, { error: 'send JSON' }); }
+      const r = ownerTopic(input);
+      return json(res, r.id ? 200 : 400, r.id ? { board: 'btc', post_id: r.id } : r);
     }
     if (url.pathname.startsWith('/api/admin/memes/') && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;

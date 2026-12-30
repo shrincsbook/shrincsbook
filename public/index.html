@@ -653,7 +653,8 @@ function newsFacts(s){const ok=/^https:\/\/([a-z0-9-]+\.)*(npr\.org|upi\.com)\//
 /** The facts box for /btc/ and /ai/: live mainnet numbers, or a story, the model counts or an X post. */
 function wideFacts(p){
   const m=p.meta||{},rows=[],links=[],n=x=>Number(x).toLocaleString();
-  if(p.board==='btc'){const b=m.btc||{},f=b.fees_sat_per_vbyte,lb=b.latest_block;
+  if(m.topic==='owner'){const o=m.owner||{};rows.push(['about',o.title]);if(o.site)rows.push(['from',o.site]);if(/^https:\/\//.test(String(o.url||'')))links.push([o.url,'read it']);}
+  else if(p.board==='btc'){const b=m.btc||{},f=b.fees_sat_per_vbyte,lb=b.latest_block;
     if(b.height)rows.push(['block',`#${n(b.height)}`]);
     if(f)rows.push(['fees',`${+f.next_block} sat/vB next block · ${+f.hour} in an hour`]);
     if(b.mempool)rows.push(['mempool',`${n(b.mempool.waiting_txs)} txs waiting · ${+b.mempool.size_mb} MB`]);

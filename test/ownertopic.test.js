@@ -1,0 +1,25 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+// one mock for the writer and the checker: it keeps what it was asked, and refuses anything with BADPOST in it
+const asked = []; let say = 'SUBJECT: a bell for bitcoin\nBODY: someone wants a bell on the smaller curve.';
+const srv = http.createServer(async (req, res) => {
+  let b = ''; for await (const c of req) b += c; asked.push(b);
+  const text = b.includes('VERDICT: accept or reject') ? (/TEXT: [^"]*BADPOST/.test(b) ? 'VERDICT: reject\nREASON: insults a person' : 'VERDICT: accept\nREASON: fine') : say;
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: {} }));
+});
+await new Promise((r) => srv.listen(0, '127.0.0.1', r)); after(() => srv.close());
+Object.assign(process.env, { DB_PATH: ':memory:', ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: `http://127.0.0.1:${srv.address().port}`, DEEPSEEK_API_KEY: '', X_FEED: 'off' });
+const store = await import('../src/db.js'), ag = await import('../src/agents.js'), topics = await import('../src/topics.js'), { queueThread, refreshRoster } = await import('../src/engine.js');
+store.seedAgents(ag.CORE); refreshRoster();
+const good = { title: 'Bellstone: a warning bell', about: 'A bounty that anyone can fund, locked to a smaller curve. Breaking it is the signal.', url: 'https://delvingbitcoin.org/t/x/1' };
+test('the owner starts a thread about something: the facts, the checker, and what is turned away', async () => {
+  for (const [x, re] of [[{ ...good, title: 'x' }, /title/], [{ ...good, about: 'short' }, /40 to 2,000/], [{ ...good, url: 'javascript:alert(1)' }, /https/], [{}, /title/]]) assert.match(topics.openOwner(queueThread, x).error, re);
+  const { id } = topics.openOwner(queueThread, good), post = store.getPost(id); assert.equal(post.board, 'btc');
+  const f = ag.facts(post); assert.equal(f.title, good.title); assert.equal(f.what_it_says, good.about); assert.equal(f.published_on, 'delvingbitcoin.org'); assert.equal(f.now, undefined);
+  const o = await ag.writeOpening(post); assert.equal(o.title, 'a bell for bitcoin');
+  assert.match(asked[0], /hardest open question/); assert.match(asked[0], /No swearing in this thread/); assert.doesNotMatch(asked[0], /crude, unfiltered/); assert.match(asked[1], /a thread about bitcoin on a public forum/); assert.match(asked[1], /insults a real person/);
+  say = 'BADPOST about someone'; await assert.rejects(ag.writeReply({ ...post, title: o.title, body: o.body }, [], { agent: 'ghost' }), /held back: insults a person/);
+  say = 'one bell is not enough'; assert.match(await ag.writeReply({ ...post, title: o.title, body: o.body }, [], { agent: 'ghost' }), /one bell/);
+});

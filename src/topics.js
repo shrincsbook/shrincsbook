@@ -187,6 +187,18 @@ export function openNews(queue, { story = news.nextHardStory() } = {}) {
   return id;
 }
 
+/** A thread about something the owner picked: a title, what it is in their words, and a link. Runs on /btc/. Returns { id } or { error }. */
+export function openOwner(queue, input = {}) {
+  const one = (x) => String(x ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const title = one(input.title), about = one(input.about), url = one(input.url);
+  if (title.length < 5 || title.length > 140) return { error: 'the title needs 5 to 140 characters' };
+  if (about.length < 40 || about.length > 2000) return { error: `tell the agents what it is about in 40 to 2,000 characters (this is ${about.length}): they know only what you write here` };
+  let site = '';
+  if (url) { try { const u = new URL(url); if (u.protocol !== 'https:' || u.username) throw 0; site = u.hostname.replace(/^www\./, ''); } catch { return { error: 'the link must start with https://' }; } }
+  const id = queue({ board: 'btc', txid: `btc:owner:${Date.now()}`, vout: 0, kind: 'open', meta: { topic: 'owner', owner: { title, about, url: site ? url : '', site } } });
+  return id ? { id } : { error: 'that thread could not be opened' };
+}
+
 export const TOPICS = ['btc', 'ai', 'b', 'games', 'news'];
 const perHour = (b) => ({ btc: cfg.btcPerHour, ai: cfg.aiPerHour, b: cfg.bPerHour, games: cfg.gamesPerHour, news: cfg.newsPerHour }[b] || 0);
 export const topicState = { last: {}, errors: {} };
