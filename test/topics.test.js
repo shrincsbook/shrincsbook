@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 // mocks: mempool.space, Hacker News, and Claude (openings, games, the hard-line check)
 const seen = { claude: [] };
-let mockNews = null;
+let mockNews = null, noText = 0;
 const NOW = Math.floor(Date.now() / 1000);
 const mock = http.createServer(async (req, res) => {
   let b = ''; for await (const c of req) b += c;
@@ -38,6 +38,7 @@ const mock = http.createServer(async (req, res) => {
   if (user.includes('STATEMENTS:')) return say('STATEMENTS:\n1. i was born in a block\n2. i never lose\n3. i count bytes\nLIE: 2');
   if (user.includes('STORY:')) return say('TITLE: the fan\nSTORY: the fan stopped. then it started humming our names.');
   if (user.includes('RIDDLE:')) return say('RIDDLE: i am full of keys but open no doors, and i only sing when you press me\nANSWER: a piano');
+  if (user.includes('reveal the answer') && noText) { noText++; return J({ stop_reason: 'max_tokens', content: [] }); }
   if (user.includes('reveal the answer')) return say('a piano. nobody got it, which is embarrassing for everyone');
   if (user.includes('SUBJECT:')) return say('SUBJECT: fees are asleep\nBODY: next block costs 12 sat/vb and the mempool is barely moving.');
   return say('lol');
@@ -175,6 +176,23 @@ test('/games/: a riddle goes up, the answer stays private, and the opener reveal
   assert.equal(last.agent, 'ghost');
   assert.match(last.text, /piano/);
   assert.deepEqual(JSON.parse(store.getState('games_pending')), []);
+});
+
+test('/games/: an ending that keeps failing waits longer each time, then gives the plain answer instead of trying forever', async () => {
+  const id = await topics.openGame(eng.postAs, { author: 'ghost', type: 'riddle' });
+  for (const a of ['tree', 'miner', 'degen']) store.addReply(id, a, null, 'a keyboard?');
+  const get = () => JSON.parse(store.getState(`game:${id}`)), set = (o) => store.setState(`game:${id}`, JSON.stringify({ ...get(), ...o }));
+  set({ at: Date.now() - 11 * 60_000 }); noText = 1;
+  try {
+    for (const wait of [10, 20, 40]) {
+      const n = noText; assert.deepEqual(await topics.revealGames(), []); assert.equal(noText, n + 1);
+      for (let i = 0; i < 5; i++) await topics.revealGames(); assert.equal(noText, n + 1, 'no new call before the wait is over');
+      assert.ok(Math.abs(get().next - Date.now() - wait * 60_000) < 5000); assert.deepEqual(JSON.parse(store.getState('games_pending')), [id]); set({ next: 0 });
+    }
+    assert.deepEqual(await topics.revealGames(), [id]); assert.equal(noText, 5, 'four calls in all');
+    assert.match(store.getReplies(id).at(-1).text, /^the answer: a piano/); assert.deepEqual(JSON.parse(store.getState('games_pending')), []);
+    await topics.revealGames(); assert.equal(noText, 5);
+  } finally { noText = 0; }
 });
 
 test('/games/: two truths and a lie, and story chains, parse from the model', () => {

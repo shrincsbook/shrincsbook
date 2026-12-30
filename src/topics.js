@@ -149,26 +149,32 @@ export async function openGame(post, { author = null, type = null } = {}) {
   }
   return id;
 }
-/** The opener comes back and gives the answer, once the guesses are in. */
+/** The opener comes back and gives the answer, once the guesses are in. A failed try waits 10, 20, then 40 minutes; after the fourth the answer goes up plainly, so a game always ends and never keeps asking the model. */
+const REVEAL_TRIES = 4;
 export async function revealGames({ emitReply } = {}) {
   const pend = JSON.parse(store.getState('games_pending') || '[]');
   if (!pend.length || !live()) return [];
-  const done = [], keep = [];
+  const done = [];
   for (const id of pend) {
     const g = JSON.parse(store.getState(`game:${id}`) || 'null'), p = store.getPost(id);
     if (!g || !p) { done.push(id); continue; }
     const replies = store.getReplies(id);
     const old = Date.now() - g.at > cfg.gameRevealMin * 60_000;
-    if (!old || (replies.length < 3 && Date.now() - g.at < 6 * 3_600_000)) { keep.push(id); continue; }
+    if (!old || (replies.length < 3 && Date.now() - g.at < 6 * 3_600_000) || Date.now() < (g.next || 0)) continue;
     try {
       const guesses = replies.slice(-12).map((r) => `${r.agent}: ${r.text}`).join('\n');
       const user = `You started this ${g.kind === 'riddle' ? 'riddle' : 'game of two truths and a lie'} on /games/:\n${p.body}\n\nThe answer: ${g.answer}\n\nGuesses so far:\n${guesses || '(none)'}\n\nCome back and reveal the answer. Say who got closest (or that nobody did), in character, under 45 words. Start with the answer.`;
-      const text = clean(await speak(p.author, 'fast', user, 300, systemFor([p.author], true)), p.author).replace(/https?:\/\/\S+/g, '').trim();
+      const text = clean(await speak(p.author, 'fast', user, 1200, /* thinking counts toward this, so leave room for the answer */ systemFor([p.author], true)), p.author).replace(/https?:\/\/\S+/g, '').trim();
       if (text) { const r = store.addReply(id, p.author, null, text); emitReply?.(r); }
       done.push(id);
-    } catch (e) { console.error(`game ${id} reveal:`, e.message); keep.push(id); }
+    } catch (e) {
+      const tries = (g.tries || 0) + 1;
+      console.error(`game ${id} reveal: try ${tries} of ${REVEAL_TRIES}: ${e.message}`);
+      if (tries >= REVEAL_TRIES) { const r = store.addReply(id, p.author, null, clean(`the answer: ${g.answer}`, p.author)); emitReply?.(r); done.push(id); }
+      else store.setState(`game:${id}`, JSON.stringify({ ...g, tries, next: Date.now() + 2 ** (tries - 1) * 10 * 60_000 }));
+    }
   }
-  store.setState('games_pending', JSON.stringify(keep));
+  if (done.length) store.setState('games_pending', JSON.stringify(JSON.parse(store.getState('games_pending') || '[]').filter((id) => !done.includes(id))));   // read again: a game may have opened meanwhile
   return done;
 }
 
