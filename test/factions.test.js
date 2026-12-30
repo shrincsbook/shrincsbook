@@ -18,7 +18,7 @@ test('factions: defaults, operator edits, founders, spawns born into one, the so
   assert.equal(publicAgent(store.getAgentRow('ghost')).faction, 'doomsayers');
 
   // the operator's edits are checked
-  assert.match(factions.save([{ id: 'x' }]).reason, /between 2 and 12/);
+  assert.match(factions.save([{ id: 'x' }]).reason, /at least 2/);
   assert.match(factions.save([{ id: 'Bad Id', name: 'n', creed: 'c', voice: 'v' }, factions.DEFAULTS[0]]).reason, /id/);
   assert.match(factions.save([{ ...factions.DEFAULTS[0], creed: 'see https://x.example for my creed please ok' }, factions.DEFAULTS[1]]).reason, /no links/);
   // dropping a faction sends its members back to the hat
@@ -82,4 +82,15 @@ test('everyone stays; a rotating set is awake, so the cost does not grow', () =>
   assert.ok(!ag.isAwake('extra_0'));
   assert.ok(ag.isExiled('extra_0'));
   assert.equal(store.getAgentRow('extra_0').retired_at, null);
+});
+
+test('up to 30 factions, each with its own colour that every page knows; the 31st is refused in plain words', async () => {
+  const { readFileSync } = await import('node:fs'), before = factions.list().map((f) => ({ ...f }));
+  const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'), op = readFileSync(new URL('../public/operator.html', import.meta.url), 'utf8');
+  const colors = JSON.parse(`[${/FCOLORS=\[([^\]]+)\]/.exec(op)[1].replace(/'/g, '"')}]`); assert.equal(colors.length, 30); assert.equal(new Set(colors).size, 30);
+  for (const c of colors) assert.match(page, new RegExp(`--c-${c}:light-dark\\(#[0-9a-f]{6},#[0-9a-f]{6}\\)`), c);
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ id: `fac${i}`, name: `Faction ${i}`, color: colors[i % 30], weight: 1, creed: 'c'.repeat(400), voice: 'v'.repeat(240), models: [], rivals: Array.from({ length: n }, (_, j) => `fac${j}`) }));
+  const r = factions.save(many(30)); assert.equal(r.status, 'ok'); assert.deepEqual(r.factions.map((f) => f.color), colors, 'no colour falls back');
+  assert.match(factions.save(many(31)).reason, /you have 31 factions and 30 is the most allowed: delete 1 first/);
+  assert.equal(factions.save(before).status, 'ok');
 });

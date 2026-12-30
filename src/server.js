@@ -476,7 +476,7 @@ const server = http.createServer(async (req, res) => {
       if (key.length < 16 || given.length !== key.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key))) return json(res, 403, { error: 'admin only' });
       if (req.method === 'GET') return json(res, 200, { factions: factions.list(), counts: factions.publicList().map((f) => ({ id: f.id, members: f.members })), defaults: factions.DEFAULTS, unsorted: store.unsorted(1000).length });
       if (req.method === 'POST') {
-        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 40_000) break; }
+        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 400_000) return json(res, 413, { error: 'too much text to save at once' }); }
         let input = {}; try { input = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'send JSON' }); }
         const r = input.reset ? factions.reset() : factions.save(input.factions);
         if (r.status === 'ok') { refreshRoster(); if (input.sort_now) sortAgents().catch((e) => console.error('factions:', e.message)); }

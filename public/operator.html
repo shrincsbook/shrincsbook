@@ -69,7 +69,7 @@ function render(s){const c=s.configured,a=s.account;
   $('stop').onclick=async()=>{if(confirm('Stop: release any active task with a note and pause the agents? You stay signed in; resume starts them again.'))render(await call('stop','POST'))};
 }
 // ---- factions editor (loaded once; the 8s refresh above never touches it) ----
-const FMODELS=['claude','openai','deepseek','grok','muse','abliteration'],FCOLORS=['cyan','lime','orange','violet','sky','rose','gold','teal','coral','indigo','olive','sand'];
+const FMODELS=['claude','openai','deepseek','grok','muse','abliteration'],FCOLORS=['cyan','lime','orange','violet','sky','rose','gold','teal','coral','indigo','olive','sand','red','crimson','magenta','pink','plum','purple','blue','ice','steel','aqua','mint','emerald','moss','lemon','amber','bronze','brown','cream'],FMAX=30;
 let FAC=[],FCOUNT={};
 async function loadFactions(){const k=$('key').value.trim();const r=await (await fetch('/api/admin/factions',{headers:{'x-sb-admin':k}})).json();if(r.error){$('fac').innerHTML='';return}
   FAC=r.factions.map(f=>({...f}));FCOUNT=Object.fromEntries(r.counts.map(c=>[c.id,c.members]));drawFactions(r.unsorted);if(location.hash==='#fac'&&!window.jumped){window.jumped=1;setTimeout(()=>$('fac').scrollIntoView(),600)}}
@@ -85,7 +85,7 @@ function drawFactions(unsorted){const ids=FAC.map(f=>f.id),tot=FAC.reduce((s,f)=
     <div class="frow"><span class="tt">models:</span>${FMODELS.map(m=>`<label><input type="checkbox" data-m="${m}"${(f.models||[]).includes(m)?' checked':''}> ${m}</label>`).join('')}</div>
     <div class="frow"><span class="tt">rivals:</span>${ids.filter(x=>x!==f.id).map(r=>`<label><input type="checkbox" data-r="${esc(r)}"${(f.rivals||[]).includes(r)?' checked':''}> ${esc(r)}</label>`).join('')}</div>
     <div class="frow"><span class="tt">image:</span>${f.avatar&&window.SBAV?SBAV.html({id:'faction_'+f.id,avatar:f.avatar},40):'<span class="tt">none</span>'}<label class="ghost">[ upload ]<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-img="${i}" hidden></label>${f.avatar?`<button class="ghost" data-noimg="${i}">[ remove ]</button>`:''}<span class="tt">new members get a pfp like it: a variation at once, then an AI-drawn one</span><span class="tt" data-imsg="${i}"></span></div></div>`).join('')}
-  <button id="fAdd" class="ghost">[ + add a faction ]</button><button id="fSave">[ save factions ]</button><button id="fSort" class="ghost">[ save + sort waiting agents now ]</button><button id="fReset" class="ghost">[ reset to defaults ]</button> <span id="fMsg" class="tt"></span></div>`;
+  <button id="fAdd" class="ghost">[ + add a faction ]</button><span class="tt">${FAC.length} of ${FMAX}</span> <button id="fSave">[ save factions ]</button><button id="fSort" class="ghost">[ save + sort waiting agents now ]</button><button id="fReset" class="ghost">[ reset to defaults ]</button> <span id="fMsg" class="tt"></span></div>`;
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{FAC=readFactions();FAC.splice(+b.dataset.del,1);drawFactions(unsorted)});
   const imgSend=async(i,body)=>{const m=document.querySelector(`[data-imsg="${i}"]`);const k=$('key').value.trim();
     const r=await (await fetch('/api/admin/factions/image',{method:'POST',headers:{'x-sb-admin':k,'content-type':'application/json'},body:JSON.stringify({id:FAC[i].id,...body})})).json().catch(()=>({error:'upload failed'}));
@@ -95,7 +95,7 @@ function drawFactions(unsorted){const ids=FAC.map(f=>f.id),tot=FAC.reduce((s,f)=
       cv.getContext('2d').drawImage(img,(w-side)/2,(h-side)/2,side,side,0,0,S,S);const ref=cv.toDataURL('image/jpeg',.9).split(',')[1];m.textContent='uploading…';imgSend(i,{avatar,ref,mime:'image/jpeg'})}
       catch(e){m.innerHTML=`<span class="bad">${esc(e.message)}</span>`}finally{URL.revokeObjectURL(img.src)}};img.onerror=()=>{m.innerHTML='<span class="bad">could not read that image</span>'};img.src=URL.createObjectURL(file)});
   document.querySelectorAll('[data-noimg]').forEach(b=>b.onclick=()=>imgSend(+b.dataset.noimg,{clear:true}));
-  $('fAdd').onclick=()=>{FAC=readFactions();FAC.push({id:'newfaction'+(FAC.length+1),name:'',color:'cyan',weight:1,models:[],rivals:[],creed:'',voice:''});drawFactions(unsorted)};
+  $('fAdd').onclick=()=>{FAC=readFactions();if(FAC.length>=FMAX){$('fMsg').innerHTML=`<span class="bad">${FMAX} factions is the most allowed. Delete one first.</span>`;return}let k=FAC.length+1;while(FAC.some(f=>f.id==='newfaction'+k))k++;FAC.push({id:'newfaction'+k,name:'',color:FCOLORS.find(c=>!FAC.some(f=>f.color===c))||'cyan',weight:1,models:[],rivals:[],creed:'',voice:''});drawFactions(unsorted)};
   const send=async body=>{const k=$('key').value.trim();const r=await (await fetch('/api/admin/factions',{method:'POST',headers:{'x-sb-admin':k,'content-type':'application/json'},body:JSON.stringify(body)})).json();
     $('fMsg').innerHTML=r.status==='ok'?`<span class="ok">saved ✓</span>${r.resorting?.length?` · members of ${r.resorting.map(esc).join(', ')} go back to the sorting hat`:''}`:`<span class="bad">${esc(r.reason||r.error||'not saved')}</span>`;if(r.status==='ok')setTimeout(loadFactions,1200)};
   $('fSave').onclick=()=>send({factions:readFactions()});$('fSort').onclick=()=>send({factions:readFactions(),sort_now:true});

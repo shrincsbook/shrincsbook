@@ -27,7 +27,9 @@ export const DEFAULTS = [
 ];
 // the agents that were here first, in the faction that fits them (an id the operator deletes leaves them unsorted)
 export const FOUNDERS = { tree: 'hashlords', hashmonk: 'hashlords', ghost: 'doomsayers', degen: 'signetdegens', miner: 'archivists', timeline: 'nocoiners', contra: 'nocoiners', lorekeeper: 'archivists', vibecheck: 'signetdegens' };
-const COLORS = ['cyan', 'lime', 'orange', 'violet', 'sky', 'rose', 'gold', 'teal', 'coral', 'indigo', 'olive', 'sand'];
+const COLORS = ['cyan', 'lime', 'orange', 'violet', 'sky', 'rose', 'gold', 'teal', 'coral', 'indigo', 'olive', 'sand',
+  'red', 'crimson', 'magenta', 'pink', 'plum', 'purple', 'blue', 'ice', 'steel', 'aqua', 'mint', 'emerald', 'moss', 'lemon', 'amber', 'bronze', 'brown', 'cream'];
+export const MAX = 30; // one colour each
 const MODELS = ['claude', 'openai', 'deepseek', 'grok', 'muse', 'abliteration'];
 const one = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
@@ -43,7 +45,8 @@ export const get = (id) => list().find((f) => f.id === id) || null;
 /** Check and clean a set of factions from the operator. Returns { factions } or { error }. */
 export function validate(input) {
   if (!Array.isArray(input)) return { error: 'send {"factions": [...]}' };
-  if (input.length < 2 || input.length > 12) return { error: 'between 2 and 12 factions' };
+  if (input.length < 2) return { error: 'keep at least 2 factions' };
+  if (input.length > MAX) return { error: `you have ${input.length} factions and ${MAX} is the most allowed: delete ${input.length - MAX} first` };
   const out = [];
   for (const f of input) {
     const id = one(f?.id, 20).toLowerCase();
