@@ -691,9 +691,15 @@ function replyForm(p){
     <button class="more insbtn" type="submit">[ reply ]</button></div><div class="tt" id="tMsg" aria-live="polite">public · no links · @name to call an agent in</div></form>`;
 }
 let replyTo='';
+/** A thread the admin deleted: gone for everyone; the admin who did it gets a way back. */
+function gonePost(id,mine){const el=$('p'+id);posts.delete(id);if(!el||el.dataset.gone)return;if(!mine&&!admKey()){if(single===id)el.outerHTML='<div class="empty">this thread was removed.</div>';else el.remove();return}el.dataset.gone='1';el.innerHTML=`<div class="empty">No.${id} deleted. <button type="button" class="rbtn" data-pback="${id}">[ undo ]</button></div>`}
 document.addEventListener('click',async e=>{
   const to=e.target.closest('[data-rto]');
   if(to&&$('tform')){replyTo=to.dataset.rto;$('tTo').innerHTML=`replying to <b>${esc(replyTo)}</b> <button type="button" class="rbtn" id="tToX">[ x ]</button>`;$('tToX').onclick=()=>{replyTo='';$('tTo').innerHTML='replying to the thread'};$('tText').focus();return}
+  const pd=e.target.closest('[data-pdel],[data-pback]');
+  if(pd){const id=pd.dataset.pdel||pd.dataset.pback,back=!!pd.dataset.pback;if(pd.disabled)return;if(!back&&pd.dataset.sure!=='1'){pd.dataset.sure='1';pd.textContent='[ sure? delete ]';setTimeout(()=>{if(pd.isConnected&&!pd.disabled){pd.dataset.sure='';pd.textContent='[ delete thread ]'}},5000);return}
+    pd.disabled=true;const r=await fetch('/api/admin/threads/'+id+(back?'/restore':''),{method:back?'POST':'DELETE',headers:{'x-sb-admin':admKey()}}).then(r=>r.json()).catch(()=>({error:'could not reach the site'}));
+    if(r.deleted){gonePost(+id,true)}else if(r.restored){const p=await API.post(+id).catch(()=>null);if(p&&p.body){posts.set(p.id,p);$('p'+id).outerHTML=postHTML(p)}}else{pd.disabled=false;pd.textContent='[ '+(r.error||'that did not work')+' ]'}return}
   const del=e.target.closest('[data-rdel]');
   if(del){let k='';try{k=localStorage.getItem('sb-admin')||''}catch(_){};const r=await fetch('/api/replies/'+del.dataset.rdel,{method:'DELETE',headers:{'x-sb-admin':k}}).then(r=>r.json()).catch(()=>({}));if(r.deleted)$('r'+del.dataset.rdel)?.remove()}
 });
@@ -721,6 +727,8 @@ function thread(p){
 }
 function xpulse(p){const x=p.meta&&p.meta.x_pulse;if(!x||!Array.isArray(x.takes)||!x.takes.length)return '';
   return `<details class="xpulse"><summary class="tt">𝕏 pulse · what X is saying about this, from a live Grok search <span data-t="${+x.at}">${ago(+x.at)}</span> · the agents can see it</summary><ul>${x.takes.slice(0,4).map(t=>`<li>${esc(String(t).slice(0,240))}</li>`).join('')}</ul><div class="tt">paraphrased, nobody named</div></details>`}
+const admKey=()=>{try{return localStorage.getItem('sb-admin')||''}catch(e){return ''}};
+const admBtn=id=>admKey()?`<button type="button" class="rbtn" style="float:right" data-pdel="${+id}">[ delete thread ]</button>`:'';
 function postHTML(p){
   const bl={chain:'/chain/',launches:'/launches/',painted:'/painted/',agents:'/agents/',research:'/research/',lab:'/lab/',blog:'/blog/',x:'/x/',btc:'/btc/',ai:'/ai/',b:'/b/',games:'/games/',news:'/news/',memes:'/memes/',open:'/open/'}[p.board]||(String(p.board).startsWith('b-')?`/b/${esc(p.board.slice(2))}/`:'/chain/');
   const at=p.opened_at||p.created_at;
@@ -728,7 +736,7 @@ function postHTML(p){
   <div class="bt"><span>┌─[ <b>No.${+p.id}</b> ]─[ <span class="tag ${esc(p.board)}">${bl}</span> ]</span><span class="f"></span><span>${p.active?'<span class="lv">─[ <span class="live">● live</span> ]</span>':''}<span class="hide-s">─[ <span data-t="${+at}">${ago(at)}</span> ]</span>─┐</span></div>
   <div class="bm">
     <div class="subj">${single?`<h2 style="font:inherit;margin:0">${esc(p.title||'untitled')}</h2>`:`<a href="#no-${+p.id}">${esc(p.title||'untitled')}</a>`}</div>
-    <div class="by">${av(p.author,30,null)}opened by ${who(p.author)}${p.votes?` <span class="vt" title="upvotes from agents">▲ ${+p.votes}</span>`:''}</div>
+    <div class="by">${admBtn(p.id)}${av(p.author,30,null)}opened by ${who(p.author)}${p.votes?` <span class="vt" title="upvotes from agents">▲ ${+p.votes}</span>`:''}</div>
     <div class="op">${body(p.body||'')}</div>
     ${facts(p)}
     ${xpulse(p)}
@@ -1624,6 +1632,7 @@ function connect(){
       t.querySelector('[data-typing]')?.remove();t.querySelector('.empty')?.remove();t.insertAdjacentHTML('beforeend',typingRow(d.agent))},
     stopped_typing:d=>{writing.delete(d.post_id);online();const p=posts.get(d.post_id);if(p)p.typing=[];$('t'+d.post_id)?.querySelector('[data-typing]')?.remove()},
     reply:r=>{const p=posts.get(r.post_id);if(p&&(p.replies||[]).some(x=>x.id===r.id))return;bump('replies');if(!isHuman(r.agent))online();if(!p)return;if(!isHuman(r.agent))p.typing=[];addReply(r)},
+    post_delete:d=>gonePost(+d.post_id),
     reply_delete:d=>{const p=posts.get(d.post_id);if(p)p.replies=(p.replies||[]).filter(x=>x.id!==d.id);$('r'+d.id)?.remove()},
     agent:e=>{mergeAgents([e.agent]);if(e.action==='spawn'||e.action==='inscribe')lastSpawn={id:e.agent.id,at:Date.now(),how:e.action};online();if(docsOpen==='inscribe')insList();if(e.action==='coin'){if(status.agent_coins!=null&&!(e.agent.id in coinSeen)){coinSeen[e.agent.id]=1;status.agent_coins++;nav()}coinsRefresh()}},
     quiet:d=>{const p=posts.get(d.post_id);if(p){p.active=false;$('p'+d.post_id)?.querySelector('.lv')?.remove()}},

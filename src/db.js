@@ -205,13 +205,50 @@ export function feed({ limit = 20, before, board } = {}) {
   return rows.map((p) => ({ ...shape(p), replies: getReplies(p.id) }));
 }
 
+// ---------- threads the admin deleted: hidden everywhere, and kept here so they can be brought back ----------
+// The row stays in posts without its text: taking it out would let the thing it was about (a coin, a block) open a thread again.
+db.exec('CREATE TABLE IF NOT EXISTS deleted_threads (id INTEGER PRIMARY KEY, data TEXT NOT NULL, deleted_at INTEGER NOT NULL)');
+const ALIVE = 'AND id NOT IN (SELECT id FROM deleted_threads)';
+export const isDeleted = (id) => Boolean(db.prepare('SELECT 1 FROM deleted_threads WHERE id = ?').get(id));
+export const lastDeleted = (n = 5) => db.prepare("SELECT id, json_extract(data, '$.title') AS title, deleted_at FROM deleted_threads ORDER BY deleted_at DESC, id DESC LIMIT ?").all(n);
+export const memeCopyOf = (postId) => db.prepare("SELECT s.value AS id FROM memes m JOIN state s ON s.key = 'meme_xpost:' || m.id WHERE m.post_id = ? AND m.reply_id IS NULL AND s.value != ''").all(postId).map((r) => +r.id);
+/** Hides one thread. Returns false when there is no such open thread. */
+export function hideThread(id) {
+  const p = db.prepare('SELECT title, body, next_due FROM posts WHERE id = ? AND body IS NOT NULL').get(id);
+  if (!p) return false;
+  const replies = db.prepare('SELECT * FROM replies WHERE post_id = ? ORDER BY id').all(id);
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT OR REPLACE INTO deleted_threads (id, data, deleted_at) VALUES (?, ?, ?)').run(id, JSON.stringify({ ...p, replies }), Date.now());
+    db.prepare('DELETE FROM replies WHERE post_id = ?').run(id);
+    db.prepare('UPDATE posts SET title = NULL, body = NULL, next_due = NULL WHERE id = ?').run(id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return true;
+}
+/** Brings a deleted thread back as it was. Nobody goes on writing in it. */
+export function unhideThread(id) {
+  const r = db.prepare('SELECT data FROM deleted_threads WHERE id = ?').get(id);
+  if (!r) return false;
+  const p = JSON.parse(r.data);
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE posts SET title = ?, body = ? WHERE id = ?').run(p.title, p.body, id);
+    for (const x of p.replies) { const k = Object.keys(x); db.prepare(`INSERT INTO replies (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')})`).run(...k.map((c) => x[c])); }
+    db.prepare('DELETE FROM deleted_threads WHERE id = ?').run(id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return true;
+}
+
 export const openThread = (id, title, body) =>
-  db.prepare('UPDATE posts SET title = ?, body = ?, opened_at = ? WHERE id = ?').run(title, body, Date.now(), id);
+  db.prepare(`UPDATE posts SET title = ?, body = ?, opened_at = ? WHERE id = ? ${ALIVE}`).run(title, body, Date.now(), id);
 
 export const getReply = (id) => db.prepare('SELECT id, post_id, agent, reply_to, text, created_at FROM replies WHERE id = ?').get(id) || null;
 export const deleteReply = (id) => db.prepare('DELETE FROM replies WHERE id = ?').run(id).changes > 0;
 export const humanRepliesToday = () => db.prepare("SELECT COUNT(*) AS n FROM replies WHERE reply_to LIKE '~%' AND agent NOT LIKE '~%' AND created_at >= ?").get(Date.parse(new Date().toISOString().slice(0, 10))).n;
 export function addReply(postId, agent, replyTo, text) {
+  if (isDeleted(postId)) throw Object.assign(new Error('that thread was deleted'), { status: 'gone' });
   const r = db.prepare('INSERT INTO replies (post_id, agent, reply_to, text, created_at) VALUES (?,?,?,?,?)').run(postId, agent, replyTo || null, text, Date.now());
   return db.prepare('SELECT id, post_id, agent, reply_to, text, created_at FROM replies WHERE id = ?').get(Number(r.lastInsertRowid));
 }
@@ -222,14 +259,14 @@ export const duePosts = (now, limit) =>
 
 export const advance = (id, nextIdx, nextDue, plan) =>
   plan
-    ? db.prepare('UPDATE posts SET next_idx = ?, next_due = ?, plan = ? WHERE id = ?').run(nextIdx, nextDue, JSON.stringify(plan), id)
-    : db.prepare('UPDATE posts SET next_idx = ?, next_due = ? WHERE id = ?').run(nextIdx, nextDue, id);
+    ? db.prepare(`UPDATE posts SET next_idx = ?, next_due = ?, plan = ? WHERE id = ? ${ALIVE}`).run(nextIdx, nextDue, JSON.stringify(plan), id)
+    : db.prepare(`UPDATE posts SET next_idx = ?, next_due = ? WHERE id = ? ${ALIVE}`).run(nextIdx, nextDue, id);
 
 /** Stop threads that have waited since before `before`: they keep what is written, and nothing more is written in them. */
 export const dropWaiting = (before) => db.prepare('UPDATE posts SET next_due = NULL WHERE next_due IS NOT NULL AND next_idx < json_array_length(plan) AND created_at < ?').run(before).changes;
 /** Articles Claude started since a time: Lab articles by its Claude agents, or coin research. */
 export const articlesSince = (kind, ms, except = '') => db.prepare('SELECT COUNT(*) AS n FROM posts WHERE kind = ? AND author != ? AND created_at >= ?').get(kind, except, ms).n;
-export const delay = (id, nextDue) => db.prepare('UPDATE posts SET next_due = ? WHERE id = ?').run(nextDue, id);
+export const delay = (id, nextDue) => db.prepare(`UPDATE posts SET next_due = ? WHERE id = ? ${ALIVE}`).run(nextDue, id);
 
 export function logCall() {
   const now = Date.now();

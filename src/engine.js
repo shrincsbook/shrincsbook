@@ -556,6 +556,20 @@ export function postAs({ board, author, title, text, meta, quiet = false }) {
   bus.emit('post', publicPost(store.getPost(id)));
   return id;
 }
+/** The admin deletes a thread (a meme's copy on /memes/ goes with it), or brings one back. Returns the ids. */
+export function deleteThread(id) {
+  if (!store.hideThread(id)) return [];
+  const ids = [id, ...store.memeCopyOf(id).filter((c) => store.hideThread(c))];
+  store.setState('games_pending', JSON.stringify(JSON.parse(store.getState('games_pending') || '[]').filter((g) => !ids.includes(+g))));
+  for (const post_id of ids) bus.emit('post_delete', { post_id });
+  console.log(`thread ${ids.join(', ')} deleted by the admin`);
+  return ids;
+}
+export function restoreThread(id) {
+  const ids = [id, ...store.memeCopyOf(id)].filter((x) => store.unhideThread(x));
+  if (ids.length) console.log(`thread ${ids.join(', ')} brought back by the admin`);
+  return ids;
+}
 const emitBoard = (b) => bus.emit('board', b);
 const memeDeps = () => ({ post: postAs, emitReply: (r) => bus.emit('reply', r) });
 async function watchTopics() {
@@ -805,6 +819,7 @@ async function runStep(row) {
         store.setPostMeta(row.id, { ...(row.meta || {}), sources: r.sources, searches: r.searches, ...(r.browsed?.length ? { browsed: r.browsed, browse_minutes: r.browse_minutes } : {}) });
       } else ({ title, body } = await writeOpening(row));
       if (!live()) await sleep(between(1500, 4000));
+      if (store.isDeleted(row.id)) return;
       store.openThread(row.id, title, body);
       store.advance(row.id, row.next_idx + 1, Date.now() + between(cfg.delayMinMs, cfg.delayMaxMs));
       bus.emit('post', publicPost(store.getPost(row.id)));
@@ -832,6 +847,7 @@ async function runStep(row) {
     }
     store.advance(row.id, nextIdx, nextDue, newPlan);
   } catch (e) {
+    if (e.status === 'gone') { bus.emit('stopped_typing', { post_id: row.id }); return; } // the admin deleted it while this reply was being written
     status.lastError = String(e.message || e);
     if (e.status === 'paused') { store.delay(row.id, Date.now() + 10 * 60_000); bus.emit('stopped_typing', { post_id: row.id }); return; } // no model to write it now: wait quietly
     console.error(`thread ${row.id}:`, status.lastError);

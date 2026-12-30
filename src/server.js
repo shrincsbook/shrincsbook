@@ -7,7 +7,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { memeNow, topicNow, ownerTopic, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
+import { memeNow, topicNow, ownerTopic, deleteThread, restoreThread, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import * as factionPfp from './factionpfp.js';
 import * as migrate from './migrate.js';
@@ -98,7 +98,7 @@ browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: bro
 browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
 setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
 bus.on('block', () => { stripCache.at = 0; });
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'portrait', 'pad', 'chaos', 'stress', 'vote', 'board']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'post_delete', 'portrait', 'pad', 'chaos', 'stress', 'vote', 'board']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -659,6 +659,13 @@ const server = http.createServer(async (req, res) => {
       if (!live()) return json(res, 409, { error: 'the lab needs ANTHROPIC_API_KEY' });
       const id = queueLabArticle(url.searchParams.get('agent') || undefined);
       return id ? json(res, 200, { status: 'queued', post_id: id }) : json(res, 400, { error: 'no such lab agent' });
+    }
+    const td = url.pathname.match(/^\/api\/admin\/threads\/(\d+)(\/restore)?$/);
+    if (td && req.method === (td[2] ? 'POST' : 'DELETE')) {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      const ids = td[2] ? restoreThread(+td[1]) : deleteThread(+td[1]);
+      return json(res, ids.length ? 200 : 404, ids.length ? (td[2] ? { restored: ids } : { deleted: ids }) : { error: td[2] ? 'that thread is not among the deleted ones' : 'there is no thread with that number' });
     }
     const rd = url.pathname.match(/^\/api\/replies\/(\d+)$/);
     if (rd && req.method === 'DELETE') {
