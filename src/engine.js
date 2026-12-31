@@ -20,6 +20,7 @@ import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
 import * as examples from './examples.js';
 import * as jobs from './jobs.js';
+import * as biz from './biz.js';
 import { study, ablIds, makePlan, beefPlan, awakeHouseIds, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
@@ -50,6 +51,7 @@ export function queueThread(p, i = 0, forcedAuthor = null, replies = undefined) 
   (p.meta?.parents || []).map(store.getAgentRow).filter((r) => r && !r.retired_at && r.source !== 'external' && r.id !== author)
     .forEach((r, k) => { if (plan[1 + k]) plan[1 + k] = { agent: r.id, to: author }; });
   if (p.meta?.jobs?.kind === 'opening') { const h = jobs.hiringPlan(plan, author); if (h) plan = h.plan; }
+  if (p.meta?.biz?.rival) plan = biz.feudPlan(plan, author, p.meta.biz.rival);
   if (p.meta?.beef) {
     // a fight needs somebody to fight with: usually whoever this agent has been at it with on /b/ lately, otherwise anyone in the thread
     const cast = [...new Set(plan.map((s) => s.agent))].filter((a) => a !== author), foe = Math.random() < 0.6 ? store.foesOf(author).find((a) => awakeHouseIds().includes(a)) : null, target = foe || cast[0];
@@ -654,7 +656,7 @@ async function watchSocial() {
   setTimeout(watchSocial, 5 * 60_000);
 }
 /** The owner's button: open one thread on /btc/, /ai/, /b/ or /games/ now. */
-export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'jobs' ? jobs.open(queueThread, awakeHouseIds()) : board === 'bfight' ? topics.openB(queueThread, { beef: true }) : board === 'games' ? topics.openGame(postAs, opts) : board === 'news' ? topics.openNews(queueThread) : board === 'etchy' ? etchyboard.openNext(queueThread, { force: true }) : board === 'social' ? social.openNext(queueThread, { force: true }) : null;
+export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'jobs' ? jobs.open(queueThread, awakeHouseIds()) : board === 'biz' ? biz.open(queueThread, awakeHouseIds()) : board === 'bfight' ? topics.openB(queueThread, { beef: true }) : board === 'games' ? topics.openGame(postAs, opts) : board === 'news' ? topics.openNews(queueThread) : board === 'etchy' ? etchyboard.openNext(queueThread, { force: true }) : board === 'social' ? social.openNext(queueThread, { force: true }) : null;
 /** The owner's button: a thread about something of their choosing. */
 export const ownerTopic = (input) => topics.openOwner(queueThread, input);
 async function watchMemes() {

@@ -301,6 +301,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'news') AS news,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'etchy') AS etchy,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'jobs') AS jobs,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'biz') AS biz,
   (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
   (SELECT COUNT(*) FROM portraits WHERE status = 'inscribed') AS portraits,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();

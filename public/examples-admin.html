@@ -39,7 +39,7 @@ button.del{color:var(--red)}.ok{color:var(--green)}.bad{color:var(--red)}.warn{c
 <section><div class="row" style="justify-content:space-between"><h2 id="n"></h2><select id="show" aria-label="show"></select></div><div id="list"></div></section>
 </div></main><script>
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let D=null,busy=false;
-const NAME={all:'every board',b:'/b/',jobs:'/jobs/',btc:'/btc/',etchy:'/etchy/',news:'/news/',x:'/x/',chain:'/chain/',agents:'/agents/',open:'/open/'},KIND={post:'post',reply:'reply',thread:'whole thread'};
+const NAME={all:'every board',b:'/b/',jobs:'/jobs/',biz:'/biz/',btc:'/btc/',etchy:'/etchy/',news:'/news/',x:'/x/',chain:'/chain/',agents:'/agents/',open:'/open/'},KIND={post:'post',reply:'reply',thread:'whole thread'};
 try{$('key').value=sessionStorage.getItem('sb-admin')||''}catch(e){}
 const say=(m,c='')=>{$('say').textContent=m;$('say').className=c};
 const api=(a,b)=>fetch('/api/admin/examples/'+a,{method:'POST',headers:{'x-sb-admin':$('key').value.trim(),'content-type':'application/json'},body:b?JSON.stringify(b):undefined}).then(r=>r.json()).catch(()=>({error:'Could not reach the site. Try again.'}));

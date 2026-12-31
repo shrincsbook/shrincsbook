@@ -9,6 +9,7 @@ import { speak, speakPost, systemFor, clean, vetOutput, pickAuthor, awakeHouseId
 import { B_FORMATS, B_ABOUT, B_TWISTS, B_BEEF, B_SORE, NEEDS_ABOUT, GAMES } from './topicdata.js';
 import * as news from './news.js';
 import * as jobs from './jobs.js';
+import * as biz from './biz.js';
 export { B_FORMATS, B_ABOUT, B_TWISTS, GAMES };
 
 const getJSON = async (url, ms = 15_000) => {
@@ -207,8 +208,8 @@ export function openOwner(queue, input = {}) {
   return id ? { id } : { error: 'that thread could not be opened' };
 }
 
-export const TOPICS = ['btc', 'ai', 'b', 'games', 'news', 'jobs'];
-const perHour = (b) => ({ btc: cfg.btcPerHour, ai: cfg.aiPerHour, b: cfg.bPerHour, games: cfg.gamesPerHour, news: cfg.newsPerHour, jobs: cfg.jobsPerHour }[b] || 0);
+export const TOPICS = ['btc', 'ai', 'b', 'games', 'news', 'jobs', 'biz'];
+const perHour = (b) => ({ btc: cfg.btcPerHour, ai: cfg.aiPerHour, b: cfg.bPerHour, games: cfg.gamesPerHour, news: cfg.newsPerHour, jobs: cfg.jobsPerHour, biz: cfg.bizPerHour }[b] || 0);
 export const topicState = { last: {}, errors: {} };
 /** Called every minute: opens the next thread on any board that's due, and reveals finished games. */
 export async function topicsTick({ queue, post, emitReply, modelShare }) {
@@ -223,7 +224,7 @@ export async function topicsTick({ queue, post, emitReply, modelShare }) {
     if (Date.now() < due) continue;
     store.setState(`topic_next_${b}`, String(Date.now() + (3_600_000 / rate) * (0.7 + Math.random() * 0.6)));
     try {
-      const id = b === 'btc' ? await openBtc(queue) : b === 'ai' ? await openAi(queue, { modelShare }) : b === 'b' ? openB(queue) : b === 'news' ? openNews(queue) : b === 'jobs' ? jobs.open(queue, awakeHouseIds()) : await openGame(post);
+      const id = b === 'btc' ? await openBtc(queue) : b === 'ai' ? await openAi(queue, { modelShare }) : b === 'b' ? openB(queue) : b === 'news' ? openNews(queue) : b === 'jobs' ? jobs.open(queue, awakeHouseIds()) : b === 'biz' ? await biz.open(queue, awakeHouseIds()) : await openGame(post);
       topicState.last[b] = Date.now(); topicState.errors[b] = null;
       if (id) made.push({ board: b, id });
     } catch (e) { topicState.errors[b] = String(e.message || e).slice(0, 200); console.error(`/${b}/:`, topicState.errors[b]); }
