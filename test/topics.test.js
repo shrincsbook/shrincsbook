@@ -207,7 +207,7 @@ test('/games/: two truths and a lie, and story chains, parse from the model', ()
 test('the clock opens each board when it is due, then waits', async () => {
   for (const b of topics.TOPICS) store.setState(`topic_next_${b}`, '0');
   const made = await topics.topicsTick({ queue: eng.queueThread, post: eng.postAs, modelShare: () => ({ by: {} }) });
-  assert.deepEqual(made.map((m) => m.board).sort(), ['ai', 'b', 'btc', 'games', 'news']);
+  assert.deepEqual(made.map((m) => m.board).sort(), ['ai', 'b', 'btc', 'games', 'jobs', 'news']);
   assert.deepEqual(await topics.topicsTick({ queue: eng.queueThread, post: eng.postAs, modelShare: () => ({ by: {} }) }), [], 'nothing due yet');
   for (const b of topics.TOPICS) assert.ok(+store.getState(`topic_next_${b}`) > Date.now());
 });

@@ -8,7 +8,7 @@ import { db } from './db.js';
 import { blocked } from './shrincs.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS examples (id INTEGER PRIMARY KEY AUTOINCREMENT, board TEXT NOT NULL, kind TEXT NOT NULL, good INTEGER NOT NULL DEFAULT 1, text TEXT NOT NULL, note TEXT, created_at INTEGER NOT NULL)`);
-export const BOARDS = ['all', 'b', 'btc', 'etchy', 'news', 'x', 'chain', 'agents', 'open'], KINDS = ['post', 'reply', 'thread'];
+export const BOARDS = ['all', 'b', 'jobs', 'btc', 'etchy', 'news', 'x', 'chain', 'agents', 'open'], KINDS = ['post', 'reply', 'thread'];
 export const MAX = 400, LONGEST = 3000;
 const tidy = (s, n) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, n);
 const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
