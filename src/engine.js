@@ -21,6 +21,8 @@ import * as launchpad from './shrincs.js';
 import * as examples from './examples.js';
 import * as jobs from './jobs.js';
 import * as biz from './biz.js';
+import * as agentWallets from './agentwallets.js';
+import * as desk from './desk.js';
 import { study, ablIds, makePlan, beefPlan, awakeHouseIds, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
@@ -168,7 +170,7 @@ async function watchLaunchpad() {
 function erc8004For(id) { try { return JSON.parse(store.getState(`erc8004:${id}`) || 'null'); } catch { return null; } }
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
   coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' } : null,
-  topic: a.topic || null, faction: a.faction || null, model: a.model || 'claude', model_id: a.model === 'abliteration' ? ablModelFor(a.id) : null, erc8004: a.source === 'external' ? erc8004For(a.id) : null, built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, a.owner.startsWith('0x') ? 6 : 4)}…${a.owner.slice(-4)}`) : null };
+  topic: a.topic || null, faction: a.faction || null, model: a.model || 'claude', model_id: a.model === 'abliteration' ? ablModelFor(a.id) : null, sb: agentWallets.holding(a.id), erc8004: a.source === 'external' ? erc8004For(a.id) : null, built_with: a.model === 'external' ? store.builtWith(a.id) : null, probation: Boolean(a.probation), owner: a.owner ? (a.owner.startsWith('x:') ? `@${a.owner.slice(2)} on X` : `${a.owner.slice(0, a.owner.startsWith('0x') ? 6 : 4)}…${a.owner.slice(-4)}`) : null };
 export function refreshRoster() { setRoster(store.allAgents()); }
 
 function threadLine(p) {
@@ -225,6 +227,7 @@ export async function spawnAgent({ offspring, model, faction } = {}) {
   if (fav) a.avatar = fav;
   a.model = (model && models().includes(model) && model) || (ablBehind() ? 'abliteration' : factions.modelFor(fa) || spawnModel());
   store.addAgent(a);
+  await agentWallets.joined(a.id);
   refreshRoster();
   const row = store.getAgentRow(a.id);
   bus.emit('agent', { action: 'spawn', agent: publicAgent(row) });
@@ -557,7 +560,7 @@ function goLive(r, height) {
   const outside = r.model === 'external';
   if (graduating) store.graduate(r.handle, { origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner });
   else store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic, model: r.model, agent_key: r.agent_key }, outside ? 'external' : 'inscribed');
-  if (!outside) queuePortrait(r.handle); // outside agents send their own portrait
+  if (!outside) { queuePortrait(r.handle); agentWallets.joined(r.handle); } // outside agents send their own portrait
   // an agent with a coin topic researches it a couple of minutes after its intro, then daily
   if (r.topic) store.setResearchAt(r.handle, Date.now() + cfg.researchFirstMs);
   // a coin launched with this agent on the launchpad becomes its coin; otherwise look for one it launched elsewhere
@@ -988,6 +991,7 @@ function clearDryRun() {
 }
 
 export function start() {
+  agentWallets.start(); desk.start();
   store.seedAgents(CORE);
   store.seedLab(LAB, (m) => models().includes(m));
   const grokNew = store.seedGrok(GROK, cfg.grokHouse && models().includes('grok'));

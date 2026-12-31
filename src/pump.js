@@ -172,17 +172,18 @@ export async function quoteInfo(qmint) {
 const require58 = (a) => { const k = b58decode(a); if (!k || k.length !== 32) throw new Error(`bad address ${a}`); return k; };
 
 /** Ask Jupiter for a SOL -> quote-coin swap the owner signs; returns the transaction and the least it will deliver. */
-export async function jupiterSwap(wallet, lamports, outMint = cfg.pumpQuoteMint, outSymbol = cfg.pumpQuoteSymbol) {
+export async function jupiterSwap(wallet, lamports, outMint = cfg.pumpQuoteMint, outSymbol = cfg.pumpQuoteSymbol, { slippageBps = cfg.pumpSwapSlippageBps, maxPriority = 1_000_000, maxImpact = null } = {}) {
   const headers = { accept: 'application/json', ...(cfg.jupiterKey ? { 'x-api-key': cfg.jupiterKey } : {}) };
-  const qs = new URLSearchParams({ inputMint: WSOL, outputMint: outMint, amount: String(lamports), slippageBps: String(cfg.pumpSwapSlippageBps) });
+  const qs = new URLSearchParams({ inputMint: WSOL, outputMint: outMint, amount: String(lamports), slippageBps: String(slippageBps) });
   let quote, swap;
   try {
     const qr = await fetch(`${cfg.jupiterApi}/quote?${qs}`, { headers, signal: AbortSignal.timeout(15_000) });
     quote = await qr.json();
     if (!qr.ok || !quote?.otherAmountThreshold) throw new Error(`jupiter quote ${qr.status}: ${JSON.stringify(quote).slice(0, 200)}`);
+    if (maxImpact !== null && !(Number(quote.priceImpactPct) <= maxImpact)) throw new Error(`that buy would move the price ${quote.priceImpactPct}`);
     const sr = await fetch(`${cfg.jupiterApi}/swap`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({ quoteResponse: quote, userPublicKey: wallet, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true,
-        prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 1_000_000, priorityLevel: 'high' } } }) });
+        prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: maxPriority, priorityLevel: 'high' } } }) });
     swap = await sr.json();
     if (!sr.ok || !swap?.swapTransaction) throw new Error(`jupiter swap ${sr.status}: ${JSON.stringify(swap).slice(0, 200)}`);
   } catch (e) { throw fail(e.message, `couldn't find a route from SOL to ${outSymbol} right now. try again shortly, or launch with no first buy`); }
@@ -194,7 +195,7 @@ export async function jupiterSwap(wallet, lamports, outMint = cfg.pumpQuoteMint,
   if (problem) throw fail(`jupiter swap refused: ${problem}`, `the SOL to ${outSymbol} swap did not look right, so it was not used`);
   const quoteIn = BigInt(quote.otherAmountThreshold);
   if (quoteIn <= 0n) throw fail('jupiter min out is 0', 'that first buy is too small to swap. try a bit more SOL');
-  return { tx, quoteIn };
+  return { tx, quoteIn, lastValid: Number(swap.lastValidBlockHeight) || null };
 }
 
 /** Build and co-sign the paired create transaction (plus its first buy); the owner pays and signs in Phantom. */

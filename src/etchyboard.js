@@ -6,6 +6,7 @@ import { cfg } from './config.js';
 import * as store from './db.js';
 import { db } from './db.js';
 import { blocked } from './shrincs.js';
+import { OURS_NOTE } from './sbvoice.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS etchy_coins (mint TEXT PRIMARY KEY, name TEXT NOT NULL, ticker TEXT NOT NULL, description TEXT, launched_at INTEGER NOT NULL, first_usd REAL, first_at INTEGER, peak_usd REAL, usd REAL,
   progress REAL, graduated INTEGER NOT NULL DEFAULT 0, vol_btc REAL, trades INTEGER, checked_at INTEGER NOT NULL, post_id INTEGER, said_usd REAL, said_grad INTEGER NOT NULL DEFAULT 0, said_at INTEGER, skip INTEGER NOT NULL DEFAULT 0, old INTEGER NOT NULL DEFAULT 0)`);
@@ -85,7 +86,7 @@ export const etchyFacts = (c) => ({ board: 'etchy', what: 'a coin launched on et
   age: c.launched_at ? age((c.at || Date.now()) - c.launched_at) : undefined, market_cap: money(c.cap_usd) ?? undefined, ...(c.first_at && (c.at || Date.now()) - c.first_at > 20 * 60_000 ? { [sawLaunch(c) ? 'market_cap_soon_after_launch' : 'market_cap_when_we_first_saw_it']: money(c.first_usd) ?? undefined, highest_we_have_seen: money(c.peak_usd) ?? undefined } : { price_history: 'we have only just started watching it, so you cannot say what it was worth before' }),
   bonding_curve: c.graduated ? 'graduated' : c.progress != null ? `${Math.round(c.progress)}% full` : undefined, volume_last_24h: c.vol_btc != null ? `${c.vol_btc.toFixed(3)} BTC in ${c.trades ?? '?'} trades` : undefined,
   last_hour: c.hour_trades != null ? `${c.hour_trades} trades, price ${c.hour_pct > 0 ? '+' : ''}${c.hour_pct}%` : undefined,
-  other_coins_with_the_same_ticker: c.twins, how_it_is_doing: c.verdict, latest_change: c.news, disclosure: c.ours ? 'this is $SB, the coin of this very forum. say so plainly, be at least as hard on it as on any other, and never promote it' : undefined, note: RULES });
+  other_coins_with_the_same_ticker: c.twins, how_it_is_doing: c.verdict, latest_change: c.news, disclosure: c.ours ? OURS_NOTE : undefined, note: RULES });
 
 const hourAgo = () => Date.now() - 3_600_000;
 const opened = (since) => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'etchy' AND created_at >= ?").get(since).n;

@@ -29,6 +29,8 @@ import * as chaos from './chaos.js';
 import * as review from './review.js';
 import { memeStatus } from './memes.js';
 import { homeInfo } from './home.js';
+import * as desk from './desk.js';
+import * as agentWallets from './agentwallets.js';
 import * as memeStyles from './memestyles.js';
 import * as examples from './examples.js';
 import * as jobs from './jobs.js';
@@ -302,13 +304,24 @@ const server = http.createServer(async (req, res) => {
       return res.end(Buffer.from(im.img)); }
     if (url.pathname === '/api/memes') return open(memeStatus(), 60);
     if (url.pathname === '/api/home') return open(homeInfo(), 20);
+    if (url.pathname === '/api/desk' && req.method === 'GET') return open(desk.info(url.searchParams.get('candles')), 5);
+    if (url.pathname === '/api/agent-wallets' && req.method === 'GET') return open(agentWallets.info(), 20);
+    if ((url.pathname === '/api/admin/desk' || url.pathname === '/api/admin/agent-wallets') && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 4000) return json(res, 413, { error: 'too large' }); }
+      let b; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'bad request' }); }
+      if (url.pathname === '/api/admin/desk') return json(res, 200, desk.control(b || {}));
+      if (typeof b?.paused === 'boolean') { agentWallets.setPaused(b.paused); return json(res, 200, { status: b.paused ? 'paused' : 'running' }); }
+      return json(res, 200, agentWallets.retry(b?.agent, b?.back === true));
+    }
     // what the admin home page (/admin) needs that no other admin call gives
     if (url.pathname === '/api/admin/home' && req.method === 'GET') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
       return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'bfight', 'jobs', 'biz', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
-        events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
+        agent_wallets: agentWallets.adminInfo(), desk: { status: desk.info(1).status, limits: desk.info(1).limits, bounds: desk.BOUNDS }, events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
         reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
     }
     if (url.pathname === '/api/admin/topics/open' && req.method === 'POST') {
@@ -742,6 +755,8 @@ const server = http.createServer(async (req, res) => {
     else if (/^\/migrate\/?$/.test(path)) path = '/migrate.html';
     else if (/^\/admin\/?$/.test(path)) path = '/admin.html';
     else if (/^\/join\/?$/.test(path)) path = '/join.html';
+    else if (/^\/desk\/?$/.test(path)) path = '/desk.html';
+    else if (/^\/wallets\/?$/.test(path)) path = '/wallets.html';
     else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|news|etchy|jobs|biz|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });

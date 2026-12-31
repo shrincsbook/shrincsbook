@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The $SB desk · SHRINCSBOOK</title>
+<meta name="description" content="ShrincsCat makes the market for $SB: live prices, pretend money. Watch his orders, his trades and his cigar.">
+<style>
+:root{--bg:#120a07;--panel:#1b110c;--well:#0c0705;--ink:#f7edd8;--mute:#a8988a;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--up:#5fbf96;--down:#ff7a66;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--mono);overflow-x:clip}
+h1,h2,p,ul,dl,dd{margin:0;padding:0}ul{list-style:none}button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;min-height:40px}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.up{color:var(--up)}.down{color:var(--down)}.mu{color:var(--mute)}[hidden]{display:none!important}
+.pre{background:var(--gold);color:#190e0a;font-weight:700;padding:7px 16px;text-align:center;font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 430px;height:calc(100% - 34px)}
+#stage{position:relative;overflow:hidden;background:#4a268c}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated}
+#stage>div,#stage>p{position:absolute;z-index:1}
+#top{left:18px;right:18px;top:12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}#top h1{font-size:22px}#top h1,#top a{background:#0c090ef0;padding:2px 8px}#top a{font-size:13px}
+#line{left:18px;right:18px;bottom:78px;text-align:center;font:700 clamp(16px,1.9vw,22px)/1.3 var(--mono);transition:opacity .3s;pointer-events:none}#line span{display:inline-block;padding:7px 14px;background:#0c090ef0;border:1px solid var(--cyan)}#line span:empty{display:none}
+#cams{left:0;right:0;bottom:14px;display:flex;overflow-x:auto;padding:0 18px;scrollbar-width:none}#cams{justify-content:safe center;gap:8px}#cams>button{background:#0c090ef0;border:1px solid var(--box)}#cams div{display:flex;flex:none;background:#0c090ef0;border:1px solid var(--box)}
+#cams button{flex:none;padding:0 11px;font-size:13px;color:var(--mute);white-space:nowrap}#cams button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--cyan);color:#120a07;font-weight:700}
+#load{inset:0;display:grid;place-content:center;text-align:center;padding:20px;color:var(--mute)}
+#panel{background:var(--panel);overflow-y:auto;border-left:1px solid var(--line);scrollbar-color:var(--box) transparent}#panel section{padding:15px 18px;border-bottom:1px solid var(--line)}
+h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+#cap{font-size:34px;font-weight:700;line-height:1.1;margin:2px 0}.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.seg{display:flex}.seg button{padding:0 10px;font-size:13px;color:var(--mute);border:1px solid var(--line)}.seg button+button{border-left:0}
+#chart{display:block;width:100%;height:240px;margin-top:8px;touch-action:pan-y;cursor:crosshair}#ohlc{font-size:12px;min-height:18px;color:var(--mute);margin-top:6px}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}dt{font-size:12px;color:var(--mute)}dd{font-weight:700}
+.order{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:2px 10px;padding:7px 0}.order+.order{border-top:1px solid var(--line)}.order .s{grid-column:2/-1;color:var(--mute);font:13px/1.4 var(--sans)}
+#bar{position:relative;height:16px;background:var(--well);border:1px solid var(--box);margin:9px 0 6px}#bar i{position:absolute;inset:0 auto 0 0;background:var(--up)}#bar::before,#bar::after{content:"";position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--gold);z-index:1}#bar::before{left:25%}#bar::after{left:75%}
+#wallets li{display:grid;grid-template-columns:72px minmax(24px,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px}#wallets li:first-child{border-top:0}#wallets i{height:8px;border:1px solid var(--box)}#wallets u{display:block;height:100%;background:var(--up)}
+.fine{font:13px/1.5 var(--sans);color:var(--mute);margin-top:9px}
+#log{max-height:420px;overflow-y:auto}#log li{display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line)}#log li:first-child{border-top:0}#log p{font:13px/1.45 var(--sans);color:var(--mute)}#log .buy b{color:var(--up)}#log .sell b,#log .stop b{color:var(--down)}
+@media(max-width:900px){html,body{height:auto}main{display:block;height:auto}#stage{height:56svh;min-height:330px}#panel{border-left:0}#line{bottom:66px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="pre">practice run: live $SB prices, pretend money</div>
+<main>
+<section id="stage" aria-label="ShrincsCat's trading desk">
+  <div id="load"><p>lighting the cigar…</p></div>
+  <div id="top"><h1>The $SB desk</h1><a href="/">← SHRINCSBOOK</a><a href="/forum#biz">/biz/</a><a href="/wallets">agent wallets</a></div>
+  <p id="line" aria-live="polite"><span></span></p>
+  <div id="cams" role="group" aria-label="Camera"><div></div></div>
+</section>
+<aside id="panel" aria-label="His book">
+  <section>
+    <div class="row"><b>$SB market cap</b><span id="stat" class="mu"></span></div>
+    <div id="cap">…</div>
+    <p><span id="chg"></span> <span class="mu">in 24 hours</span></p>
+    <div class="row" style="margin-top:10px"><div class="seg" id="tf" role="group" aria-label="Candle length"></div><span class="mu" style="font-size:12px">▲ he bought &nbsp;▼ he sold</span></div>
+    <p id="ohlc"></p><canvas id="chart" role="img" aria-label="Price chart with his orders and trades"></canvas>
+    <dl id="stats"></dl>
+  </section>
+  <section><h2>Working orders</h2><div id="orders"></div></section>
+  <section><div class="row"><h2>His pretend money</h2><span id="res"></span></div><div id="eq" style="font-size:24px;font-weight:700"></div><div id="bar"><i></i></div><div class="row mu" style="font-size:12px"><span id="incoin"></span><span id="insol"></span></div><dl id="book"></dl></section>
+  <section><h2>His wallets</h2><ul id="wallets"></ul><p class="fine">Every trade is split across these. They are all his, they count as one trader, and they never trade with each other.</p></section>
+  <section><h2>What he did</h2><ul id="log"></ul></section>
+  <section><p class="fine">The prices are real. The money is not: no wallet is connected and none of his orders reach the market. Not financial advice, and not a hint about what $SB will do.</p></section>
+</aside>
+</main>
+<script src="/desk-scene.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id),reduced=matchMedia('(prefers-reduced-motion:reduce)').matches,clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),SUPPLY=965e6;
+const usd=x=>x>=1e6?'$'+(x/1e6).toFixed(2)+'M':x>=1e3?'$'+(x/1e3).toFixed(1)+'K':'$'+x.toFixed(0),arrow=x=>(x>=0?'▲ ':'▼ ')+Math.abs(x*100).toFixed(1)+'%',signed=x=>(x>=0?'+':'−')+Math.abs(x).toFixed(3),cap=p=>usd(p*SUPPLY);
+const paint=(el,x,t)=>{el.textContent=t;el.className=x>=0?'up':'down'};
+let D=null,room=null,tf=1,cam='Auto',hover=null,lineN=null,lineT=0,idle=0;
+const PANEL={up:'#5fbf96',down:'#ff7a66',grid:'#f7edd81a',text:'#f7edd8',tag:'#120a07',size:12};
+function group(n){const out=[];for(const [t,o,h,l,c] of D.candles){const k=Math.floor(t/60000/n),g=out[out.length-1];if(g&&g.k===k){g.h=Math.max(g.h,h);g.l=Math.min(g.l,l);g.c=c}else out.push({k,t,o,h,l,c})}return out}
+function chart(g,x,y,w,h,c,o={}){
+  const s=c.size,axis=s*4.9,W=w-axis,step=o.step||8,span=(o.tf||1)*60000,k=group(o.tf||1).slice(-Math.max(8,Math.floor(W/step)));if(!k.length)return null;
+  const H=h-s*.8,now=D.price?D.price.usd:k[k.length-1].c;let hi=Math.max(...k.map(d=>d.h)),lo=Math.min(...k.map(d=>d.l));
+  for(const q of [D.bid,D.ask])if(q&&q.usd<hi*1.25&&q.usd>lo*.75){hi=Math.max(hi,q.usd);lo=Math.min(lo,q.usd)}
+  const pad=(hi-lo)*.07||hi*.02;hi+=pad;lo-=pad;const Y=v=>y+s*.4+(hi-v)/(hi-lo)*H,X=i=>x+W-(k.length-i-.5)*step;
+  g.font=`600 ${s}px ui-monospace,Menlo,monospace`;g.textBaseline='middle';g.textAlign='left';
+  const tags=[D.bid&&[D.bid.usd,c.up],D.ask&&[D.ask.usd,c.down],[now,c.text]].filter(Boolean).filter(q=>q[0]<hi&&q[0]>lo).sort((a,b)=>b[0]-a[0]),ty=tags.map(q=>Y(q[0]));
+  for(let i=1;i<ty.length;i++)ty[i]=Math.max(ty[i],ty[i-1]+s*1.45);for(let i=ty.length-1;i>=0;i--)ty[i]=Math.min(ty[i],y+H-(ty.length-1-i)*s*1.45);
+  for(let i=0;i<5;i++){const v=lo+(hi-lo)*(i+.5)/5,yy=Y(v);g.strokeStyle=c.grid;g.lineWidth=1;g.beginPath();g.moveTo(x,yy);g.lineTo(x+W,yy);g.stroke();if(ty.every(t=>Math.abs(t-yy)>s*1.4)){g.fillStyle=c.text;g.globalAlpha=.6;g.fillText(cap(v),x+W+s*.4,yy);g.globalAlpha=1}}
+  k.forEach((d,i)=>{const q=d.c>=d.o,cx=X(i),bw=step*.66;g.fillStyle=g.strokeStyle=q?c.up:c.down;g.lineWidth=Math.max(1,step*.13);g.beginPath();g.moveTo(cx,Y(d.h));g.lineTo(cx,Y(d.l));g.stroke();const a=Y(Math.max(d.o,d.c));g.fillRect(cx-bw/2,a,bw,Math.max(1,Y(Math.min(d.o,d.c))-a))});
+  for(const f of D.fills){const at=Math.floor(f.t/60000/(o.tf||1)),i=k.findIndex(d=>d.k===at);if(i<0)continue;const cx=X(i),cy=Y(f.usd),u=s*.42,d=f.side==='bid'?1:-1;g.fillStyle=d>0?c.up:c.down;g.strokeStyle=c.tag;g.lineWidth=s*.13;g.beginPath();g.moveTo(cx,cy);g.lineTo(cx-u,cy+d*u*1.7);g.lineTo(cx+u,cy+d*u*1.7);g.closePath();g.stroke();g.fill()}
+  tags.forEach(([v,col],i)=>{const yy=Y(v);g.strokeStyle=col;g.lineWidth=s/12;g.setLineDash(col===c.text?[2,4]:[s*.6,s*.4]);g.beginPath();g.moveTo(x,yy);g.lineTo(x+W,yy);g.stroke();g.setLineDash([]);g.fillStyle=col;g.fillRect(x+W,ty[i]-s*.68,axis,s*1.36);g.fillStyle=c.tag;g.fillText(cap(v),x+W+s*.4,ty[i]+1)});
+  return{k,X,step,W}}
+function drawPanel(){const el=$('chart'),w=el.clientWidth,h=el.clientHeight,d=Math.min(devicePixelRatio||1,2);if(!w||!D)return;if(el.width!==Math.round(w*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}
+  const g=el.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);const q=chart(g,0,0,w,h,PANEL,{tf});if(!q)return;let c=q.k[q.k.length-1];
+  if(hover!=null){const i=clamp(Math.round(q.k.length-.5-(q.W-hover)/q.step),0,q.k.length-1);c=q.k[i];g.strokeStyle='#f7edd866';g.lineWidth=1;g.beginPath();g.moveTo(q.X(i),0);g.lineTo(q.X(i),h);g.stroke()}
+  $('ohlc').textContent=`O ${cap(c.o)}  H ${cap(c.h)}  L ${cap(c.l)}  C ${cap(c.c)}`}
+const STATUS={open:'OPEN',paused:'SMOKE BREAK',closed:'SHOP CLOSED'};
+const E=(t,txt,c)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(c)e.className=c;return e},cells=(el,list)=>el.replaceChildren(...list.map(([a,b,s])=>{const d=E('div');d.append(E('dt',a),E('dd',b,s==null?'':s>=0?'up':'down'));return d}));
+const ago=ms=>{const s=Math.max(0,(Date.now()-ms)/1000);return s<60?Math.floor(s)+'s':s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h':Math.floor(s/86400)+'d'};
+function order(o,buy){const d=E('div',null,'order');d.append(E('b',buy?'Buy':'Sell',buy?'up':'down'),E('span',o?cap(o.usd):'closed'),E('span',o?o.sol.toFixed(3)+' SOL':''),E('span',o?`${o.gap.toFixed(1)}% ${buy?'below':'above'} the price when he set it`:D.status==='closed'?'he hit his loss cap':D.status==='paused'?'he is on a break':buy?'75% of his money is already in $SB':'he is down to 25% in $SB','s'));return d}
+function render(){const p=D.price,m=D.money;$('stat').textContent=D.stale?'waiting for a price…':STATUS[D.status].toLowerCase();if(!p)return;$('cap').textContent=cap(p.usd);paint($('chg'),p.change_24h||0,arrow((p.change_24h||0)/100));
+  cells($('stats'),[['5 min',arrow(p.change_5m),p.change_5m],['1 hour',arrow(p.change_1h),p.change_1h],['Swing / min',(p.swing*100).toFixed(1)+'%'],['Price','$'+p.usd.toPrecision(3)],['Liquidity',p.liquidity_usd?usd(p.liquidity_usd):'?'],['Cost per trade',(D.cost*100).toFixed(1)+'%']]);
+  $('orders').replaceChildren(order(D.ask,false),order(D.bid,true));$('eq').textContent=m.equity.toFixed(3)+' SOL';paint($('res'),m.result,signed(m.result)+' SOL this shift');$('bar').firstElementChild.style.width=(m.held*100).toFixed(1)+'%';$('incoin').textContent=(m.held*100).toFixed(0)+'% in $SB';$('insol').textContent=m.sol.toFixed(2)+' SOL in cash';
+  cells($('book'),[['Trades',String(m.trades)],['Bought',m.bought.toFixed(2)],['Sold',m.sold.toFixed(2)],['Fees',m.fees.toFixed(3)],['If he just held',signed(m.if_held),m.if_held],['Loss cap','−'+(m.start*D.limits.lossCap/100).toFixed(2)]]);
+  $('wallets').replaceChildren(...D.wallets.map((w,i)=>{const li=E('li'),b=E('i'),u=E('u');u.style.width=(w.value?100*(1-w.sol/w.value):0).toFixed(1)+'%';b.append(u);li.append(E('b','Wallet '+(i+1)),b,E('span',w.value.toFixed(3)+' SOL'));return li}));
+  $('log').replaceChildren(...D.log.map(l=>{const li=E('li',null,l.kind),d=E('div');d.append(E('b',l.title),E('p',l.why));li.append(E('span',ago(l.at),'mu'),d);return li}));if(!D.log.length)$('log').append(E('li','nothing yet'));
+  if(room)room.data(D);drawPanel()}
+function say(s){$('line').firstElementChild.textContent=s;$('line').style.opacity=1;lineT=0;if(room)room.event('say',s)}
+async function pull(){try{const r=await fetch('/api/desk',{cache:'no-store'}),d=await r.json();if(!r.ok)throw 0;const first=!D;D=d;render();if(d.line&&d.line.n!==lineN){lineN=d.line.n;if(room)room.event(first?(d.status==='open'?'on':'off'):d.line.kind);say(d.line.text)}}catch(e){if(!D)$('stat').textContent='waiting for the desk…'}}
+const seg=(el,list,get,set)=>{const draw=()=>el.replaceChildren(...list.map(([v,t])=>{const b=E('button',t);b.type='button';b.setAttribute('aria-pressed',get()===v);b.onclick=()=>{set(v);draw()};return b}));draw()};
+try{room=Desk.create($('stage'),reduced);$('load').hidden=true}catch(e){room=null;$('load').firstElementChild.textContent='his desk could not load in this browser. his book still works.';$('cams').hidden=true}
+seg($('tf'),[[1,'1m'],[5,'5m'],[15,'15m'],[60,'1h']],()=>tf,v=>{tf=v;drawPanel()});if(room){seg($('cams').firstElementChild,room.cams.map(c=>[c,c]),()=>cam,v=>{cam=v;room.setCam(v)});room.setCam(cam);let on=true;const b=E('button','pixels');b.type='button';b.title='show him in plain pixels, or in characters';b.onclick=()=>{on=!on;room.ascii(on);b.textContent=on?'pixels':'ascii'};$('cams').firstElementChild.after(b)}
+$('chart').onpointermove=e=>{hover=e.offsetX;drawPanel()};$('chart').onpointerleave=()=>{hover=null;drawPanel()};new ResizeObserver(drawPanel).observe($('chart'));
+pull();setInterval(()=>{if(document.visibilityState==='visible')pull()},8000);let last=performance.now();
+requestAnimationFrame(function loop(now){const dt=Math.min(.1,(now-last)/1000);last=now;if((lineT+=dt)>7)$('line').style.opacity=0;if((idle+=dt)>40){idle=0;if(D&&D.idle&&D.status==='open'&&lineT>12)say(D.idle)}if(room)room.frame(dt);requestAnimationFrame(loop)});
+}
+</script>
+</body>
+</html>
