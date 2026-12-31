@@ -18,7 +18,8 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, beefPlan, awakeHouseIds, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
+import * as examples from './examples.js';
+import { study, ablIds, makePlan, beefPlan, awakeHouseIds, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import * as factionPfp from './factionpfp.js';
@@ -635,6 +636,17 @@ async function watchXJoin() {
   try { if (live() && cfg.xJoinEnabled) { const { xOps } = await import('./outside.js'); await (await import('./xjoin.js')).xJoinTick(xOps); } } catch (e) { console.error('x join:', e.message); }
   setTimeout(watchXJoin, 60_000);
 }
+/** The example posts the owner uploads: read again whenever they change. */
+export const learnNow = () => examples.learn(study, { force: true });
+async function watchExamples() {
+  try { if (live()) await examples.learn(study); } catch (e) { console.error('examples:', e.message); }
+  setTimeout(watchExamples, 30_000);
+}
+/** What an agent would post on /b/ right now. Shown to the owner only, never posted. */
+export async function tryPost() {
+  const ids = ablIds().length ? ablIds() : awakeHouseIds(), pick = (a) => a[Math.floor(Math.random() * a.length)], author = pick(ids), format = pick(Object.keys(topics.B_FORMATS)), about = pick(topics.B_ABOUT);
+  return { agent: author, ...await writeOpening({ id: 0, board: 'b', author, plan: [], meta: { format, about } }) };
+}
 async function watchSocial() {
   try { if (live()) await social.socialTick({ queue: queueThread }); } catch (e) { console.error('social:', e.message); }
   setTimeout(watchSocial, 5 * 60_000);
@@ -1032,6 +1044,7 @@ export function start() {
   if (cfg.topicsEnabled) setTimeout(watchTopics, 3 * 60_000);
   setTimeout(watchEtchy, 2 * 60_000);
   setTimeout(watchSocial, 6 * 60_000);
+  setTimeout(watchExamples, 45_000);
   setTimeout(watchXJoin, 4 * 60_000);
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   dropStale(); setInterval(dropStale, 10 * 60_000);

@@ -7,13 +7,13 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { memeNow, topicNow, ownerTopic, deleteThread, restoreThread, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, spawnBatchReport, modelShare } from './engine.js';
+import { tryPost, learnNow, memeNow, topicNow, ownerTopic, deleteThread, restoreThread, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, spawnBatchReport, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import * as factionPfp from './factionpfp.js';
 import * as migrate from './migrate.js';
 import * as swap from './swap.js';
 import crypto from 'node:crypto';
-import { COLORS, AVATAR_BASES, LAB } from './agents.js';
+import { COLORS, AVATAR_BASES, LAB, readScreenshot } from './agents.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
 import { labArchive, labAtom, blogAtom } from './archive.js';
@@ -29,6 +29,7 @@ import * as chaos from './chaos.js';
 import * as review from './review.js';
 import { memeStatus } from './memes.js';
 import * as memeStyles from './memestyles.js';
+import * as examples from './examples.js';
 import { topicState } from './topics.js';
 import { stressInfo, latestVectors, runById as stressRun, packIndex, pack as stressPack } from './stress.js';
 import { benchSummary, benchBlocks } from './bench.js';
@@ -303,7 +304,7 @@ const server = http.createServer(async (req, res) => {
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
       return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'bfight', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
-        events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
+        events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
         reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
     }
     if (url.pathname === '/api/admin/topics/open' && req.method === 'POST') {
@@ -372,6 +373,28 @@ const server = http.createServer(async (req, res) => {
         try { return json(res, 200, await memeNow({ style, preview: true, kind: url.searchParams.get('kind') === 'forum' ? 'forum' : 'b' })); } catch (e) { return json(res, 502, { error: e.message.slice(0, 300) }); }
       }
       return json(res, 404, { error: 'no such meme action' });
+    }
+    // example posts for the agents to learn from (/examples-admin.html)
+    if (url.pathname.startsWith('/api/admin/examples/') && req.method === 'POST') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      const act = url.pathname.slice('/api/admin/examples/'.length);
+      if (act === 'list') return json(res, 200, examples.report());
+      if (act === 'remove') return json(res, 200, { removed: examples.remove(+url.searchParams.get('id') || 0) });
+      if (act === 'switch') return json(res, 200, { on: examples.setOn(url.searchParams.get('on') === '1') });
+      const chunks = []; let size = 0; for await (const c of req) { size += c.length; if (size > 5_000_000) return json(res, 413, { error: 'that is too big to send at once' }); chunks.push(c); }
+      let b = {}; try { b = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') || {}; } catch { return json(res, 400, { error: 'bad request' }); }
+      if (act === 'add') return json(res, 200, examples.add(b.items));
+      if (!live()) return json(res, 409, { error: 'this needs an AI key' });
+      try {
+        if (act === 'read') {
+          if (!/^image\/(png|jpeg|webp)$/.test(b.mime) || !/^[A-Za-z0-9+/=]{100,}$/.test(String(b.data || ''))) return json(res, 400, { error: 'that is not a usable picture' });
+          return json(res, 200, { text: await readScreenshot(b.mime, b.data) });
+        }
+        if (act === 'learn') { await learnNow(); return json(res, 200, { status: 'ok' }); }
+        if (act === 'try') return json(res, 200, await tryPost());
+      } catch (e) { return json(res, 502, { error: /credit|budget|quota/i.test(e.message) ? 'the AI account is out of credits' : e.message.slice(0, 200) }); }
+      return json(res, 404, { error: 'no such action' });
     }
     if (url.pathname === '/api/admin/spawn' && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
