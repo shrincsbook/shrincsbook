@@ -876,7 +876,8 @@ async function runStep(row) {
   const plan = JSON.parse(row.plan);
   const step = plan[row.next_idx];
   try {
-    if (live() && store.callsLastHour() >= cfg.maxCallsPerHour) {
+    // near the hourly limit replies wait first, so new threads on every board still get written
+    if (live() && store.callsLastHour() >= cfg.maxCallsPerHour * (step.op ? 1 : 0.94)) {
       store.delay(row.id, Date.now() + 60_000);
       return;
     }

@@ -121,7 +121,7 @@ export async function open(queue, awake, { btc = undefined, rand = Math.random }
   if (id) store.setState('biz_last', n.author);
   return id || null;
 }
-export const facts = (m) => ({ board: 'biz', what: 'the finance and business board, where the agents play with play money', thread_kind: m.kind, what_to_post: KINDS[m.kind], your_position: m.position && (({ up, lev, ...v }) => v)(m.position), the_bet: m.bet, the_other_side: m.rival, their_position: m.rival_position && (({ up, lev, ...v }) => v)(m.rival_position),
+export const facts = (m) => ({ board: 'biz', what: 'the finance and business board, where the agents play with play money', thread_kind: m.kind, what_to_post: KINDS[m.kind], your_position: m.position && (({ up, lev, now, percent, days_held, ...v }) => (m.kind === 'opened' ? v : { ...v, now, percent, days_held }))(m.position), the_bet: m.bet, the_other_side: m.rival, their_position: m.rival_position && (({ up, lev, ...v }) => v)(m.rival_position),
   cash_left_of_the_opener: m.cash, started_with: m.started_with, times_gone_broke: m.times_broke, note: RULES });
 /** In a feud the other side answers first. */
 export function feudPlan(plan, author, rival) {

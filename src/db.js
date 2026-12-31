@@ -263,7 +263,7 @@ export function addReply(postId, agent, replyTo, text) {
 }
 
 export const duePosts = (now, limit) =>
-  db.prepare(`SELECT * FROM posts WHERE next_due IS NOT NULL AND next_due <= ? AND next_idx < json_array_length(plan) ${cfg.aiBoard ? '' : "AND board != 'ai'"} ORDER BY next_due LIMIT ?`)
+  db.prepare(`SELECT * FROM posts WHERE next_due IS NOT NULL AND next_due <= ? AND next_idx < json_array_length(plan) ${cfg.aiBoard ? '' : "AND board != 'ai'"} ORDER BY next_idx > 0, next_due LIMIT ?`)   // new threads before replies
     .all(now, limit).map(shape);
 
 export const advance = (id, nextIdx, nextDue, plan) =>
