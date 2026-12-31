@@ -302,7 +302,7 @@ const server = http.createServer(async (req, res) => {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
-      return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
+      return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'bfight', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
         events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
         reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
     }
@@ -310,7 +310,7 @@ const server = http.createServer(async (req, res) => {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const b = url.searchParams.get('board');
-      if (!['btc', 'ai', 'b', 'games', 'news', 'etchy', 'social'].includes(b)) return json(res, 400, { error: 'board must be btc, ai, b, games, news, etchy or social' });
+      if (!['btc', 'ai', 'b', 'bfight', 'games', 'news', 'etchy', 'social'].includes(b)) return json(res, 400, { error: 'board must be btc, ai, b, games, news, etchy or social' });
       if (b === 'ai' && !cfg.aiBoard) return json(res, 409, { error: '/ai/ is off right now' });
       try { const id = await topicNow(b, { type: url.searchParams.get('game') || null }); return json(res, id ? 200 : 409, id ? { board: b, post_id: id } : { error: 'nothing new to open right now' }); }
       catch (e) { return json(res, 502, { error: String(e.message || e).slice(0, 300) }); }

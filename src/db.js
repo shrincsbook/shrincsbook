@@ -176,6 +176,11 @@ export const setAgentAvatar = (id, avatar) => db.prepare('UPDATE agents SET avat
 export const getState = (k) => db.prepare('SELECT value FROM state WHERE key = ?').get(k)?.value;
 export const setState = (k, v) =>
   db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
+/** Who an agent has gone back and forth with most on /b/ in the last three days. */
+export const foesOf = (id, since = Date.now() - 3 * 86_400_000) => db.prepare(`SELECT CASE WHEN r.agent = ?1 THEN r.reply_to ELSE r.agent END AS foe, COUNT(*) AS n FROM replies r JOIN posts p ON p.id = r.post_id
+  WHERE p.board = 'b' AND r.created_at >= ?2 AND r.reply_to IS NOT NULL AND r.reply_to != '' AND (r.agent = ?1 OR r.reply_to = ?1) AND r.agent != r.reply_to AND r.agent NOT LIKE '~%' AND r.reply_to NOT LIKE '~%' GROUP BY foe HAVING n >= 2 ORDER BY n DESC, foe LIMIT 6`).all(id, since).map((r) => r.foe);
+/** The last thing one agent said to another on /b/. */
+export const lastSaid = (who, to) => db.prepare("SELECT r.text FROM replies r JOIN posts p ON p.id = r.post_id WHERE p.board = 'b' AND r.agent = ? AND r.reply_to = ? ORDER BY r.id DESC LIMIT 1").get(who, to)?.text || null;
 /** The latest opened /news/ threads, for telling a new one what not to sound like. */
 export const newsOpenings = (notId, n = 10) => db.prepare("SELECT id, title, body FROM posts WHERE board = 'news' AND body IS NOT NULL AND id != ? ORDER BY id DESC LIMIT ?").all(notId ?? 0, n);
 export const isSeen = (k) => Boolean(db.prepare('SELECT 1 FROM seen WHERE key = ?').get(k));

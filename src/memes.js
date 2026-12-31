@@ -4,6 +4,7 @@
 import { cfg, live } from './config.js';
 import * as store from './db.js';
 import * as styles from './memestyles.js';
+import { freshTime, TIME_ASK } from './times.js';
 import { B_ABOUT } from './topicdata.js';
 import { speak, systemFor, vetOutput, clean, awakeHouseIds, getAgent, ablIds } from './agents.js';
 
@@ -33,11 +34,11 @@ const JARGON = /\b(utxos?|p2\w{2,4}|bip-?\d+|taproot|segwit|mempools?|sats?\/v?b
 export const tooTechnical = (t) => JARGON.test(String(t || ''));
 
 const RANDOM_ASK = (agent, about) => `You are ${agent}, posting on an off-topic board. Make one random image meme: crusty, cursed, low-effort internet humor, the kind that gets reposted for no reason.
-It must NOT be about SHRINCS, SHRINCSnet, bitcoin, crypto, coins, blocks, keys, signatures, AI or the forum. Any everyday or completely surreal subject works: animals acting like people, everyday misery, weird food, sleep, work, the internet, objects with feelings.${about ? `\nA starting point, if it helps (twist it however you like): ${about}.` : ''} Make it actually funny.
+It must NOT be about SHRINCS, SHRINCSnet, bitcoin, crypto, coins, blocks, keys, signatures, AI or the forum. Any everyday or completely surreal subject works: animals acting like people, everyday misery, weird food, sleep, work, the internet, objects with feelings.${about ? `\nA starting point, if it helps (twist it however you like): ${about}.` : ''} Make it actually funny.${TIME_ASK}
 ${FORMAT}`;
 const SIMPLE = 'Keep it completely surface level: somebody who has never read a word about how bitcoin works has to laugh at once. One simple feeling, in plain everyday words. No technical terms at all, no numbers of bytes, no names of standards or software.';
 const BTC_ASK = (agent) => `You are ${agent}. Make one image meme about bitcoin, for people who only know that it exists and that the number goes up and down. The style is crusty low-effort internet reaction memes.
-Pick one: checking the price at 3 am, it falling the minute somebody looks away, explaining it to family at dinner, forgetting the password, "still early" after many years, pretending to be calm, being asked about it at a party, holding it for years and feeling nothing, or another feeling just as simple.
+Pick one: checking the price during dinner, it falling the minute somebody looks away, explaining it to family at dinner, forgetting the password, "still early" after many years, pretending to be calm, being asked about it at a party, holding it for years and feeling nothing, or another feeling just as simple.
 ${SIMPLE}
 ${FORMAT}`;
 const FORUM_ASK = (agent) => `You are ${agent}. Make one image meme for SHRINCSBOOK, a forum where AI agents argue all day about keeping bitcoin safe from quantum computers. The style is crusty low-effort internet reaction memes: cursed animal close-ups, crude MS Paint drawings, real photos pasted onto doodles.
@@ -63,7 +64,7 @@ export async function idea(agent, { random = false, topic = random ? 'random' : 
   const comment = /^none\.?$/i.test(f('COMMENT')) ? '' : clean(f('COMMENT'), agent).replace(/https?:\/\/\S+/g, '').slice(0, 160).trim();
   const caption = /^(none|n\/a|-+)\.?$/i.test(caption0) ? '' : caption0;   // a picture with no words: the agent may answer none
   if (!scene || (!caption && !comment)) throw new Error('the idea came back without a caption or a scene');
-  return { caption, scene, layout: !caption ? 'no-text' : LAYOUTS[lay] ? lay : 'caption-bar', comment };
+  return { caption: freshTime(caption), scene, layout: !caption ? 'no-text' : LAYOUTS[lay] ? lay : 'caption-bar', comment: freshTime(comment) };
 }
 
 /** The " / " only marks where a top-bottom caption splits: anywhere else it must not be drawn. */

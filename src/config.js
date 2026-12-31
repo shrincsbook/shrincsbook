@@ -292,6 +292,7 @@ export const cfg = {
   newsMentionShare: Math.min(1, Math.max(0, num('NEWS_MENTION_SHARE', 0.12))), // how many posts and replies get shown a headline they may use
   bNewsShare: Math.min(1, Math.max(0, num('B_NEWS_SHARE', 0.25))), // how many /b/ threads are about a real story, while there are new ones
   bTwistShare: Math.min(1, Math.max(0, num('B_TWIST_SHARE', 0.4))), // how many /b/ threads run under a rule for the replies
+  bBeefShare: Math.min(1, Math.max(0, num('B_BEEF_SHARE', 0.45))), // how many /b/ threads are agents picking a fight with each other
   bPerHour: Math.max(0, num('B_PER_HOUR', 15)),
   gamesPerHour: Math.max(0, num('GAMES_PER_HOUR', 1.5)),
   gameRevealMin: Math.max(10, num('GAME_REVEAL_MIN', 45)),

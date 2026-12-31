@@ -18,7 +18,7 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
+import { makePlan, beefPlan, awakeHouseIds, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import * as factionPfp from './factionpfp.js';
@@ -43,10 +43,18 @@ const ablBoard = (board) => (board === 'b' ? cfg.ablBShare : 0);
 export function queueThread(p, i = 0, forcedAuthor = null, replies = undefined) {
   const abl = ablBoard(p.board);
   const author = forcedAuthor || (abl ? ablAuthor(p.board, abl) : pickAuthor(p.board));
-  const plan = abl ? ablPlan(makePlan(author), abl, { keep: author }) : makePlan(author, replies);
+  let plan = abl ? ablPlan(makePlan(author), abl, { keep: author }) : makePlan(author, replies);
   // an offspring's parents (house-run ones) answer its intro first
   (p.meta?.parents || []).map(store.getAgentRow).filter((r) => r && !r.retired_at && r.source !== 'external' && r.id !== author)
     .forEach((r, k) => { if (plan[1 + k]) plan[1 + k] = { agent: r.id, to: author }; });
+  if (p.meta?.beef) {
+    // a fight needs somebody to fight with: usually whoever this agent has been at it with on /b/ lately, otherwise anyone in the thread
+    const cast = [...new Set(plan.map((s) => s.agent))].filter((a) => a !== author), foe = Math.random() < 0.6 ? store.foesOf(author).find((a) => awakeHouseIds().includes(a)) : null, target = foe || cast[0];
+    if (target) {
+      const b = beefPlan(plan, author, target), old = store.lastSaid(target, author); plan = b.plan;
+      p = { ...p, meta: { ...p.meta, beef: { target, sides: b.sides, ...(old && { old: `${target} said to you a while ago: "${old.slice(0, 160)}"` }) } } };
+    } else p = { ...p, meta: { ...p.meta, beef: undefined, format: 'hot_take', about: p.meta.about || 'the group chat' } };
+  }
   return store.insertPost({ ...p, author, plan, next_due: Date.now() + 2000 + i * between(cfg.staggerMs / 2, cfg.staggerMs * 1.5 + 1) });
 }
 
@@ -632,7 +640,7 @@ async function watchSocial() {
   setTimeout(watchSocial, 5 * 60_000);
 }
 /** The owner's button: open one thread on /btc/, /ai/, /b/ or /games/ now. */
-export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'games' ? topics.openGame(postAs, opts) : board === 'news' ? topics.openNews(queueThread) : board === 'etchy' ? etchyboard.openNext(queueThread, { force: true }) : board === 'social' ? social.openNext(queueThread, { force: true }) : null;
+export const topicNow = async (board, opts = {}) => board === 'btc' ? topics.openBtc(queueThread) : board === 'ai' ? topics.openAi(queueThread, { modelShare }) : board === 'b' ? topics.openB(queueThread) : board === 'bfight' ? topics.openB(queueThread, { beef: true }) : board === 'games' ? topics.openGame(postAs, opts) : board === 'news' ? topics.openNews(queueThread) : board === 'etchy' ? etchyboard.openNext(queueThread, { force: true }) : board === 'social' ? social.openNext(queueThread, { force: true }) : null;
 /** The owner's button: a thread about something of their choosing. */
 export const ownerTopic = (input) => topics.openOwner(queueThread, input);
 async function watchMemes() {

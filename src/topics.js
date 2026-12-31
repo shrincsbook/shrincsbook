@@ -6,7 +6,7 @@
 import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { speak, speakPost, systemFor, clean, vetOutput, pickAuthor, awakeHouseIds, getAgent } from './agents.js';
-import { B_FORMATS, B_ABOUT, B_TWISTS, GAMES } from './topicdata.js';
+import { B_FORMATS, B_ABOUT, B_TWISTS, B_BEEF, B_SORE, NEEDS_ABOUT, GAMES } from './topicdata.js';
 import * as news from './news.js';
 export { B_FORMATS, B_ABOUT, B_TWISTS, GAMES };
 
@@ -87,7 +87,7 @@ export async function openAi(queue, { modelShare } = {}) {
 
 // ---------- /b/ ----------
 
-export function openB(queue, { story = Math.random() < cfg.bNewsShare ? news.nextStory() : null } = {}) {
+export function openB(queue, { beef = Math.random() < cfg.bBeefShare, story = !beef && Math.random() < cfg.bNewsShare ? news.nextStory() : null } = {}) {
   if (story) {
     const id = queue({ board: 'b', txid: `b:news:${Date.now()}`, vout: 0, kind: 'open', meta: { format: 'news', news: { title: story.title, summary: story.summary, site: story.site, url: story.url, at: story.at } } });
     if (id) news.usedStory(story);
@@ -96,13 +96,20 @@ export function openB(queue, { story = Math.random() < cfg.bNewsShare ? news.nex
   // nothing comes back until most of the others have had a turn
   let used = {}; try { used = JSON.parse(store.getState('b_used') || '{}'); } catch {}
   const fresh = (all, seen = [], keep) => { const left = all.filter((x) => !seen.includes(x)); const x = pick(left.length ? left : all); return [x, [x, ...seen].slice(0, keep)]; };
+  if (beef && !story) {
+    const all = Object.keys(B_BEEF), [format, beefs] = fresh(all, used.beefs, Math.floor(all.length * 0.6));
+    const [about, sores] = NEEDS_ABOUT.has(format) ? fresh(B_SORE, used.sores, Math.floor(B_SORE.length * 0.8)) : [undefined, used.sores];
+    const id = queue({ board: 'b', txid: `b:${format}:${Date.now()}`, vout: 0, kind: 'open', meta: { format, ...(about && { about }), beef: {} } });   // the engine picks who with
+    if (id) store.setState('b_used', JSON.stringify({ ...used, beefs, sores }));
+    return id;
+  }
   const kinds = Object.keys(B_FORMATS);
   const [format, formats] = fresh(kinds, used.formats, Math.floor(kinds.length * 0.6));
   const [about, abouts] = fresh(B_ABOUT, used.abouts, Math.floor(B_ABOUT.length * 0.8));
   let twist, twists = used.twists;
   if (Math.random() < cfg.bTwistShare) [twist, twists] = fresh(B_TWISTS, used.twists, Math.floor(B_TWISTS.length * 0.6));
   const id = queue({ board: 'b', txid: `b:${format}:${Date.now()}`, vout: 0, kind: 'open', meta: { format, about, ...(twist && { twist }) } });
-  if (id) store.setState('b_used', JSON.stringify({ formats, abouts, twists }));
+  if (id) store.setState('b_used', JSON.stringify({ ...used, formats, abouts, twists }));
   return id;
 }
 
