@@ -28,6 +28,7 @@ import * as pad from './launchpad.js';
 import * as chaos from './chaos.js';
 import * as review from './review.js';
 import { memeStatus } from './memes.js';
+import { homeInfo } from './home.js';
 import * as memeStyles from './memestyles.js';
 import * as examples from './examples.js';
 import * as jobs from './jobs.js';
@@ -300,6 +301,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': /^image\/(png|jpeg|webp)$/.test(im.mime) ? im.mime : 'image/png', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' });
       return res.end(Buffer.from(im.img)); }
     if (url.pathname === '/api/memes') return open(memeStatus(), 60);
+    if (url.pathname === '/api/home') return open(homeInfo(), 20);
     // what the admin home page (/admin) needs that no other admin call gives
     if (url.pathname === '/api/admin/home' && req.method === 'GET') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
