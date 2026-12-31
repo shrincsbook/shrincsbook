@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 Object.assign(process.env, { DB_PATH: ':memory:', ANTHROPIC_API_KEY: '', X_FEED: 'off' });
 const desk = await import('../src/desk.js'), { cfg } = await import('../src/config.js');
+let r7 = 1; const rnd7 = () => (r7 = (r7 * 16807) % 2147483647) / 2147483647;
 let now = Date.UTC(2027, 0, 1); const at = (usd, s = 15) => { now += s * 1000; desk.step({ usd, sol_usd: 60, in_sol: usd / 60, liquidity_usd: 18000, change_24h: 0 }, now); return desk.info(); };
+desk.control({ limits: { fast: false, turns: false } });
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 
 test('he opens with stock, keeps an order each side of the price and further off than a trade costs', () => {
@@ -24,4 +26,22 @@ test('the loss cap closes the shop until the owner reopens it; limits are checke
   desk.control({ paused: false }); assert.equal(desk.info().status, 'open'); assert.equal(desk.control({ limits: { maxSize: 90 } }).status, 'rejected'); assert.equal(desk.control({ limits: { sellAll: 1 } }).status, 'rejected'); assert.equal(desk.control({ limits: { wallets: 6 } }).status, 'ok');
   const before = desk.info().money.equity; i = at(0.00001); assert.equal(i.wallets.length, 6); near(i.money.equity, before, 1e-6);
   desk.control({ paused: true }); assert.equal(at(0.0000001).money.trades, i.money.trades); desk.reload(); assert.equal(desk.info().status, 'paused'); assert.equal(desk.info().wallets.length, 6);
+});
+
+test('taking turns: half the wallets only buy, the other half only sell, and they swap; never both sides of one trade', () => {
+  desk.control({ limits: { wallets: 4, turns: true, fast: true } }); desk.control({ restart: true }); let p = 0.0002, i = at(p), seen = new Set(), n = i.money.trades; r7 = 11;
+  for (let k = 0; k < 1500; k++) {
+    const was = i; p *= Math.exp((rnd7() - 0.5) * 0.03); i = at(p, 5); if (i.status === 'closed') { desk.control({ paused: false }); continue; }
+    if (i.money.trades > n) {
+      assert.equal(i.money.trades, n + 1, 'one side at a time'); n = i.money.trades; const f = i.fills.at(-1).side, moved = i.wallets.map((w, j) => Math.sign(Math.round((w.units - was.wallets[j].units) * 1e3)));
+      assert.ok(moved.every((m) => m === 0 || m === (f === 'bid' ? 1 : -1)), 'nobody takes the other side'); const who = moved.map((m, j) => m ? j % 2 : -1).filter((x) => x >= 0); assert.equal(new Set(who).size, 1, 'one half only'); seen.add(`${f}${who[0]}`);
+      if (f === 'bid') assert.ok(p <= was.bid.usd * 1.0001); else assert.ok(p >= was.ask.usd * 0.9999);
+    }
+  }
+  assert.deepEqual([...seen].sort(), ['ask0', 'ask1', 'bid0', 'bid1'], 'each half has done both'); assert.deepEqual(new Set(i.wallets.map((w) => w.job)), new Set(['buying', 'selling']));
+});
+test('fast trades more, only when the price really moves; both switches are the owner\'s', () => {
+  const run = (fast) => { desk.control({ limits: { fast, turns: true } }); desk.control({ restart: true }); r7 = 5; let p = 0.0002, i; for (let k = 0; k < 600; k++) { if (k % 12 === 0) p *= Math.exp((rnd7() - 0.5) * 0.03); i = at(p, 5); if (i.status === 'closed') desk.control({ paused: false }); } return desk.info().money.trades; };
+  const slow = run(false), quick = run(true); assert.ok(quick > slow * 1.5, `${quick} vs ${slow}`); const t = desk.info().money.trades; for (let k = 0; k < 200; k++) at(desk.info().price.usd, 5); assert.equal(desk.info().money.trades, t, 'a flat price is no trade');
+  assert.equal(desk.control({ limits: { fast: 'yes' } }).status, 'rejected'); assert.equal(desk.control({ limits: { fast: false } }).limits.fast, false); assert.equal(desk.info().fast, false);
 });

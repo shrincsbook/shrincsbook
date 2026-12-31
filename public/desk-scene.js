@@ -122,7 +122,7 @@
       const type = !idle && !closed && !slam && Math.sin(t * .5) > -.5, a = type && f % 4 < 2 ? 1 : 0, b = type && f % 4 > 1 ? 1 : 0;
       stamp(PAW, 27, 66 - a, FUR); stamp(PAW, 55, slam ? (actT < .3 ? 52 : 68) : 66 - b, FUR);
       if (slam && actT >= .3 && actT < .55) for (const [x, y] of [[52, 66], [50, 63], [68, 66], [70, 63], [60, 62]]) box(x, y, x + 1, y, AMBER);
-      for (let i = 0; i < n; i++) { const q = hop - i * .08, up = q > 0 && q < .35 ? Math.round(Math.sin(q / .35 * Math.PI) * 5) : 0, [s, m] = PURSE[i % 4]; stamp(s, 71 + (n > 5 ? i * 7 : i * 10), 72 - up, m); }
+      for (let i = 0; i < n; i++) { const q = D && D.wallets[i] && !D.wallets[i].last ? 0 : hop - i * .08, up = q > 0 && q < .35 ? Math.round(Math.sin(q / .35 * Math.PI) * 5) : 0, [s, m] = PURSE[i % 4]; stamp(s, 71 + (n > 5 ? i * 7 : i * 10), 72 - up, m); }
       stamp(PLATE, 23, 85, MAT.gold); write('SHRINCSCAT', 27, 87, MAT.gold[1].map((z) => z * .4 | 0));
       for (const z of bills) { const flip = Math.floor(z.l * 9 + z.x) % 3; box(Math.round(z.x), Math.round(z.y), Math.round(z.x) + 4, Math.round(z.y) + (flip ? 2 : 0), [150, 190, 130]); if (flip) { px(z.x + 2, z.y + 1, CREAM); px(z.x, z.y, [206, 230, 180]); } }
       if (idle) { const q = Math.floor(t * 1.2) % 3; for (let i = 0; i <= q; i++) write('Z', 38 + i * 6, 20 - i * 6, CREAM); }

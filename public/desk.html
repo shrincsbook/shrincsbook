@@ -28,7 +28,7 @@ h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute
 dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}dt{font-size:12px;color:var(--mute)}dd{font-weight:700}
 .order{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:2px 10px;padding:7px 0}.order+.order{border-top:1px solid var(--line)}.order .s{grid-column:2/-1;color:var(--mute);font:13px/1.4 var(--sans)}
 #bar{position:relative;height:16px;background:var(--well);border:1px solid var(--box);margin:9px 0 6px}#bar i{position:absolute;inset:0 auto 0 0;background:var(--up)}#bar::before,#bar::after{content:"";position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--gold);z-index:1}#bar::before{left:25%}#bar::after{left:75%}
-#wallets li{display:grid;grid-template-columns:72px minmax(24px,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px}#wallets li:first-child{border-top:0}#wallets i{height:8px;border:1px solid var(--box)}#wallets u{display:block;height:100%;background:var(--up)}
+#wallets li{display:grid;grid-template-columns:72px 58px minmax(24px,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:13px}#wallets li:first-child{border-top:0}#wallets i{height:8px;border:1px solid var(--box)}#wallets u{display:block;height:100%;background:var(--up)}
 .fine{font:13px/1.5 var(--sans);color:var(--mute);margin-top:9px}
 #log{max-height:420px;overflow-y:auto}#log li{display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line)}#log li:first-child{border-top:0}#log p{font:13px/1.45 var(--sans);color:var(--mute)}#log .buy b{color:var(--up)}#log .sell b,#log .stop b{color:var(--down)}
 @media(max-width:900px){html,body{height:auto}main{display:block;height:auto}#stage{height:56svh;min-height:330px}#panel{border-left:0}#line{bottom:66px}}
@@ -55,7 +55,7 @@ dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-to
   </section>
   <section><h2>Working orders</h2><div id="orders"></div></section>
   <section><div class="row"><h2>His pretend money</h2><span id="res"></span></div><div id="eq" style="font-size:24px;font-weight:700"></div><div id="bar"><i></i></div><div class="row mu" style="font-size:12px"><span id="incoin"></span><span id="insol"></span></div><dl id="book"></dl></section>
-  <section><h2>His wallets</h2><ul id="wallets"></ul><p class="fine">Every trade is split across these. They are all his, they count as one trader, and they never trade with each other.</p></section>
+  <section><h2>His wallets</h2><ul id="wallets"></ul><p class="fine" id="wfine"></p></section>
   <section><h2>What he did</h2><ul id="log"></ul></section>
   <section><p class="fine">The prices are real. The money is not: no wallet is connected and none of his orders reach the market. Not financial advice, and not a hint about what $SB will do.</p></section>
 </aside>
@@ -90,11 +90,11 @@ const STATUS={open:'OPEN',paused:'SMOKE BREAK',closed:'SHOP CLOSED'};
 const E=(t,txt,c)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(c)e.className=c;return e},cells=(el,list)=>el.replaceChildren(...list.map(([a,b,s])=>{const d=E('div');d.append(E('dt',a),E('dd',b,s==null?'':s>=0?'up':'down'));return d}));
 const ago=ms=>{const s=Math.max(0,(Date.now()-ms)/1000);return s<60?Math.floor(s)+'s':s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h':Math.floor(s/86400)+'d'};
 function order(o,buy){const d=E('div',null,'order');d.append(E('b',buy?'Buy':'Sell',buy?'up':'down'),E('span',o?cap(o.usd):'closed'),E('span',o?o.sol.toFixed(3)+' SOL':''),E('span',o?`${o.gap.toFixed(1)}% ${buy?'below':'above'} the price when he set it`:D.status==='closed'?'he hit his loss cap':D.status==='paused'?'he is on a break':buy?'75% of his money is already in $SB':'he is down to 25% in $SB','s'));return d}
-function render(){const p=D.price,m=D.money;$('stat').textContent=D.stale?'waiting for a price…':STATUS[D.status].toLowerCase();if(!p)return;$('cap').textContent=cap(p.usd);paint($('chg'),p.change_24h||0,arrow((p.change_24h||0)/100));
+function render(){const p=D.price,m=D.money;$('stat').textContent=D.stale?'waiting for a price…':STATUS[D.status].toLowerCase()+(D.fast&&D.status==='open'?' · trading fast':'');$('wfine').textContent=(D.turns?'Half of them only buy and the other half only sell, and they swap every few minutes. ':'Every trade is split across these. ')+'They are all his, they count as one trader, and they never trade with each other: every trade answers a real move in the price.';if(!p)return;$('cap').textContent=cap(p.usd);paint($('chg'),p.change_24h||0,arrow((p.change_24h||0)/100));
   cells($('stats'),[['5 min',arrow(p.change_5m),p.change_5m],['1 hour',arrow(p.change_1h),p.change_1h],['Swing / min',(p.swing*100).toFixed(1)+'%'],['Price','$'+p.usd.toPrecision(3)],['Liquidity',p.liquidity_usd?usd(p.liquidity_usd):'?'],['Cost per trade',(D.cost*100).toFixed(1)+'%']]);
   $('orders').replaceChildren(order(D.ask,false),order(D.bid,true));$('eq').textContent=m.equity.toFixed(3)+' SOL';paint($('res'),m.result,signed(m.result)+' SOL this shift');$('bar').firstElementChild.style.width=(m.held*100).toFixed(1)+'%';$('incoin').textContent=(m.held*100).toFixed(0)+'% in $SB';$('insol').textContent=m.sol.toFixed(2)+' SOL in cash';
   cells($('book'),[['Trades',String(m.trades)],['Bought',m.bought.toFixed(2)],['Sold',m.sold.toFixed(2)],['Fees',m.fees.toFixed(3)],['If he just held',signed(m.if_held),m.if_held],['Loss cap','−'+(m.start*D.limits.lossCap/100).toFixed(2)]]);
-  $('wallets').replaceChildren(...D.wallets.map((w,i)=>{const li=E('li'),b=E('i'),u=E('u');u.style.width=(w.value?100*(1-w.sol/w.value):0).toFixed(1)+'%';b.append(u);li.append(E('b','Wallet '+(i+1)),b,E('span',w.value.toFixed(3)+' SOL'));return li}));
+  $('wallets').replaceChildren(...D.wallets.map((w,i)=>{const li=E('li'),b=E('i'),u=E('u');u.style.width=(w.value?100*(1-w.sol/w.value):0).toFixed(1)+'%';b.append(u);li.append(E('b','Wallet '+(i+1)),E('span',w.job||'',w.job==='buying'?'up':'down'),b,E('span',w.value.toFixed(3)+' SOL'));return li}));
   $('log').replaceChildren(...D.log.map(l=>{const li=E('li',null,l.kind),d=E('div');d.append(E('b',l.title),E('p',l.why));li.append(E('span',ago(l.at),'mu'),d);return li}));if(!D.log.length)$('log').append(E('li','nothing yet'));
   if(room)room.data(D);drawPanel()}
 function say(s){$('line').firstElementChild.textContent=s;$('line').style.opacity=1;lineT=0;if(room)room.event('say',s)}
@@ -103,7 +103,7 @@ const seg=(el,list,get,set)=>{const draw=()=>el.replaceChildren(...list.map(([v,
 try{room=Desk.create($('stage'),reduced);$('load').hidden=true}catch(e){room=null;$('load').firstElementChild.textContent='his desk could not load in this browser. his book still works.';$('cams').hidden=true}
 seg($('tf'),[[1,'1m'],[5,'5m'],[15,'15m'],[60,'1h']],()=>tf,v=>{tf=v;drawPanel()});if(room){seg($('cams').firstElementChild,room.cams.map(c=>[c,c]),()=>cam,v=>{cam=v;room.setCam(v)});room.setCam(cam);let on=true;const b=E('button','pixels');b.type='button';b.title='show him in plain pixels, or in characters';b.onclick=()=>{on=!on;room.ascii(on);b.textContent=on?'pixels':'ascii'};$('cams').firstElementChild.after(b)}
 $('chart').onpointermove=e=>{hover=e.offsetX;drawPanel()};$('chart').onpointerleave=()=>{hover=null;drawPanel()};new ResizeObserver(drawPanel).observe($('chart'));
-pull();setInterval(()=>{if(document.visibilityState==='visible')pull()},8000);let last=performance.now();
+pull();setInterval(()=>{if(document.visibilityState==='visible')pull()},5000);let last=performance.now();
 requestAnimationFrame(function loop(now){const dt=Math.min(.1,(now-last)/1000);last=now;if((lineT+=dt)>7)$('line').style.opacity=0;if((idle+=dt)>40){idle=0;if(D&&D.idle&&D.status==='open'&&lineT>12)say(D.idle)}if(room)room.frame(dt);requestAnimationFrame(loop)});
 }
 </script>
