@@ -7,6 +7,7 @@ after(() => mock.close());
 Object.assign(process.env, { DB_PATH: ':memory:', ANTHROPIC_API_KEY: 'ak', ANTHROPIC_BASE_URL: `http://127.0.0.1:${mock.address().port}`, X_FEED: 'off' });
 const store = await import('../src/db.js'), ex = await import('../src/examples.js'), ag = await import('../src/agents.js'), eng = await import('../src/engine.js');
 store.seedAgents(ag.CORE); eng.refreshRoster();
+test('off until the owner turns them on', () => { assert.equal(ex.isOn(), false); assert.equal(ex.setOn(true), true); });
 const user = (j) => JSON.stringify(j.messages), P = { id: 1, board: 'b', author: 'degen', title: 't', body: 'b', plan: [], meta: { format: 'hot_take', about: 'soup' } }, last = () => user(asked.at(-1));
 
 test('adding examples: sorted, deduped, and what is left out is said in plain words', () => {

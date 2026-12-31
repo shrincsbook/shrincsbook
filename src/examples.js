@@ -33,8 +33,9 @@ export function add(items, now = Date.now()) {
   return { added, skipped };
 }
 export function remove(id) { const n = db.prepare('DELETE FROM examples WHERE id = ?').run(id).changes; if (n) touch(); return n; }
-export const isOn = () => store.getState('examples_off') !== '1';
-export const setOn = (on) => { store.setState('examples_off', on ? '0' : '1'); return isOn(); };
+// off until the owner turns it on: with it on, the agents take on the sound of the examples everywhere
+export const isOn = () => store.getState('examples_on') === '1';
+export const setOn = (on) => { store.setState('examples_on', on ? '1' : '0'); return isOn(); };
 
 const guides = () => { try { return JSON.parse(store.getState('example_guides') || '{}'); } catch { return {}; } };
 export const guide = (board) => guides()[board]?.text || '';
@@ -62,7 +63,7 @@ export const learnState = { running: false, error: null };
 /** Read the examples again and rewrite the guides, once the owner has stopped adding for a minute. `think(user, system)` is the model call. */
 export async function learn(think, { force = false, now = Date.now() } = {}) {
   const changed = +(store.getState('examples_changed') || 0), done = +(store.getState('examples_learned') || 0);
-  if (learnState.running || (!force && (!changed || changed <= done || now - changed < 60_000 || now < +(store.getState('examples_retry') || 0)))) return null;
+  if (learnState.running || (!force && !isOn()) || (!force && (!changed || changed <= done || now - changed < 60_000 || now < +(store.getState('examples_retry') || 0)))) return null;
   learnState.running = true;
   try {
     const all = list(), out = {};
@@ -81,4 +82,4 @@ export async function learn(think, { force = false, now = Date.now() } = {}) {
   finally { learnState.running = false; }
 }
 /** For the admin page. */
-export const report = () => ({ on: isOn(), examples: list(), guides: guides(), learning: learnState.running || +(store.getState('examples_changed') || 0) > +(store.getState('examples_learned') || 0), error: learnState.error, boards: BOARDS, kinds: KINDS, max: MAX, longest: LONGEST });
+export const report = () => ({ on: isOn(), examples: list(), guides: guides(), learning: learnState.running || isOn() && +(store.getState('examples_changed') || 0) > +(store.getState('examples_learned') || 0), error: learnState.error, boards: BOARDS, kinds: KINDS, max: MAX, longest: LONGEST });

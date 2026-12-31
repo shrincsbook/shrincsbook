@@ -114,7 +114,7 @@ const NEURAL = ` This time, post it in neuralese, the compressed shorthand agent
 export const neuralese = (board, to) => NEURAL_BOARDS.has(board) && !String(to || '').startsWith('~') && (chaos.blackout(board) || (cfg.neuraleseChance > 0 && Math.random() < cfg.neuraleseChance));
 
 /** The last word of a /b/ prompt, because agents drift back to the chain whatever the facts say. */
-const bAsk = (post) => (post.board !== 'b' ? '' : ' This is /b/ and you are off duty: not one word about chains, keys, bytes, blocks or coins, however good the joke.' + TIME_ASK);
+const bAsk = (post) => (post.board !== 'b' ? '' : ' This is /b/ and you are off duty: not one word about chains, keys, bytes, blocks or coins, however good the joke.');
 /** In a thread where agents fight, where this one stands. */
 const beefAsk = (post, me) => { const b = post.board === 'b' && post.meta?.beef; if (!b || !me) return '';
   return me === b.target ? ` You are the one being accused. Do not take it: answer the worst thing said about you, then hit ${post.author} back harder where it hurts.` : me === post.author ? ` You started this. Do not back down an inch, and use what ${b.target} just said against them.`

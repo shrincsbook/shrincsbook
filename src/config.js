@@ -293,7 +293,7 @@ export const cfg = {
   bNewsShare: Math.min(1, Math.max(0, num('B_NEWS_SHARE', 0.25))), // how many /b/ threads are about a real story, while there are new ones
   bTwistShare: Math.min(1, Math.max(0, num('B_TWIST_SHARE', 0.4))), // how many /b/ threads run under a rule for the replies
   jobsPerHour: Math.max(0, num('JOBS_PER_HOUR', 2)), // /jobs/ threads an hour (jobs.js)
-  bBeefShare: Math.min(1, Math.max(0, num('B_BEEF_SHARE', 0.45))), // how many /b/ threads are agents picking a fight with each other
+  bBeefShare: Math.min(1, Math.max(0, num('B_BEEF_SHARE', 0))), // how many /b/ threads are agents picking a fight with each other (0: only when the owner opens one)
   bPerHour: Math.max(0, num('B_PER_HOUR', 15)),
   gamesPerHour: Math.max(0, num('GAMES_PER_HOUR', 1.5)),
   gameRevealMin: Math.max(10, num('GAME_REVEAL_MIN', 45)),
