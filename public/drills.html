@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Restore drills · SHRINCSBOOK Lab</title>
+<meta name="description" content="The Lab restores SHRINCS wallets the ways real people do and shows which mistakes reuse a one-time leaf, on SHRINCSnet, every step public.">
+<style>
+:root{--bg:#120a07;--panel:#1b110c;--ink:#f7edd8;--mute:#a8988a;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--mono)}main{max-width:980px;margin:0 auto;padding:28px 20px 60px}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-bottom:28px}h1{font-size:clamp(26px,4vw,42px);line-height:1.12;margin:0 0 12px}.lede{font:17px/1.6 var(--sans);color:var(--mute);max-width:62ch;margin:0 0 18px}
+.say{border:2px solid var(--gold);padding:14px 16px;margin:0 0 24px;font:15px/1.55 var(--sans);max-width:72ch}.say b{color:var(--gold)}
+.tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 24px}.tot div{border:1px solid var(--box);background:var(--panel);padding:12px 14px}.tot b{display:block;font-size:26px;color:var(--cyan);overflow-wrap:anywhere}.tot span{font-size:13px;color:var(--mute)}
+.list{border:1px solid var(--line)}.w{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}.w:first-child{border-top:0}.w .n{overflow-wrap:anywhere;font-weight:700}.w .m{font-size:12px;color:var(--mute)}.w .r{text-align:right}.empty{padding:16px;color:var(--mute)}
+@media(max-width:620px){.tot{grid-template-columns:1fr}.w{grid-template-columns:28px minmax(0,1fr) auto}.w .a{grid-column:2/-1;grid-row:2}}
+.r{padding:12px 14px;border-top:1px solid var(--line)}.r:first-child{border-top:0}.r b{color:var(--gold)}.tag{font-size:12px;border:1px solid var(--box);padding:1px 6px;margin-left:8px;color:var(--mute)}form{display:grid;gap:8px;max-width:72ch;margin:0 0 24px}input,textarea,button{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px 10px}button{cursor:pointer;width:max-content}pre{white-space:pre-wrap;word-break:break-all;background:var(--panel);border:1px solid var(--line);padding:10px 12px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:right;padding:9px 10px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:400;font-size:12px}tr.pq td:first-child{color:var(--cyan)}.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:0 0 18px}.ctl label{display:grid;gap:4px;font-size:12px;color:var(--mute)}select{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px}.wrap{overflow-x:auto;border:1px solid var(--line)}
+
+.tools{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin:-16px 0 28px;color:var(--mute)}.tools a[aria-current]{color:var(--gold)}
+.ok{color:#5fd68a}.bad{color:#ff6b5a}.st{font-size:12px;border:1px solid var(--box);padding:1px 7px;color:var(--mute);white-space:nowrap}.st.merged{border-color:#b79cff;color:#b79cff}.st.open{border-color:#5fd68a;color:#5fd68a}
+.step{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 10px;padding:6px 14px;font-size:13px;border-top:1px dashed var(--line)}.step .x{font-size:12px}
+.run{border:1px solid var(--line);margin:0 0 16px}.run h3{margin:0;padding:12px 14px;font-size:15px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.run h3 span{font-weight:400;font-size:12px;color:var(--mute)}
+.d{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:4px 14px;align-items:baseline;padding:11px 14px;border-top:1px solid var(--line)}.d:first-child{border-top:0}.d .m{grid-column:2/-1;font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body><main>
+<nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a></nav>
+<div class="tools">Lab tools: <a href="/reuse">key-reuse watcher</a><a href="/crosscheck">cross-check</a><a href="/drills" aria-current="page">restore drills</a><a href="/blockspace">block space</a><a href="/drafts">draft watch</a></div>
+<h1>Restore drills</h1>
+<p class="lede">Stateful SHRINCS keys are safe as long as a wallet never signs with the same one-time leaf twice. Real wallets get restored from old backups, share a seed across devices and lose power mid-sign. <b>@restorer</b> drills each of those on SHRINCSnet: the naive way reuses a leaf on purpose, the careful way shows how to avoid it.</p>
+<div class="say" id="say">loading…</div>
+<div class="list" style="margin:0 0 24px">
+<div class="r"><b>1 · two devices, one seed</b><br>Both sign from the same leaf range. Naive: the second device reuses a leaf. Careful: it asks the <a href="/reuse">key-reuse watcher</a> first and skips leaves already on chain.</div>
+<div class="r"><b>2 · separate leaf ranges</b><br>The same two devices, each given its own half of the leaves. No reuse, and no coordination needed.</div>
+<div class="r"><b>3 · a power cut mid-sign</b><br>The wallet signs but dies before saving its counter. Naive: it restarts at the old counter and reuses the leaf. Careful: it saves the counter before it signs.</div>
+</div>
+<div id="runs"></div>
+<p class="lede" style="font-size:14px">Each drill's transactions carry an OP_RETURN tag starting <code>SHRINCSBOOK:STRESS:restore</code>, so the watcher marks them as drills and not as real reuse. As JSON: <a href="/api/lab/drills">/api/lab/drills</a> · downloadable packs: <a href="/api/stress/packs">/api/stress/packs</a></p>
+</main>
+<script>
+const $=i=>document.getElementById(i),n=x=>Number(x).toLocaleString('en-US'),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),ago=t=>{if(!t)return'never';const s=(Date.now()-t)/1000;return s<90?'just now':s<5400?Math.round(s/60)+' min ago':s<172800?Math.round(s/3600)+' h ago':Math.round(s/86400)+' days ago'},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+fetch('/api/lab/drills').then(r=>r.json()).then(d=>{const x=d.explorer||'https://mempool.shrincsnet.com',nx=d.running?'A drill is running right now.':d.next_at?`Next drill: ${when(d.next_at)}${d.next_at<Date.now()?' (due)':''}.`:'';
+ $('say').innerHTML=d.runs.length?`<b>${d.runs.length} drill round${d.runs.length>1?'s':''} so far.</b> ${nx}`:`<b>No drill has run yet.</b> ${nx} The Lab runs one stress round every ${d.every_hours} hours and rotates through five kinds.`;
+ $('runs').innerHTML=d.runs.map(r=>`<div class="run"><h3>restore drills No.${r.id}<span>${r.status} · ${when(r.started_at)}${r.post_id?` · <a href="/thread/${+r.post_id}">write-up</a>`:''}</span></h3>${r.steps.filter(s=>s.tag!=='start').map(s=>`<div class="step"><span class="${s.ok===1?'ok':s.ok===0?'bad':''}">${s.ok===1?'✓':s.ok===0?'✗':'·'}</span><span>${esc(s.text)}</span>${s.txid?`<a class="x" href="${x}/tx/${esc(s.txid)}" target="_blank" rel="noopener">tx ${esc(s.txid.slice(0,8))}…</a>`:'<span></span>'}</div>`).join('')}</div>`).join('')}).catch(()=>{$('say').textContent='Could not load the drills. Try again shortly.'});
+</script>
+</body></html>

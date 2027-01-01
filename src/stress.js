@@ -597,3 +597,13 @@ export function pack(id) {
   return { ...base, key: res.key || null, funding: res.funding ? { txid: res.funding, raw_url: rawUrl(res.funding) } : null, reuse_accepted: res.reuse_accepted, detected: res.detected,
     steps: (res.steps || []).map((st) => ({ ...st, raw_url: st.txid ? rawUrl(st.txid) : null })) };
 }
+
+/** The restore drills: finished and running rounds with every step, and when the next one starts. */
+export function drillsInfo(limit = 10) {
+  const runs = db.prepare("SELECT id, status, started_at, finished_at, findings, post_id, note FROM stress_runs WHERE kind = 'restore' ORDER BY id DESC LIMIT ?").all(limit);
+  const turn = +store.getState('stress_turn') || 0, last = +store.getState('stress_last') || 0;
+  const ahead = (KINDS.indexOf('restore') - (turn % KINDS.length) + KINDS.length) % KINDS.length;
+  return { agent: AUTHOR.restore, how: HOW.restore, every_hours: cfg.stressEveryMs / 3_600_000, explorer: 'https://mempool.shrincsnet.com',
+    next_at: last ? last + (ahead + 1) * cfg.stressEveryMs : null, running: current?.kind === 'restore',
+    runs: runs.map((r) => ({ ...r, steps: stepsOf(r.id) })) };
+}

@@ -41,7 +41,7 @@ import * as examples from './examples.js';
 import * as jobs from './jobs.js';
 import * as biz from './biz.js';
 import { topicState } from './topics.js';
-import { stressInfo, latestVectors, runById as stressRun, packIndex, pack as stressPack } from './stress.js';
+import { stressInfo, drillsInfo, latestVectors, runById as stressRun, packIndex, pack as stressPack } from './stress.js';
 import { benchSummary, benchBlocks } from './bench.js';
 import { gapsPublic } from './gaps.js';
 import { specWatchPublic } from './specwatch.js';
@@ -293,6 +293,7 @@ const server = http.createServer(async (req, res) => {
     // the research kit: open data, CORS on, for anyone studying SHRINCS
     const open = (body, max = 60) => { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': `public, max-age=${max}` }); return res.end(JSON.stringify(body, null, 1)); };
     if (url.pathname === '/api/lab/reuse') return open(reuse.info(), 30);
+    if (url.pathname === '/api/lab/drills') return open(drillsInfo(), 30);
     if (url.pathname === '/api/lab/drafts') return open(drafts.info(), 120);
     if (url.pathname === '/api/lab/blockspace') { const d = Math.min(32, Math.max(1, parseInt(url.searchParams.get('depth') || '9', 10) || 9)); return open(blockspace.table(d), 3600); }
     if (url.pathname === '/api/lab/crosscheck') return open({ ...(crosscheck.info() || { pending: 'runs a few minutes after a restart' }), files: crosscheck.FILES.map((f) => `/api/lab/crosscheck/${f}`) }, 300);
@@ -772,6 +773,9 @@ const server = http.createServer(async (req, res) => {
     else if (/^\/desk\/?$/.test(path)) path = '/desk.html';
     else if (/^\/reuse\/?$/.test(path)) path = '/reuse.html';
     else if (/^\/blockspace\/?$/.test(path)) path = '/blockspace.html';
+    else if (/^\/crosscheck\/?$/.test(path)) path = '/crosscheck.html';
+    else if (/^\/drills\/?$/.test(path)) path = '/drills.html';
+    else if (/^\/drafts\/?$/.test(path)) path = '/drafts.html';
     else if (/^\/wallets\/?$/.test(path)) path = '/wallets.html';
     else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|news|etchy|jobs|biz|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);

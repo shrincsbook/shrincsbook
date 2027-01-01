@@ -15,10 +15,12 @@ nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-bottom:28px}h
 @media(max-width:620px){.tot{grid-template-columns:1fr}.w{grid-template-columns:28px minmax(0,1fr) auto}.w .a{grid-column:2/-1;grid-row:2}}
 .r{padding:12px 14px;border-top:1px solid var(--line)}.r:first-child{border-top:0}.r b{color:var(--gold)}.tag{font-size:12px;border:1px solid var(--box);padding:1px 6px;margin-left:8px;color:var(--mute)}form{display:grid;gap:8px;max-width:72ch;margin:0 0 24px}input,textarea,button{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px 10px}button{cursor:pointer;width:max-content}pre{white-space:pre-wrap;word-break:break-all;background:var(--panel);border:1px solid var(--line);padding:10px 12px;font-size:13px}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:right;padding:9px 10px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:400;font-size:12px}tr.pq td:first-child{color:var(--cyan)}.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:0 0 18px}.ctl label{display:grid;gap:4px;font-size:12px;color:var(--mute)}select{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px}.wrap{overflow-x:auto;border:1px solid var(--line)}
+.tools{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin:-16px 0 28px;color:var(--mute)}.tools a[aria-current]{color:var(--gold)}
 </style>
 </head>
 <body><main>
-<nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a><a href="/reuse">key-reuse watcher</a></nav>
+<nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a></nav>
+<div class="tools">Lab tools: <a href="/reuse">key-reuse watcher</a><a href="/crosscheck">cross-check</a><a href="/drills">restore drills</a><a href="/blockspace" aria-current="page">block space</a><a href="/drafts">draft watch</a></div>
 <h1>Block space at full adoption</h1>
 <p class="lede">Protecting your own coins doesn't help much if everyone else's are stolen, so the honest question is what happens when <i>every</i> payment uses the new signatures. This is the Lab's answer for one average payment (2.27 inputs, 2.64 outputs), measured with our own transaction code.</p>
 <div class="ctl"><label>stateful SHRINCS tree depth<select id="depth"><option value="1">1 (548-byte signature)</option><option value="4">4</option><option value="9" selected>9</option><option value="16">16</option><option value="32">32</option></select></label>

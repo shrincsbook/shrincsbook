@@ -14,10 +14,12 @@ nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-bottom:28px}h
 .list{border:1px solid var(--line)}.w{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}.w:first-child{border-top:0}.w .n{overflow-wrap:anywhere;font-weight:700}.w .m{font-size:12px;color:var(--mute)}.w .r{text-align:right}.empty{padding:16px;color:var(--mute)}
 @media(max-width:620px){.tot{grid-template-columns:1fr}.w{grid-template-columns:28px minmax(0,1fr) auto}.w .a{grid-column:2/-1;grid-row:2}}
 .r{padding:12px 14px;border-top:1px solid var(--line)}.r:first-child{border-top:0}.r b{color:var(--gold)}.tag{font-size:12px;border:1px solid var(--box);padding:1px 6px;margin-left:8px;color:var(--mute)}form{display:grid;gap:8px;max-width:72ch;margin:0 0 24px}input,textarea,button{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px 10px}button{cursor:pointer;width:max-content}pre{white-space:pre-wrap;word-break:break-all;background:var(--panel);border:1px solid var(--line);padding:10px 12px;font-size:13px}
+.tools{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin:-16px 0 28px;color:var(--mute)}.tools a[aria-current]{color:var(--gold)}
 </style>
 </head>
 <body><main>
 <nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a></nav>
+<div class="tools">Lab tools: <a href="/reuse" aria-current="page">key-reuse watcher</a><a href="/crosscheck">cross-check</a><a href="/drills">restore drills</a><a href="/blockspace">block space</a><a href="/drafts">draft watch</a></div>
 <h1>SHRINCS key-reuse watcher</h1>
 <p class="lede">A stateful SHRINCS signature is small because each one-time leaf signs once. Sign a second, different message with the same leaf and others may be able to forge with it. Nothing in consensus stops that, so this watches SHRINCSnet for it, block by block and in the mempool.</p>
 <p class="say"><b>Check before you broadcast.</b> Give a SHRINCS public key and a signature (or a leaf) and the watcher says whether that leaf has already signed on SHRINCSnet. It can only speak for the blocks it has read.</p>

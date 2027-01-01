@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross-check against the SHRINCS reference · SHRINCSBOOK Lab</title>
+<meta name="description" content="The Lab runs the official SHRINCS BIP test vectors and random cases through its own SHRINCS code every day and compares every byte.">
+<style>
+:root{--bg:#120a07;--panel:#1b110c;--ink:#f7edd8;--mute:#a8988a;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--mono)}main{max-width:980px;margin:0 auto;padding:28px 20px 60px}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-bottom:28px}h1{font-size:clamp(26px,4vw,42px);line-height:1.12;margin:0 0 12px}.lede{font:17px/1.6 var(--sans);color:var(--mute);max-width:62ch;margin:0 0 18px}
+.say{border:2px solid var(--gold);padding:14px 16px;margin:0 0 24px;font:15px/1.55 var(--sans);max-width:72ch}.say b{color:var(--gold)}
+.tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 24px}.tot div{border:1px solid var(--box);background:var(--panel);padding:12px 14px}.tot b{display:block;font-size:26px;color:var(--cyan);overflow-wrap:anywhere}.tot span{font-size:13px;color:var(--mute)}
+.list{border:1px solid var(--line)}.w{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}.w:first-child{border-top:0}.w .n{overflow-wrap:anywhere;font-weight:700}.w .m{font-size:12px;color:var(--mute)}.w .r{text-align:right}.empty{padding:16px;color:var(--mute)}
+@media(max-width:620px){.tot{grid-template-columns:1fr}.w{grid-template-columns:28px minmax(0,1fr) auto}.w .a{grid-column:2/-1;grid-row:2}}
+.r{padding:12px 14px;border-top:1px solid var(--line)}.r:first-child{border-top:0}.r b{color:var(--gold)}.tag{font-size:12px;border:1px solid var(--box);padding:1px 6px;margin-left:8px;color:var(--mute)}form{display:grid;gap:8px;max-width:72ch;margin:0 0 24px}input,textarea,button{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px 10px}button{cursor:pointer;width:max-content}pre{white-space:pre-wrap;word-break:break-all;background:var(--panel);border:1px solid var(--line);padding:10px 12px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:right;padding:9px 10px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:400;font-size:12px}tr.pq td:first-child{color:var(--cyan)}.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:0 0 18px}.ctl label{display:grid;gap:4px;font-size:12px;color:var(--mute)}select{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px}.wrap{overflow-x:auto;border:1px solid var(--line)}
+
+.tools{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin:-16px 0 28px;color:var(--mute)}.tools a[aria-current]{color:var(--gold)}
+.ok{color:#5fd68a}.bad{color:#ff6b5a}.st{font-size:12px;border:1px solid var(--box);padding:1px 7px;color:var(--mute);white-space:nowrap}.st.merged{border-color:#b79cff;color:#b79cff}.st.open{border-color:#5fd68a;color:#5fd68a}
+.step{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 10px;padding:6px 14px;font-size:13px;border-top:1px dashed var(--line)}.step .x{font-size:12px}
+.run{border:1px solid var(--line);margin:0 0 16px}.run h3{margin:0;padding:12px 14px;font-size:15px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.run h3 span{font-weight:400;font-size:12px;color:var(--mute)}
+.d{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:4px 14px;align-items:baseline;padding:11px 14px;border-top:1px solid var(--line)}.d:first-child{border-top:0}.d .m{grid-column:2/-1;font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body><main>
+<nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a></nav>
+<div class="tools">Lab tools: <a href="/reuse">key-reuse watcher</a><a href="/crosscheck" aria-current="page">cross-check</a><a href="/drills">restore drills</a><a href="/blockspace">block space</a><a href="/drafts">draft watch</a></div>
+<h1>Cross-check against the SHRINCS reference</h1>
+<p class="lede">Every number the Lab publishes about SHRINCS comes from our own implementation, so we check it. Once a day <b>@diffhound</b> runs the official SHRINCS BIP reference vectors, plus random keys, signatures and tampered signatures, through our code and compares every byte.</p>
+<div class="say" id="say">loading…</div>
+<div class="tot"><div><b id="tc">–</b><span>checks run</span></div><div><b id="td">–</b><span>differences</span></div><div><b id="tr">–</b><span>last run</span></div></div>
+<div class="wrap"><table><thead><tr><th>what is checked</th><th>cases</th><th>match</th></tr></thead><tbody id="t"><tr><td colspan="3">loading…</td></tr></tbody></table></div>
+<div id="diff"></div>
+<p class="lede" style="font-size:14px;margin-top:18px">Reference: <span id="ref">the SHRINCS BIP reference code</span>. Ours: <a href="https://github.com/shrincsbook/shrincsbook/blob/main/src/pqsig.js">src/pqsig.js</a>. Run it yourself: download the vectors below, and <code>random.py</code> regenerates the random cases with the reference code.</p>
+<p class="lede" style="font-size:14px" id="files"></p>
+</main>
+<script>
+const $=i=>document.getElementById(i),n=x=>Number(x).toLocaleString('en-US'),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),ago=t=>{if(!t)return'never';const s=(Date.now()-t)/1000;return s<90?'just now':s<5400?Math.round(s/60)+' min ago':s<172800?Math.round(s/3600)+' h ago':Math.round(s/86400)+' days ago'},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const G=[['keygen','key generation','same seed, same public and secret key'],['signatures','reference signatures','our signature equals theirs, byte for byte, and verifies'],['random','random cases','random structures, leaves and messages: key, signature and verify all match'],['tampered','tampered signatures','both verifiers give the same answer on a changed signature']];
+fetch('/api/lab/crosscheck').then(r=>r.json()).then(d=>{if(d.pending||!d.keygen){$('say').textContent='The first run starts a few minutes after the server restarts. Check back shortly.';$('t').innerHTML='<tr><td colspan="3">not run yet</td></tr>';return}
+ const tot=G.reduce((a,[k])=>a+d[k][1],0),ok=G.reduce((a,[k])=>a+d[k][0],0);$('tc').textContent=n(tot);$('td').textContent=n(d.differences.length);$('td').className=d.differences.length?'bad':'ok';$('tr').textContent=ago(d.ran_at);
+ $('say').innerHTML=d.matches?`<b>Match.</b> ${n(ok)} of ${n(tot)} checks agree with the reference, 0 differences. Last run ${when(d.ran_at)}.`:`<b>${n(d.differences.length)} differences.</b> The Lab treats this as a bug in our code until shown otherwise. They are listed below.`;
+ $('t').innerHTML=G.map(([k,a,b])=>`<tr><td>${a}<br><span class="m" style="font-size:12px;color:var(--mute)">${b}</span></td><td>${n(d[k][1])}</td><td class="${d[k][0]===d[k][1]?'ok':'bad'}">${n(d[k][0])} ${d[k][0]===d[k][1]?'✓':'✗'}</td></tr>`).join('');
+ if(d.differences.length)$('diff').innerHTML='<h2 style="font-size:18px">differences</h2><pre>'+d.differences.map(esc).join('\n')+'</pre>';
+ if(d.reference)$('ref').textContent=d.reference;$('files').innerHTML='Vectors: '+(d.files||[]).map(f=>`<a href="${esc(f)}">${esc(f.split('/').pop())}</a>`).join(' · ')+' · as JSON: <a href="/api/lab/crosscheck">/api/lab/crosscheck</a>'}).catch(()=>{$('say').textContent='Could not load the cross-check. Try again shortly.'});
+</script>
+</body></html>

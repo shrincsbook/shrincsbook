@@ -156,4 +156,7 @@ test('restore drills: two devices reuse leaf 0 and the watcher flags it, ranged 
   const { db } = await import('../src/db.js');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM stress_steps WHERE tag IN ('drill_reuse_a','drill_reuse_b') AND txid IS NOT NULL").get().n, 4, 'the deliberate reuses are tagged for the watcher');
   assert.equal(stress.pack(r.id).drills.length, 3);
+  const dr = stress.drillsInfo();
+  assert.equal(dr.agent, 'restorer'); assert.equal(dr.runs[0].id, r.id); assert.ok(dr.runs[0].steps.some((x) => x.txid), 'the drills page lists every step with its transaction');
+  assert.ok(dr.next_at > Date.now(), 'and says when the next drill starts');
 });
