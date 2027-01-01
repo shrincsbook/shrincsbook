@@ -65,7 +65,7 @@ export function record(tx, height = null, now = Date.now()) {
   return found;
 }
 /** Our own wallet-memory drill reuses a leaf on purpose: its transactions are in the stress lab's steps. */
-const ours = (txids) => { try { const q = db.prepare("SELECT 1 FROM stress_steps WHERE txid = ? AND tag IN ('first_spend','naive_reuse')"); return txids.every((t) => q.get(t)); } catch { return false; } };
+const ours = (txids) => { try { const q = db.prepare("SELECT 1 FROM stress_steps WHERE txid = ? AND tag IN ('first_spend','naive_reuse','drill_reuse_a','drill_reuse_b')"); return txids.every((t) => q.get(t)); } catch { return false; } };
 export function uses(key, lh, li) { return db.prepare('SELECT txid, vin, height, seen_at FROM shrincs_leaves WHERE key = ? AND lh = ? AND li = ? ORDER BY seen_at').all(key, lh, li); }
 
 async function flag(f, { post } = {}) {

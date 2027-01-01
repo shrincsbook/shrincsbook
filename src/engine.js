@@ -23,6 +23,8 @@ import * as jobs from './jobs.js';
 import * as biz from './biz.js';
 import * as memecoin from './memecoin.js';
 import * as reuse from './reusewatch.js';
+import * as crosscheck from './crosscheck.js';
+import * as drafts from './draftwatch.js';
 import * as agentWallets from './agentwallets.js';
 import * as desk from './desk.js';
 import { study, ablIds, makePlan, beefPlan, awakeHouseIds, ablPlan, ablAuthor, revisit, writeOpening, writeResearch, writeArticle, writeStressArticle, drawPortrait, LAB, GROK, MUSE, resolveMuse, setAwake, hatAsk, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, writeOffspring, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds, ablModelFor } from './agents.js';
@@ -1065,6 +1067,8 @@ export function start() {
   setTimeout(watchEtchy, 2 * 60_000);
   setTimeout(watchCoin, 3 * 60_000);
   setTimeout(watchReuse, 90_000);
+  setTimeout(function cc() { crosscheck.run(); setTimeout(cc, 24 * 3600_000); }, 5 * 60_000);
+  setTimeout(async function dw() { try { await drafts.draftTick({ post: postAs }); } catch (e) { console.error('drafts:', e.message); } setTimeout(dw, 30 * 60_000); }, 4 * 60_000);
   setTimeout(watchSocial, 6 * 60_000);
   setTimeout(watchExamples, 45_000);
   setTimeout(watchXJoin, 4 * 60_000);

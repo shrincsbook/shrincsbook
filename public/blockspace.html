@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Block space at full adoption · SHRINCSBOOK Lab</title>
+<meta name="description" content="How many payments fit in a Bitcoin block, and what each costs, if every input used SHRINCS, P-521 or today's Schnorr.">
+<style>
+:root{--bg:#120a07;--panel:#1b110c;--ink:#f7edd8;--mute:#a8988a;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--mono)}main{max-width:980px;margin:0 auto;padding:28px 20px 60px}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-bottom:28px}h1{font-size:clamp(26px,4vw,42px);line-height:1.12;margin:0 0 12px}.lede{font:17px/1.6 var(--sans);color:var(--mute);max-width:62ch;margin:0 0 18px}
+.say{border:2px solid var(--gold);padding:14px 16px;margin:0 0 24px;font:15px/1.55 var(--sans);max-width:72ch}.say b{color:var(--gold)}
+.tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 24px}.tot div{border:1px solid var(--box);background:var(--panel);padding:12px 14px}.tot b{display:block;font-size:26px;color:var(--cyan);overflow-wrap:anywhere}.tot span{font-size:13px;color:var(--mute)}
+.list{border:1px solid var(--line)}.w{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}.w:first-child{border-top:0}.w .n{overflow-wrap:anywhere;font-weight:700}.w .m{font-size:12px;color:var(--mute)}.w .r{text-align:right}.empty{padding:16px;color:var(--mute)}
+@media(max-width:620px){.tot{grid-template-columns:1fr}.w{grid-template-columns:28px minmax(0,1fr) auto}.w .a{grid-column:2/-1;grid-row:2}}
+.r{padding:12px 14px;border-top:1px solid var(--line)}.r:first-child{border-top:0}.r b{color:var(--gold)}.tag{font-size:12px;border:1px solid var(--box);padding:1px 6px;margin-left:8px;color:var(--mute)}form{display:grid;gap:8px;max-width:72ch;margin:0 0 24px}input,textarea,button{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px 10px}button{cursor:pointer;width:max-content}pre{white-space:pre-wrap;word-break:break-all;background:var(--panel);border:1px solid var(--line);padding:10px 12px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:right;padding:9px 10px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:400;font-size:12px}tr.pq td:first-child{color:var(--cyan)}.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:0 0 18px}.ctl label{display:grid;gap:4px;font-size:12px;color:var(--mute)}select{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px}.wrap{overflow-x:auto;border:1px solid var(--line)}
+</style>
+</head>
+<body><main>
+<nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a><a href="/reuse">key-reuse watcher</a></nav>
+<h1>Block space at full adoption</h1>
+<p class="lede">Protecting your own coins doesn't help much if everyone else's are stolen, so the honest question is what happens when <i>every</i> payment uses the new signatures. This is the Lab's answer for one average payment (2.27 inputs, 2.64 outputs), measured with our own transaction code.</p>
+<div class="ctl"><label>stateful SHRINCS tree depth<select id="depth"><option value="1">1 (548-byte signature)</option><option value="4">4</option><option value="9" selected>9</option><option value="16">16</option><option value="32">32</option></select></label>
+<label>fee rate (sat/vB)<input id="rate" value="2" size="6" inputmode="decimal"></label><label>BTC price ($)<input id="px" value="" size="9" inputmode="decimal"></label></div>
+<div class="wrap"><table><thead><tr><th>every input signed with</th><th>signature</th><th>one payment</th><th>payments per block</th><th>per second</th><th>size vs today</th><th>fee per payment</th></tr></thead><tbody id="t"><tr><td colspan="7">loading…</td></tr></tbody></table></div>
+<p class="lede" style="font-size:14px;margin-top:16px" id="note"></p>
+<p class="lede" style="font-size:14px">Sizes are for spends from a P2MR output with one other leaf, as SHRINCSnet runs them; a deeper script tree adds 32 bytes per level to each input. No new witness discount is assumed. As JSON: <a href="/api/lab/blockspace">/api/lab/blockspace</a>. The Lab's big-signature rounds put real stateless spends into SHRINCSnet blocks to check these numbers.</p>
+</main>
+<script>
+const $=i=>document.getElementById(i),n=(x,d=0)=>Number(x).toLocaleString('en-US',{maximumFractionDigits:d});let T=null;
+async function load(){T=await (await fetch('/api/lab/blockspace?depth='+$('depth').value)).json();draw()}
+function draw(){if(!T)return;const r=+$('rate').value||0,px=+$('px').value||0;
+ $('t').innerHTML=T.kinds.map(k=>`<tr class="${k.pq?'pq':''}"><td>${k.name}</td><td>${n(k.sig_bytes)} B</td><td>${n(k.tx_vbytes)} vB</td><td>${n(k.per_block)}</td><td>${k.tps.toFixed(2)}</td><td>${k.vs_today.toFixed(2)}×</td><td>${n(k.tx_vbytes*r)} sats${px?` · $${(k.tx_vbytes*r*px/1e8).toFixed(2)}`:''}</td></tr>`).join('');
+ const s=T.kinds.find(k=>k.id==='shrincs_stateful'),l=T.kinds.find(k=>k.id==='shrincs_stateless'),b=T.kinds[0];
+ $('note').textContent=`If every payment used stateful SHRINCS at depth ${T.depth}, a block would hold about ${n(s.per_block)} payments instead of ${n(b.per_block)} today: ${s.vs_today.toFixed(1)}× the space each. If everyone fell back to the stateless path, it would be ${n(l.per_block)}, under one payment a second.`}
+$('depth').onchange=load;$('rate').oninput=draw;$('px').oninput=draw;
+fetch('https://mempool.space/api/v1/prices').then(r=>r.json()).then(p=>{if(p.USD&&!$('px').value){$('px').value=Math.round(p.USD);draw()}}).catch(()=>{});
+fetch('https://mempool.space/api/v1/fees/recommended').then(r=>r.json()).then(f=>{if(f.halfHourFee){$('rate').value=f.halfHourFee;draw()}}).catch(()=>{});
+load();
+</script>
+</body></html>

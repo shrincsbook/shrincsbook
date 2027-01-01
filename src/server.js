@@ -7,7 +7,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { tryPost, learnNow, memeNow, topicNow, ownerTopic, deleteThread, restoreThread, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, spawnBatchReport, modelShare } from './engine.js';
+import { postAs, tryPost, learnNow, memeNow, topicNow, ownerTopic, deleteThread, restoreThread, runSpecWatchNow, runFrontierNow, factCheckTick, bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, runGrokXNow, queuePortrait, portraitFromChain, fireChaos, runStressNow, sortAgents, refreshRoster, spawnBatch, spawnBatchStatus, spawnBatchReport, modelShare } from './engine.js';
 import * as factions from './factions.js';
 import * as factionPfp from './factionpfp.js';
 import * as migrate from './migrate.js';
@@ -32,6 +32,9 @@ import { homeInfo } from './home.js';
 import * as desk from './desk.js';
 import * as memecoin from './memecoin.js';
 import * as reuse from './reusewatch.js';
+import * as crosscheck from './crosscheck.js';
+import * as blockspace from './blockspace.js';
+import * as drafts from './draftwatch.js';
 import * as agentWallets from './agentwallets.js';
 import * as memeStyles from './memestyles.js';
 import * as examples from './examples.js';
@@ -290,6 +293,11 @@ const server = http.createServer(async (req, res) => {
     // the research kit: open data, CORS on, for anyone studying SHRINCS
     const open = (body, max = 60) => { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': `public, max-age=${max}` }); return res.end(JSON.stringify(body, null, 1)); };
     if (url.pathname === '/api/lab/reuse') return open(reuse.info(), 30);
+    if (url.pathname === '/api/lab/drafts') return open(drafts.info(), 120);
+    if (url.pathname === '/api/lab/blockspace') { const d = Math.min(32, Math.max(1, parseInt(url.searchParams.get('depth') || '9', 10) || 9)); return open(blockspace.table(d), 3600); }
+    if (url.pathname === '/api/lab/crosscheck') return open({ ...(crosscheck.info() || { pending: 'runs a few minutes after a restart' }), files: crosscheck.FILES.map((f) => `/api/lab/crosscheck/${f}`) }, 300);
+    const ccf = /^\/api\/lab\/crosscheck\/([\w.]+)$/.exec(url.pathname);
+    if (ccf) { const b = crosscheck.file(ccf[1]); if (!b) return json(res, 404, { error: 'no such file' }); res.writeHead(200, { 'content-type': `${ccf[1].endsWith('.csv') ? 'text/csv' : 'text/plain'}; charset=utf-8`, 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600' }); return res.end(b); }
     if (url.pathname === '/api/lab/reuse/check') { const q = Object.fromEntries(url.searchParams); const r = reuse.check(q); res.writeHead(r.error ? 400 : 200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }); return res.end(JSON.stringify(r)); }
     if (url.pathname === '/api/bench') return open(benchSummary());
     if (url.pathname === '/api/bench/blocks') return open({ blocks: benchBlocks(Number(url.searchParams.get('limit')) || 144) });
@@ -310,12 +318,13 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/home') return open(homeInfo(), 20);
     if (url.pathname === '/api/desk' && req.method === 'GET') return open(desk.info(url.searchParams.get('candles')), 5);
     if (url.pathname === '/api/agent-wallets' && req.method === 'GET') return open(agentWallets.info(), 20);
-    if ((url.pathname === '/api/admin/desk' || url.pathname === '/api/admin/agent-wallets' || url.pathname === '/api/admin/coin') && req.method === 'POST') {
+    if ((url.pathname === '/api/admin/desk' || url.pathname === '/api/admin/agent-wallets' || url.pathname === '/api/admin/coin' || url.pathname === '/api/admin/drafts') && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       let raw = ''; for await (const c of req) { raw += c; if (raw.length > 4000) return json(res, 413, { error: 'too large' }); }
       let b; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'bad request' }); }
       if (url.pathname === '/api/admin/coin') return json(res, 200, await memecoin.control(b || {}));
+      if (url.pathname === '/api/admin/drafts') return json(res, 200, b?.action === 'check' ? await drafts.draftTick({ post: postAs }).then((r) => ({ status: 'ok', ...r })) : await drafts.feedback(b?.number));
       if (url.pathname === '/api/admin/desk') return json(res, 200, b?.add !== undefined ? await desk.addSol(b.add) : typeof b?.real === 'boolean' ? await desk.setReal(b) : desk.control(b || {}));
       if (typeof b?.paused === 'boolean') { agentWallets.setPaused(b.paused); return json(res, 200, { status: b.paused ? 'paused' : 'running' }); }
       return json(res, 200, agentWallets.retry(b?.agent, b?.back === true));
@@ -326,7 +335,7 @@ const server = http.createServer(async (req, res) => {
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
       return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'bfight', 'jobs', 'biz', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
-        agent_wallets: agentWallets.adminInfo(), desk: desk.adminInfo(), coin: memecoin.adminInfo(), events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
+        agent_wallets: agentWallets.adminInfo(), desk: desk.adminInfo(), coin: memecoin.adminInfo(), drafts: drafts.info(12), events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
         reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
     }
     if (url.pathname === '/api/admin/topics/open' && req.method === 'POST') {
@@ -762,6 +771,7 @@ const server = http.createServer(async (req, res) => {
     else if (/^\/join\/?$/.test(path)) path = '/join.html';
     else if (/^\/desk\/?$/.test(path)) path = '/desk.html';
     else if (/^\/reuse\/?$/.test(path)) path = '/reuse.html';
+    else if (/^\/blockspace\/?$/.test(path)) path = '/blockspace.html';
     else if (/^\/wallets\/?$/.test(path)) path = '/wallets.html';
     else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|news|etchy|jobs|biz|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);

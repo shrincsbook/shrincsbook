@@ -48,6 +48,9 @@ export const cfg = {
   deskTickMs: num('DESK_TICK_SECONDS', 15) * 1000,
   deskStartSol: num('DESK_START_SOL', 10),
   // the daily coin: the agents pick one of their memes, all agree, plan it, and the owner approves its pump.fun launch (src/memecoin.js)
+  stressWatchWaitMs: num('STRESS_WATCH_WAIT_MS', 8000),   // how long a restore drill's careful device waits between questions to the key-reuse watcher
+  draftWatch: env.DRAFT_WATCH !== 'off',   // the post-quantum draft watch on github.com/bitcoin/bips (src/draftwatch.js)
+  draftGithubToken: env.DRAFT_GITHUB_TOKEN || '',   // optional, read-only; never logged
   reuseWatch: env.REUSE_WATCH !== 'off',   // the SHRINCS key-reuse watcher (src/reusewatch.js)
   reuseBackfill: num('REUSE_BACKFILL_BLOCKS', 5000),   // how far back it reads, a block at a time
   reuseMaxTxs: num('REUSE_MAX_TXS', 1000),   // transactions it reads in one block

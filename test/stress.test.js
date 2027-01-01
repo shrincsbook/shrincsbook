@@ -132,3 +132,28 @@ test('refusals only count in a round where the honest spend went through', async
   const p = (id) => stress.packIndex().find((x) => x.round === id); assert.equal(p(good).not_counted, undefined); assert.equal(p(bad).not_counted, true); assert.equal(p(bad).findings, 0);
   assert.match(stress.pack(bad).not_counted, /honest spend/); assert.equal(stress.pack(good).not_counted, undefined);
 });
+
+test('restore drills: two devices reuse leaf 0 and the watcher flags it, ranged devices never clash, a power cut reuses leaf 12, the careful ones do not', async () => {
+  const L = await stress.stressKey('lab/0'), { leafOf } = await import('../src/reusewatch.js'), { splitSig } = await import('../src/pqsig.js');
+  const coin = { txid: 'ff'.repeat(32), vout: 0, value: 600_000, status: { confirmed: true } };
+  const sent = explorer({ coins: (a) => (a === L.address ? [coin] : []), accept: () => true });
+  const runId = Number(stress.stressInfo().runs[0].id) + 1, M = await stress.stressKey(`restore/${runId}`, [SHAPE_BALANCED, 4]);
+  cfg.stressWatchWaitMs = 1;
+  // a stand-in watcher that reads what was broadcast, as the real one reads the mempool
+  stress.setWatcher(async (key, lh, li) => {
+    const uses = sent.slice(1).map((s) => parseTx(s.hex, [{}])).filter((t) => t.vin[0].witness[1] === M.p2mr.script.toString('hex')).filter((t) => leafOf(splitSig(Buffer.from(t.vin[0].witness[0], 'hex')).sig)?.li === li);
+    assert.equal(key.toString('hex'), M.pub.toString('hex')); return { used: uses.length > 0, uses };
+  });
+  const r = await stress.stressTick({ force: 'restore' });
+  assert.equal(r.status, 'done', r.error);
+  const res = stress.runById(r.id).result, leaf = (s) => res.steps.find((x) => x.step === s).leaf;
+  assert.equal(leaf('device_a'), 0); assert.equal(leaf('device_b_naive'), 0); assert.equal(leaf('device_b_careful'), 1, 'the careful device asked and took the next free leaf');
+  assert.equal(leaf('range_a'), 4); assert.equal(leaf('range_b'), 8);
+  assert.equal(leaf('power_before'), 12); assert.equal(leaf('power_naive'), 12); assert.equal(leaf('power_careful'), 14);
+  assert.equal(res.watcher_caught, 2); assert.equal(res.watcher_missed, 0); assert.deepEqual(res.findings, []);
+  assert.equal(res.drills.length, 3); assert.equal(res.drills[1].result, 'no reuse, no coordination');
+  assert.equal(sent.length, 1 + 1 + 7, 'the lab pays, the test key is funded, seven spends');
+  const { db } = await import('../src/db.js');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM stress_steps WHERE tag IN ('drill_reuse_a','drill_reuse_b') AND txid IS NOT NULL").get().n, 4, 'the deliberate reuses are tagged for the watcher');
+  assert.equal(stress.pack(r.id).drills.length, 3);
+});

@@ -3,6 +3,7 @@
 //   cross    re-verify the SHRINCS spends other people put on chain with our own verifier, and publish fresh test vectors
 //   bigsig   a burst of stateless (5,777-byte) signatures at a low fee rate, to measure what the backup path costs in blockspace
 //   memory   a wallet that loses its state: a naive restore reuses a one-time key; a careful one checks the chain or falls back
+//   restore  the restore drills: two devices on one seed, per-device leaf ranges, and a power cut mid-sign; the careful devices ask the key-reuse watcher
 // Every round is small, pays a low fee rate (below the launchpad's paint), and is written up as a Lab article with its transactions.
 import crypto from 'node:crypto';
 import { Worker } from 'node:worker_threads';
@@ -15,7 +16,7 @@ import { p2mrForKey, p2mrAddress, p2mrSighash, serializeTx, opReturn, leafHash, 
 
 db.exec(`CREATE TABLE IF NOT EXISTS stress_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, status TEXT NOT NULL,
   started_at INTEGER NOT NULL, finished_at INTEGER, result TEXT, findings INTEGER NOT NULL DEFAULT 0, post_id INTEGER, note TEXT)`);
-export const KINDS = ['breakit', 'cross', 'bigsig', 'memory'];
+export const KINDS = ['breakit', 'cross', 'bigsig', 'memory', 'restore'];
 db.exec(`CREATE TABLE IF NOT EXISTS stress_steps (id INTEGER PRIMARY KEY AUTOINCREMENT, run INTEGER NOT NULL, at INTEGER NOT NULL, agent TEXT NOT NULL,
   text TEXT NOT NULL, ok INTEGER, txid TEXT, tag TEXT)`);
 db.exec('CREATE INDEX IF NOT EXISTS stress_steps_run ON stress_steps (run, id)');
@@ -29,8 +30,8 @@ function step(text, { ok = null, txid = null, tag = null } = {}) {
   if (id % 500 === 0) db.prepare('DELETE FROM stress_steps WHERE id <= ?').run(id - 5000);
   stressBus.emit('step', { id, ...e });
 }
-export const AUTHOR = { breakit: 'cipherwright', cross: 'cipherwright', bigsig: 'blockwonk', memory: 'keysmith' };
-const TITLE = { breakit: 'break-it test', cross: 'cross-check', bigsig: 'big-signature test', memory: 'wallet memory test' };
+export const AUTHOR = { breakit: 'cipherwright', cross: 'cipherwright', bigsig: 'blockwonk', memory: 'keysmith', restore: 'keysmith' };
+const TITLE = { breakit: 'break-it test', cross: 'cross-check', bigsig: 'big-signature test', memory: 'wallet memory test', restore: 'restore drills' };
 const now = () => Date.now();
 const LATER = Symbol('later');
 const SEQ = 0xfffffffd;
@@ -391,8 +392,71 @@ async function memory(run) {
   txs: [{ label: 'funding', txid: fund.s.txid }, ...steps.filter((s) => s.txid && s.result === 'accepted').map((s) => ({ label: s.step.replace(/_/g, ' '), txid: s.txid }))] };
 }
 
+// ---------- 5. restore drills: the ways real wallets lose track of their one-time leaves ----------
+// Three drills on one fresh test key with 16 leaves. The naive version of each is what a wallet does without a safety net;
+// the careful version asks the key-reuse watcher (/api/lab/reuse/check) before it signs, or never needs to. Every reuse here
+// is deliberate, on test coins, and tagged so the watcher files it as ours.
+export let askWatcher = async (key, lh, li) => { const { check } = await import('./reusewatch.js'); return check({ key: key.toString('hex'), lh, li }); };
+export function setWatcher(fn) { askWatcher = fn; }
+async function restore(run) {
+  const L = await labKey(), coins = await funds(L, 240_000);
+  if (!coins) return LATER;
+  const M = await stressKey(`restore/${run.id}`, [SHAPE_BALANCED, 4]), COINS = 8, lh = FXMSS_HEIGHT - 4;
+  const fund = await labSpend(L, coins, Array.from({ length: COINS }, () => ({ value: 25_000, script: M.p2mr.spk })), 'restore');
+  const f = await broadcast(fund.s.hex);
+  step(`a fresh test key with 16 one-time leaves gets ${COINS} coins → ${f.ok ? 'funded' : `refused (${why(f.reason)})`}`, { ok: f.ok, txid: f.ok ? fund.s.txid : null, tag: 'fund' });
+  if (!f.ok) throw new Error(`funding the test key was refused: ${f.reason}`);
+  let vout = 0; const steps = [], drills = [];
+  const spend = async (ctr, label, what, tag) => {
+    const v = vout++, tx = { version: 2, locktime: 0, ins: [{ txid: fund.s.txid, vout: v, sequence: SEQ }], outs: [{ value: 0, script: L.p2mr.spk }, { value: 0, script: opReturn(Buffer.from(`SHRINCSBOOK:STRESS:restore:${label}`)) }] };
+    tx.outs[0].value = 25_000 - Math.ceil(vsizeOf(tx, M, [sigLen(M.structure, ctr)]) * cfg.stressFeeRate) - 50;
+    const { sig } = await signInput(M, tx, [{ value: 25_000, spk: M.p2mr.spk }], 0, { ctr });
+    const s = serializeTx(tx, [[sig, M.p2mr.script, M.p2mr.control]]), r = await broadcast(s.hex);
+    steps.push({ step: label, what, leaf: ctr, result: r.ok ? 'accepted' : 'rejected', reason: r.ok ? null : r.reason, txid: s.txid });
+    step(`${what} → ${r.ok ? 'accepted' : `refused (${why(r.reason)})`}`, { ok: r.ok, txid: r.ok ? s.txid : null, tag });
+    await sleep(400); return r.ok ? s.txid : null;
+  };
+  // the watcher reads the mempool every 20 seconds: a careful device asks, and waits a little for an answer it trusts
+  const seen = async (li, n = 2, tries = 8) => { for (let i = 0; i < tries; i++) { try { const a = await askWatcher(M.pub, lh, li); if ((a.uses || []).length >= n) return a; } catch {} await sleep(cfg.stressWatchWaitMs); } return null; };
+  const freeLeaf = async (from) => { for (let li = from; li < 16; li++) { const a = await askWatcher(M.pub, lh, li).catch(() => null); if (a && !a.used) return li; } return null; };
+
+  // drill 1: two devices on one seed, each with its own counter
+  step('drill 1: two devices share one seed. each keeps its own counter, and neither knows about the other', { tag: 'drill' });
+  await spend(0, 'device_a', 'device A signs with leaf 0', 'drill_reuse_a');
+  await spend(0, 'device_b_naive', 'a naive device B also thinks leaf 0 is free and signs with it', 'drill_reuse_b');
+  const w1 = await seen(0);
+  step(w1 ? `the watcher flags leaf 0: ${w1.uses.length} spends` : 'the watcher had not seen both spends yet', { ok: Boolean(w1), tag: 'watch' });
+  const next = await freeLeaf(1);
+  await spend(next ?? 1, 'device_b_careful', `a careful device B asks the watcher first, hears leaf 0 is taken, and signs with leaf ${next ?? 1}`, 'careful');
+  drills.push({ drill: 'two devices, one seed', naive: 'reused leaf 0', careful: `asked the watcher, used leaf ${next ?? 1}`, watcher_saw_reuse: Boolean(w1) });
+
+  // drill 2: per-device leaf ranges, the idea behind the recovery-subaccount draft: no coordination needed
+  step('drill 2: the same two devices, but each owns its own range of leaves: A takes 4 to 7, B takes 8 to 11', { tag: 'drill' });
+  await spend(4, 'range_a', 'device A signs with leaf 4, from its own range', 'range');
+  await spend(8, 'range_b', 'device B signs at the same moment with leaf 8, from its own range', 'range');
+  const w2a = await seen(4, 1), w2b = await seen(8, 1), clash = [w2a, w2b].some((x) => x && x.uses.length > 1);
+  step(clash ? 'a clash: one of the ranged leaves shows two spends' : 'no clash: each leaf signed once, and nobody had to ask anybody', { ok: !clash, tag: 'watch' });
+  drills.push({ drill: 'per-device leaf ranges', result: clash ? 'clash' : 'no reuse, no coordination', watcher_saw_both: Boolean(w2a && w2b) });
+
+  // drill 3: power cut mid-sign. the naive device saves its counter after signing, the careful one before
+  step('drill 3: a power cut. the host already sent the signature for leaf 12, but the device died before it saved its counter', { tag: 'drill' });
+  await spend(12, 'power_before', 'leaf 12 signs a payment and the host broadcasts it. the device loses power before writing counter = 13', 'drill_reuse_a');
+  await spend(12, 'power_naive', 'back on, the naive device still reads counter 12 and signs a new payment with leaf 12', 'drill_reuse_b');
+  const w3 = await seen(12);
+  step(w3 ? 'the watcher flags leaf 12 too' : 'the watcher had not seen leaf 12 twice yet', { ok: Boolean(w3), tag: 'watch' });
+  await spend(14, 'power_careful', 'a careful device writes the counter before it signs: after the same power cut it skips leaf 13 and signs with 14. a leaf is wasted, none is reused', 'careful');
+  drills.push({ drill: 'power cut mid-sign', naive: 'reused leaf 12', careful: 'saved the counter first: one leaf wasted, none reused', watcher_saw_reuse: Boolean(w3) });
+
+  const findings = [];
+  if (clash) findings.push('two devices with separate leaf ranges still produced a reuse: check how the ranges were assigned');
+  if (steps.some((s) => s.step.endsWith('_naive') && s.result === 'rejected')) findings.push('the network refused a reused one-time leaf, which we did not expect: nodes do not track leaves');
+  return { done: true, result: { steps, drills, key: { structure: 'balanced, depth 4 (16 one-time leaves)', address: M.address }, funding: fund.s.txid, findings,
+    watcher_caught: [w1, w3].filter(Boolean).length, watcher_missed: [w1, w3].filter((x) => !x).length },
+  txs: [{ label: 'funding', txid: fund.s.txid }, ...steps.filter((s) => s.txid && s.result === 'accepted').map((s) => ({ label: s.step.replace(/_/g, ' '), txid: s.txid }))] };
+}
+
 // ---------- the schedule ----------
-const RUNNERS = { breakit: breakIt, cross: crossCheck, bigsig: bigSig, memory };
+const RUNNERS = { breakit: breakIt, cross: crossCheck, bigsig: bigSig, memory, restore };
 const getRun = (id) => db.prepare('SELECT * FROM stress_runs WHERE id = ?').get(id);
 export const runById = (id) => { const r = getRun(id); return r ? { ...r, result: JSON.parse(r.result || '{}') } : null; };
 let busy = false;
@@ -501,6 +565,7 @@ const HOW = {
   cross: 'Signatures other teams put on SHRINCSnet, re-checked with our verifier, plus fresh SHRINCS test vectors (seed, structure, counter, message, public key, signature). Recompute each public key and signature from the seed and compare byte for byte; a vector your implementation disagrees with is worth reporting.',
   bigsig: 'A burst of stateless SHRINCS spends (5,777-byte signatures) at a low fee rate. Every transaction is listed with its weight; raw_url gets the hex. Use them to measure verification time and block weight in your own node.',
   memory: 'A stateful wallet restored from an old backup: a naive restore signs with a one-time leaf it already used, a careful one reads the chain first, an offline one falls back to the stateless path. Every step is listed with its transaction.',
+  restore: 'Three restore drills on one test key: two devices sharing a seed, the same devices with separate leaf ranges, and a power cut mid-sign. The naive step of each reuses a leaf on purpose; the careful step asks the key-reuse watcher or never needs to. Every step is listed with its transaction.',
 };
 export function packIndex() {
   return db.prepare("SELECT id, kind, started_at, finished_at, findings, post_id, result FROM stress_runs WHERE status = 'done' ORDER BY id DESC LIMIT 200").all().map((r) => {
@@ -527,6 +592,8 @@ export function pack(id) {
   if (r.kind === 'bigsig') return { ...base, sizes: res.sizes, fee_rate: res.fee_rate, measured_vb: res.measured_vb, fanout: res.fanout ? { txid: res.fanout, raw_url: rawUrl(res.fanout) } : null,
     blocks: res.blocks || [], spends: (res.kids || []).map(([txid, weight, ok]) => ({ txid, weight, sent: Boolean(ok), raw_url: rawUrl(txid) })),
     note: res.kids ? null : 'per-spend weights are kept while a round waits for its blocks; this pack has the block totals' };
+  if (r.kind === 'restore') return { ...base, key: res.key || null, funding: res.funding ? { txid: res.funding, raw_url: rawUrl(res.funding) } : null, drills: res.drills || [], watcher_caught: res.watcher_caught, watcher_missed: res.watcher_missed,
+    steps: (res.steps || []).map((st) => ({ ...st, raw_url: st.txid ? rawUrl(st.txid) : null })) };
   return { ...base, key: res.key || null, funding: res.funding ? { txid: res.funding, raw_url: rawUrl(res.funding) } : null, reuse_accepted: res.reuse_accepted, detected: res.detected,
     steps: (res.steps || []).map((st) => ({ ...st, raw_url: st.txid ? rawUrl(st.txid) : null })) };
 }

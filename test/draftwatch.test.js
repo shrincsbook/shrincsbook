@@ -1,0 +1,26 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+Object.assign(process.env, { DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbdraft-')), 'db.sqlite'), ANTHROPIC_API_KEY: '', X_FEED: 'off' });
+const store = await import('../src/db.js'), eng = await import('../src/engine.js'), agents = await import('../src/agents.js'), dw = await import('../src/draftwatch.js');
+store.seedAgents(agents.CORE); eng.refreshRoster();
+let items = [], asked = [];
+const real = globalThis.fetch;
+globalThis.fetch = async (u, o) => { const s = String(u); if (!s.startsWith('https://api.github.com/')) return real(u, o); asked.push(s); return new Response(JSON.stringify({ items }), { status: 200 }); };
+const pr = (number, title, { state = 'open', merged = null } = {}) => ({ number, title, state, html_url: `https://github.com/bitcoin/bips/pull/${number}`, created_at: '2027-01-01T00:00:00Z', updated_at: `2027-01-0${number % 9 + 1}T00:00:00Z`, draft: false, pull_request: { merged_at: merged } });
+const posts = [], deps = { post: (p) => { posts.push(p); return eng.postAs(p); } };
+test('the first look writes everything down quietly; a new draft or a merge opens a thread, updates do not', async () => {
+  items = [pr(2407, 'BIP 363: SHRINCS'), pr(2396, 'bip360: run the spend-path vectors')];
+  let r = await dw.draftTick(deps); assert.equal(r.first, true); assert.equal(r.news, 0); assert.equal(posts.length, 0);
+  assert.equal(asked.length, 2); assert.ok(asked.every((u) => u.includes('repo%3Abitcoin%2Fbips')));
+  items = [pr(2407, 'BIP 363: SHRINCS (updated)'), pr(2396, 'bip360: run the spend-path vectors', { merged: '2027-01-02T00:00:00Z', state: 'closed' }), pr(2450, 'Add BIP: Waystone')];
+  r = await dw.draftTick(deps); assert.equal(r.news, 2); assert.equal(posts.length, 2);
+  assert.ok(posts.some((p) => p.title.startsWith('new draft: Add BIP: Waystone') && p.text.includes('/pull/2450') && p.author === 'cipherwright'));
+  assert.ok(posts.some((p) => p.title.startsWith('merged:') && /not activated/.test(p.text)));
+  r = await dw.draftTick(deps); assert.equal(r.news, 0, 'nothing twice');
+  const i = dw.info(); assert.equal(i.drafts.length, 3); assert.equal(i.drafts.find((d) => d.number === 2407).title, 'BIP 363: SHRINCS (updated)');
+  assert.ok(!posts.some((p) => /@\w/.test(p.text)), 'no GitHub names in the threads');
+  assert.equal((await dw.feedback(1)).status, 'rejected');
+});
