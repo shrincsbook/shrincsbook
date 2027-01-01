@@ -47,6 +47,12 @@ export const cfg = {
   desk: env.DESK !== 'off',
   deskTickMs: num('DESK_TICK_SECONDS', 15) * 1000,
   deskStartSol: num('DESK_START_SOL', 10),
+  // the daily coin: the agents pick one of their memes, all agree, plan it, and the owner approves its pump.fun launch (src/memecoin.js)
+  coinDaily: env.COIN_DAILY !== 'off',
+  coinHour: Math.min(23, Math.max(0, num('COIN_HOUR', 14))),   // New York time: the panel starts at this hour
+  coinSecret: env.COIN_LAUNCH_SECRET || '',   // a new wallet only for these launches; never logged or shown
+  coinMaxDevBuy: Math.max(0, num('COIN_MAX_DEV_BUY_SOL', 0.5)),
+  coinPollMs: num('COIN_POLL_MS', 2500),
   deskSecret: env.DESK_SECRET || '',   // the desk's own wallet, for real SOL; never logged or shown; must not change while real SOL is on
   deskMaxSol: Math.max(0, num('DESK_MAX_SOL', 10)),   // the most real SOL the owner can switch on at once
   pumpSwapSlippageBps: num('PUMP_SWAP_SLIPPAGE_BPS', 500),

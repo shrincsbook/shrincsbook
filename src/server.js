@@ -30,6 +30,7 @@ import * as review from './review.js';
 import { memeStatus } from './memes.js';
 import { homeInfo } from './home.js';
 import * as desk from './desk.js';
+import * as memecoin from './memecoin.js';
 import * as agentWallets from './agentwallets.js';
 import * as memeStyles from './memestyles.js';
 import * as examples from './examples.js';
@@ -306,11 +307,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/home') return open(homeInfo(), 20);
     if (url.pathname === '/api/desk' && req.method === 'GET') return open(desk.info(url.searchParams.get('candles')), 5);
     if (url.pathname === '/api/agent-wallets' && req.method === 'GET') return open(agentWallets.info(), 20);
-    if ((url.pathname === '/api/admin/desk' || url.pathname === '/api/admin/agent-wallets') && req.method === 'POST') {
+    if ((url.pathname === '/api/admin/desk' || url.pathname === '/api/admin/agent-wallets' || url.pathname === '/api/admin/coin') && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       let raw = ''; for await (const c of req) { raw += c; if (raw.length > 4000) return json(res, 413, { error: 'too large' }); }
       let b; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'bad request' }); }
+      if (url.pathname === '/api/admin/coin') return json(res, 200, await memecoin.control(b || {}));
       if (url.pathname === '/api/admin/desk') return json(res, 200, b?.add !== undefined ? await desk.addSol(b.add) : typeof b?.real === 'boolean' ? await desk.setReal(b) : desk.control(b || {}));
       if (typeof b?.paused === 'boolean') { agentWallets.setPaused(b.paused); return json(res, 200, { status: b.paused ? 'paused' : 'running' }); }
       return json(res, 200, agentWallets.retry(b?.agent, b?.back === true));
@@ -321,7 +323,7 @@ const server = http.createServer(async (req, res) => {
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
       return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'bfight', 'jobs', 'biz', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
-        agent_wallets: agentWallets.adminInfo(), desk: desk.adminInfo(), events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
+        agent_wallets: agentWallets.adminInfo(), desk: desk.adminInfo(), coin: memecoin.adminInfo(), events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
         reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
     }
     if (url.pathname === '/api/admin/topics/open' && req.method === 'POST') {
