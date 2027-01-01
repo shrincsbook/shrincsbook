@@ -77,10 +77,10 @@ export function decide(p, k, quiet) {
   else if (h > 0.62) { why = `${pct(h)} of his money is in $SB. Keen to sell, slow to buy.`; line = 'Too much stock on the shelf.'; }
   else if (h < 0.38) { why = `Only ${pct(h)} is in $SB. Keen to buy, slow to sell.`; line = 'Shelf is looking empty. I am buying.'; }
   else { why = `Minutes swing about ${pct(sw)}. Balanced book, normal orders.`; line = pick(['Quiet money is still money.', 'Buy low, sell high, nap in between.', 'I live in the gap, anon.', 'Nobody rushes me.', 'Hash-based signatures. Cash-based business.']); }
-  if (on('fast')) { bid = clamp(0.4 + sw * 40, 0.4, 3) * (1 + lean * 0.5); ask = clamp(0.4 + sw * 40, 0.4, 3) * (1 - lean * 0.5); size = Math.min(size, 2.5); why = `Quick hands: orders ${bid.toFixed(1)}% under and ${ask.toFixed(1)}% over the price.`; }
+  if (on('fast')) { bid = clamp(0.4 + sw * 40, 0.4, 3) * (1 + lean * 0.5); ask = clamp(0.4 + sw * 40, 0.4, 3) * (1 - lean * 0.5); size = Math.min(size, 2.5); why = 'Quick hands.'; }
   // with real SOL every order stays further off than the trade costs, fast or not
   const real = S.cost * 100 + 0.5 + REAL.fee / REAL.least * 100, least = S.real ? (on('fast') ? real : Math.max(L.minGap, real)) : on('fast') ? 0.3 : Math.max(L.minGap, S.cost * 100 + 0.5), most = Math.max(least, L.maxGap);   // an order closer than a trade costs can only lose
-  bid = clamp(bid, least, most); ask = clamp(ask, least, most); size = clamp(size, 0.5, L.maxSize);
+  bid = clamp(bid, least, most); ask = clamp(ask, least, most); if (why === 'Quick hands.') why = `Quick hands: orders ${bid.toFixed(1)}% under and ${ask.toFixed(1)}% over the price${S.real ? ', as close as a real trade can pay for' : ''}.`; size = clamp(size, 0.5, L.maxSize);
   const cap = Math.min(equity(px) * L.maxSize / 100, p.liquidity_usd ? p.liquidity_usd / p.sol_usd / 2 * (S.real ? 0.005 : 0.02) : Infinity);   // small next to the pool, so his own trade is not what reaches his next order
   const amount = () => Math.min(Math.max(equity(px) * size / 100 * (on('mix') ? Math.exp(Math.log(0.3) + Math.random() * Math.log(6)) : 1), S.real ? REAL.least : 0), cap);   // mixed: 0.3x to 1.8x
   S.bid = h >= HOLD[1] ? null : { gap: bid, px: px * (1 - bid / 100), sol: amount() }; S.ask = h <= HOLD[0] ? null : { gap: ask, px: px * (1 + ask / 100), sol: amount() };
