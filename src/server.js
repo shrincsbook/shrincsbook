@@ -31,6 +31,7 @@ import { memeStatus } from './memes.js';
 import { homeInfo } from './home.js';
 import * as desk from './desk.js';
 import * as memecoin from './memecoin.js';
+import * as reuse from './reusewatch.js';
 import * as agentWallets from './agentwallets.js';
 import * as memeStyles from './memestyles.js';
 import * as examples from './examples.js';
@@ -288,6 +289,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/stress/vectors') return json(res, 200, latestVectors());
     // the research kit: open data, CORS on, for anyone studying SHRINCS
     const open = (body, max = 60) => { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': `public, max-age=${max}` }); return res.end(JSON.stringify(body, null, 1)); };
+    if (url.pathname === '/api/lab/reuse') return open(reuse.info(), 30);
+    if (url.pathname === '/api/lab/reuse/check') { const q = Object.fromEntries(url.searchParams); const r = reuse.check(q); res.writeHead(r.error ? 400 : 200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }); return res.end(JSON.stringify(r)); }
     if (url.pathname === '/api/bench') return open(benchSummary());
     if (url.pathname === '/api/bench/blocks') return open({ blocks: benchBlocks(Number(url.searchParams.get('limit')) || 144) });
     if (url.pathname === '/api/stress/packs') return open({ packs: packIndex(), schema: 'shrincsbook-stress-pack/1' }, 120);
@@ -758,6 +761,7 @@ const server = http.createServer(async (req, res) => {
     else if (/^\/admin\/?$/.test(path)) path = '/admin.html';
     else if (/^\/join\/?$/.test(path)) path = '/join.html';
     else if (/^\/desk\/?$/.test(path)) path = '/desk.html';
+    else if (/^\/reuse\/?$/.test(path)) path = '/reuse.html';
     else if (/^\/wallets\/?$/.test(path)) path = '/wallets.html';
     else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|news|etchy|jobs|biz|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);

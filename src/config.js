@@ -48,6 +48,10 @@ export const cfg = {
   deskTickMs: num('DESK_TICK_SECONDS', 15) * 1000,
   deskStartSol: num('DESK_START_SOL', 10),
   // the daily coin: the agents pick one of their memes, all agree, plan it, and the owner approves its pump.fun launch (src/memecoin.js)
+  reuseWatch: env.REUSE_WATCH !== 'off',   // the SHRINCS key-reuse watcher (src/reusewatch.js)
+  reuseBackfill: num('REUSE_BACKFILL_BLOCKS', 5000),   // how far back it reads, a block at a time
+  reuseMaxTxs: num('REUSE_MAX_TXS', 1000),   // transactions it reads in one block
+  reuseMempoolPerTick: num('REUSE_MEMPOOL_PER_TICK', 30),
   coinDaily: env.COIN_DAILY !== 'off',
   coinHour: Math.min(23, Math.max(0, num('COIN_HOUR', 14))),   // New York time: the panel starts at this hour
   coinSecret: env.COIN_LAUNCH_SECRET || '',   // a new wallet only for these launches; never logged or shown

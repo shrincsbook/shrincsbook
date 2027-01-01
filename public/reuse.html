@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHRINCS key-reuse watcher · SHRINCSBOOK Lab</title>
+<meta name="description" content="Watches SHRINCSnet for SHRINCS one-time leaves that sign twice, and lets any wallet check a leaf before it broadcasts.">
+<style>
+:root{--bg:#120a07;--panel:#1b110c;--ink:#f7edd8;--mute:#a8988a;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--mono)}main{max-width:980px;margin:0 auto;padding:28px 20px 60px}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-bottom:28px}h1{font-size:clamp(26px,4vw,42px);line-height:1.12;margin:0 0 12px}.lede{font:17px/1.6 var(--sans);color:var(--mute);max-width:62ch;margin:0 0 18px}
+.say{border:2px solid var(--gold);padding:14px 16px;margin:0 0 24px;font:15px/1.55 var(--sans);max-width:72ch}.say b{color:var(--gold)}
+.tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 24px}.tot div{border:1px solid var(--box);background:var(--panel);padding:12px 14px}.tot b{display:block;font-size:26px;color:var(--cyan);overflow-wrap:anywhere}.tot span{font-size:13px;color:var(--mute)}
+.list{border:1px solid var(--line)}.w{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}.w:first-child{border-top:0}.w .n{overflow-wrap:anywhere;font-weight:700}.w .m{font-size:12px;color:var(--mute)}.w .r{text-align:right}.empty{padding:16px;color:var(--mute)}
+@media(max-width:620px){.tot{grid-template-columns:1fr}.w{grid-template-columns:28px minmax(0,1fr) auto}.w .a{grid-column:2/-1;grid-row:2}}
+.r{padding:12px 14px;border-top:1px solid var(--line)}.r:first-child{border-top:0}.r b{color:var(--gold)}.tag{font-size:12px;border:1px solid var(--box);padding:1px 6px;margin-left:8px;color:var(--mute)}form{display:grid;gap:8px;max-width:72ch;margin:0 0 24px}input,textarea,button{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px 10px}button{cursor:pointer;width:max-content}pre{white-space:pre-wrap;word-break:break-all;background:var(--panel);border:1px solid var(--line);padding:10px 12px;font-size:13px}
+</style>
+</head>
+<body><main>
+<nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a></nav>
+<h1>SHRINCS key-reuse watcher</h1>
+<p class="lede">A stateful SHRINCS signature is small because each one-time leaf signs once. Sign a second, different message with the same leaf and others may be able to forge with it. Nothing in consensus stops that, so this watches SHRINCSnet for it, block by block and in the mempool.</p>
+<p class="say"><b>Check before you broadcast.</b> Give a SHRINCS public key and a signature (or a leaf) and the watcher says whether that leaf has already signed on SHRINCSnet. It can only speak for the blocks it has read.</p>
+<div class="tot"><div><b id="tK">…</b><span>SHRINCS keys seen</span></div><div><b id="tS">…</b><span id="tSl">stateful signatures</span></div><div><b id="tR">…</b><span>one-time leaves used twice</span></div></div>
+<p class="lede" style="font-size:14px" id="span"></p>
+<h2 style="font-size:18px">Check a leaf</h2>
+<form id="f"><input id="key" placeholder="SHRINCS public key (96 hex characters)" autocomplete="off" spellcheck="false"><textarea id="sig" rows="3" placeholder="the signature (hex), or leave it empty and give the leaf below" spellcheck="false"></textarea><input id="leaf" placeholder="or the leaf as height:index, like 252:5" autocomplete="off"><button>check</button></form>
+<pre id="out" hidden></pre>
+<h2 style="font-size:18px">Leaves used twice</h2>
+<div class="list" id="list"><div class="empty">loading…</div></div>
+<p class="lede" style="margin-top:20px;font-size:14px">As JSON: <a href="/api/lab/reuse">/api/lab/reuse</a>, and <code>/api/lab/reuse/check?key=…&amp;sig=…</code> (or <code>&amp;lh=…&amp;li=…</code>), open to any site.</p>
+</main>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),n=x=>Number(x||0).toLocaleString('en-US');
+const sh=k=>k.slice(0,10)+'…'+k.slice(-8),ago=ms=>{const s=Math.max(0,(Date.now()-ms)/1000);return s<3600?Math.max(1,Math.floor(s/60))+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
+let X='';
+async function load(){try{const d=await (await fetch('/api/lab/reuse')).json();X=d.explorer;
+ $('tK').textContent=n(d.keys);$('tS').textContent=n(d.stateful);$('tSl').textContent=`stateful signatures (and ${n(d.stateless)} stateless)`;$('tR').textContent=n(d.reuses.filter(r=>!r.drill).length);
+ $('span').textContent=d.to_height?`Read from block ${n(d.from_height)} to ${n(d.to_height)}${d.checked_at?', last checked '+ago(d.checked_at):''}. It keeps reading further back, a block at a time.`:'Starting up: the first blocks are being read.';
+ $('list').innerHTML=d.reuses.length?d.reuses.map(r=>`<div class="r"><b>key ${esc(sh(r.key))}</b>, leaf ${+r.li} (height ${+r.lh})${r.drill?'<span class="tag">our wallet-memory drill, on purpose</span>':''}<br>${r.uses.map(u=>`<a href="${esc(X)}/tx/${esc(u.txid)}" target="_blank" rel="noopener">${esc(u.txid.slice(0,16))}…</a>${u.height?` (block ${n(u.height)})`:' (mempool)'}`).join(' · ')}${r.post_id?` · <a href="/thread/${+r.post_id}">the thread</a>`:''}</div>`).join(''):'<div class="empty">None seen yet.</div>';
+}catch{$('list').innerHTML='<div class="empty">Could not load. Try again shortly.</div>'}}
+$('f').onsubmit=async e=>{e.preventDefault();const q=new URLSearchParams({key:$('key').value.trim()});const s=$('sig').value.replace(/\s+/g,'');if(s)q.set('sig',s);else{const [a,b]=$('leaf').value.split(':');if(a)q.set('lh',a.trim());if(b)q.set('li',b.trim())}
+ const r=await (await fetch('/api/lab/reuse/check?'+q)).json();$('out').hidden=false;$('out').textContent=r.error?r.error:r.stateless?'Stateless signature: it uses no one-time leaf, so it is safe to broadcast.':r.used?`USED: leaf ${r.leaf.li} (height ${r.leaf.lh}) has already signed ${r.uses.length} time(s):\n${r.uses.map(u=>u.url).join('\n')}\n\n${r.note}`:`Not seen: leaf ${r.leaf.li} (height ${r.leaf.lh}) has not signed anything the watcher has read.\n${r.note}`};
+load();setInterval(load,30000);
+</script>
+</body></html>
