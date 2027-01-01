@@ -127,6 +127,11 @@ async function finish(p) {
   S.wallets.forEach((w, i) => { const x = now[i], was = w.sol + (w.rent || 0), u = w.units; w.sol = x.lamports / 1e9; w.rent = x.rent / 1e9; w.units = Number(x.raw) / SB; dSol.push(w.sol + w.rent - was); dUnits.push(w.units - u); w.last = 0; });
   const txs = ok.map((j) => j.tx).filter(Boolean), net = dSol.reduce((s, x) => s + x, 0), got = dUnits.reduce((s, x) => s + x, 0), why = jobs.find((j) => j.error)?.error || 'no answer';
   S.batch = null;
+  if (b.kind === 'fund' && b.add) {
+    if (!ok.length) note('stop', 'Could not add the SOL', `Nothing moved: ${why}.`);
+    else { S.budget = +(S.budget + b.add).toFixed(9); S.start += b.add; S.solStart += b.add; note('cat', `Added ${b.add} real SOL to his wallets`, `He now trades ${S.budget} SOL in all. The result counts from where it was.`, txs); say('on', 'More chips. Nice.'); }
+    quoteAgain(p); return;
+  }
   if (b.kind === 'fund') {
     if (!ok.length) { note('stop', 'Could not hand out the SOL', `Nothing moved: ${why}.`); return leave(p); }
     S.phase = 'opening'; note('cat', `Put ${S.budget} real SOL in ${S.wallets.length} wallets`, 'Every wallet is listed on this page. SHRINCSBOOK pays for all of it.', txs); return;
@@ -177,6 +182,18 @@ async function realStep(p, now = Date.now()) {
   if (buying || selling) { if (trade(buying ? 'buy' : 'sell', p, buying ? S.bid.sol : S.ask.sol, side(buying))) S.bid = S.ask = null; else { if (!swapRoles()) S[buying ? 'bid' : 'ask'] = null; } }
   else if (now - S.decided >= MIN) decide(p, candles(120), S.log[0]?.title === 'Moved both orders' && now - S.log[0].at < 10 * MIN);
   save(); if (S.batch) await hands.work();   // written down first, then sent at once
+}
+/** The owner adds more real SOL while he is trading. His result and loss cap carry on from where they were. */
+export async function addSol(sol) {
+  load(); const no = (reason) => ({ status: 'rejected', reason }), n = Number(sol), least = REAL.least * S.wallets.length;
+  if (!S.real || S.closing) return no('real SOL is not on');
+  if (S.phase !== 'open' || S.batch || hands.busy()) return no('a trade is on its way. try again in a few seconds');
+  if (!Number.isFinite(n) || n < least - 1e-9 || S.budget + n > cfg.deskMaxSol + 1e-9) return no(S.budget + least > cfg.deskMaxSol ? `he already has ${S.budget} of the ${cfg.deskMaxSol} SOL allowed. raise DESK_MAX_SOL in Railway for more` : `choose ${least} to ${+(cfg.deskMaxSol - S.budget).toFixed(3)} SOL`);
+  let have; try { have = await hands.mainBalance() / 1e9; } catch { return no('Solana did not answer. try again in a minute'); }
+  if (have < n + 0.01) return no(`the desk wallet has ${have.toFixed(3)} SOL and needs ${(n + 0.01).toFixed(3)}`);
+  if (S.batch || hands.busy()) return no('a trade is on its way. try again in a few seconds');
+  S.batch = { id: hands.add('fund', [{ wallet: S.wallets.length, amount: Math.round(n * 1e9) }]), kind: 'fund', add: n }; save();
+  console.log(`desk: the owner added ${n} real SOL`); return { status: 'adding', sol: n, total: +(S.budget + n).toFixed(9) };
 }
 /** The owner's switch. On: hand `sol` from the desk wallet to his wallets and start a fresh book. Off: stop, and send everything back. */
 export async function setReal({ real, sol } = {}) {

@@ -311,7 +311,7 @@ const server = http.createServer(async (req, res) => {
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       let raw = ''; for await (const c of req) { raw += c; if (raw.length > 4000) return json(res, 413, { error: 'too large' }); }
       let b; try { b = JSON.parse(raw || '{}'); } catch { return json(res, 400, { error: 'bad request' }); }
-      if (url.pathname === '/api/admin/desk') return json(res, 200, typeof b?.real === 'boolean' ? await desk.setReal(b) : desk.control(b || {}));
+      if (url.pathname === '/api/admin/desk') return json(res, 200, b?.add !== undefined ? await desk.addSol(b.add) : typeof b?.real === 'boolean' ? await desk.setReal(b) : desk.control(b || {}));
       if (typeof b?.paused === 'boolean') { agentWallets.setPaused(b.paused); return json(res, 200, { status: b.paused ? 'paused' : 'running' }); }
       return json(res, 200, agentWallets.retry(b?.agent, b?.back === true));
     }

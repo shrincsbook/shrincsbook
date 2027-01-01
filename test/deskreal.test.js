@@ -64,7 +64,7 @@ test('no key, a key with another job, a silly amount or an empty wallet: it stay
   await look(); const r = async (sol) => (await desk.setReal({ real: true, sol })).reason;
   cfg.swapWallet = MAIN; cfg.deskSecret = enc(Buffer.concat([seed, dec(MAIN)])); const h = await import('../src/deskreal.js?swap'); assert.equal(h.mainKey(), null, 'never the swap wallet'); cfg.swapWallet = '';
   cfg.deskSecret = ''; const o = await import('../src/deskreal.js?none'); assert.equal(o.mainKey(), null); cfg.deskSecret = enc(Buffer.concat([seed, dec(MAIN)]));
-  assert.match(await r(50), /choose 0.2 to 2 SOL/); assert.match(await r('lots'), /choose/); assert.match(await r(0.01), /choose/); assert.match(await r(1), /has 0.000 SOL and needs 1.020/);
+  assert.match(await r(50), /choose 0.2 to 10 SOL/); assert.match(await r('lots'), /choose/); assert.match(await r(0.01), /choose/); assert.match(await r(1), /has 0.000 SOL and needs 1.020/);
   assert.equal(desk.info().pretend_money, true); assert.equal(c.sent.length, 0); assert.equal((await desk.setReal({ real: false })).status, 'rejected');
 });
 const trades = () => [...c.txs.values()].filter((t) => t.trade && !t.err).map((t) => t.trade);
@@ -90,6 +90,13 @@ test('a trade that fails, a quote that is far off and a pause all leave him with
   i = await until((x) => x.bid && !x.real.waiting); const n = c.sent.length; c.skim = 0.2; i = await look(i.bid.usd * 0.999); await look(); assert.equal(c.sent.length, n, 'never signed'); c.skim = 0;
   i = await until((x) => x.bid && !x.real.waiting); desk.control({ paused: true }); const m = c.sent.length; await look(c.usd * 0.9); await look(c.usd * 0.97); assert.equal(c.sent.length, m); desk.control({ paused: false });
 });
+test('the owner adds SOL while he trades: it lands in his wallets and his result carries on', async () => {
+  let i = await until((x) => x.status === 'open' && !x.real.waiting); const was = i.money, fund = c.lamports[MAIN];
+  assert.match((await desk.addSol(50)).reason, /choose 0.08 to 9/); assert.match((await desk.addSol(0.01)).reason, /choose/); c.lamports[MAIN] = 0.1e9; assert.match((await desk.addSol(0.5)).reason, /needs 0.510/); c.lamports[MAIN] = fund;
+  assert.equal((await desk.addSol(0.5)).status, 'adding'); assert.match((await desk.addSol(0.5)).reason, /on its way/);
+  i = await until((x) => /Added 0.5/.test(x.log[0]?.title) || x.log.some((l) => /Added 0.5/.test(l.title)));
+  assert.equal(i.real.budget, 1.5); assert.ok(Math.abs(i.money.result - was.result) < 0.02, `${i.money.result} vs ${was.result}`); assert.ok(i.money.sol > was.sol + 0.45); assert.ok(fund - c.lamports[MAIN] < 0.501e9);
+});
 test('the loss cap stops real trading', async () => {
   let i = await until((x) => x.bid && !x.real.waiting); for (let k = 0; k < 12 && i.status === 'open'; k++) i = await look(c.usd * 0.8); assert.equal(i.status, 'closed'); await look(); const n = c.sent.length; await look(c.usd * 0.7); await look(c.usd * 3); assert.equal(c.sent.length, n);
 });
@@ -97,6 +104,6 @@ test('switched off: everything goes back to the desk wallet, nothing stays behin
   const at = desk.info(), before = total(); c.drop = 1; assert.equal((await desk.setReal({ real: false })).status, 'closing'); await look(); await look(); c.height += 200; const i = await until((x) => x.pretend_money, 60);
   for (const w of at.wallets) { assert.equal(c.lamports[w.address] || 0, 0); assert.equal(c.sb[w.address], undefined); } assert.equal(c.wbtc.size, 0); assert.ok(Math.abs(c.sb[MAIN] / 1e6 - at.money.units) < 1e-3); assert.ok(total() >= before);
   const homes = c.sent.filter((s) => s.ixs.some((x) => x.program === tx.TOKEN_2022)); assert.ok(homes.every((h) => h.payer === MAIN)); assert.equal(i.real, null); assert.ok(i.wallets.every((w) => !w.address)); assert.ok(i.money.equity > 5, 'pretend money again'); assert.match(i.log.map((l) => l.title).join(), /Real SOL is off/);
-  const a = desk.adminInfo(); assert.equal(a.last.budget, 1); assert.ok(a.last.back > 0); const n = c.sent.length; await look(); await look(c.usd * 0.5); assert.equal(c.sent.length, n, 'pretend money sends nothing');
+  const a = desk.adminInfo(); assert.equal(a.last.budget, 1.5); assert.ok(a.last.back > 0); const n = c.sent.length; await look(); await look(c.usd * 0.5); assert.equal(c.sent.length, n, 'pretend money sends nothing');
   assert.equal((await desk.setReal({ real: true, sol: 0.5 })).status, 'on', 'and it can be switched on again'); await until((x) => x.real.phase === 'open' && x.bid); assert.equal((await desk.setReal({ real: false })).status, 'closing'); await until((x) => x.pretend_money, 60);
 });
