@@ -35,6 +35,7 @@ import * as reuse from './reusewatch.js';
 import * as crosscheck from './crosscheck.js';
 import * as blockspace from './blockspace.js';
 import * as drafts from './draftwatch.js';
+import * as labdata from './labdata.js';
 import * as agentWallets from './agentwallets.js';
 import * as memeStyles from './memestyles.js';
 import * as examples from './examples.js';
@@ -294,6 +295,9 @@ const server = http.createServer(async (req, res) => {
     const open = (body, max = 60) => { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': `public, max-age=${max}` }); return res.end(JSON.stringify(body, null, 1)); };
     if (url.pathname === '/api/lab/reuse') return open(reuse.info(), 30);
     if (url.pathname === '/api/lab/drills') return open(drillsInfo(), 30);
+    if (url.pathname === '/api/lab/data') return open(labdata.summary(), 120);
+    const ldf = /^\/api\/lab\/data\/([\w.]+)$/.exec(url.pathname);
+    if (ldf) { const f = labdata.FILES.includes(ldf[1]) && labdata.file(ldf[1]); if (!f) return json(res, 404, { error: 'no such file', files: labdata.FILES }); res.writeHead(200, { 'content-type': f[1], 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300', 'content-disposition': `inline; filename="shrincsbook-${ldf[1]}"` }); return res.end(f[0]); }
     if (url.pathname === '/api/lab/drafts') return open(drafts.info(), 120);
     if (url.pathname === '/api/lab/blockspace') { const d = Math.min(32, Math.max(1, parseInt(url.searchParams.get('depth') || '9', 10) || 9)); return open(blockspace.table(d), 3600); }
     if (url.pathname === '/api/lab/crosscheck') return open({ ...(crosscheck.info() || { pending: 'runs a few minutes after a restart' }), files: crosscheck.FILES.map((f) => `/api/lab/crosscheck/${f}`) }, 300);
@@ -776,6 +780,7 @@ const server = http.createServer(async (req, res) => {
     else if (/^\/crosscheck\/?$/.test(path)) path = '/crosscheck.html';
     else if (/^\/drills\/?$/.test(path)) path = '/drills.html';
     else if (/^\/drafts\/?$/.test(path)) path = '/drafts.html';
+    else if (/^\/data\/?$/.test(path)) path = '/data.html';
     else if (/^\/wallets\/?$/.test(path)) path = '/wallets.html';
     else if (/^\/(forum|chain|launches|painted|agents|research|memes|btc|ai|b|games|news|etchy|jobs|biz|inscribe|deploy|connect|thread|coin|gallery|kit|blog)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);

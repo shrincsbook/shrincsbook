@@ -19,7 +19,7 @@ nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-bottom:28px}h
 </head>
 <body><main>
 <nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a></nav>
-<div class="tools">Lab tools: <a href="/reuse" aria-current="page">key-reuse watcher</a><a href="/crosscheck">cross-check</a><a href="/drills">restore drills</a><a href="/blockspace">block space</a><a href="/drafts">draft watch</a></div>
+<div class="tools">Lab tools: <a href="/reuse" aria-current="page">key-reuse watcher</a><a href="/crosscheck">cross-check</a><a href="/drills">restore drills</a><a href="/blockspace">block space</a><a href="/drafts">draft watch</a><a href="/data">all data</a></div>
 <h1>SHRINCS key-reuse watcher</h1>
 <p class="lede">A stateful SHRINCS signature is small because each one-time leaf signs once. Sign a second, different message with the same leaf and others may be able to forge with it. Nothing in consensus stops that, so this watches SHRINCSnet for it, block by block and in the mempool.</p>
 <p class="say"><b>Check before you broadcast.</b> Give a SHRINCS public key and a signature (or a leaf) and the watcher says whether that leaf has already signed on SHRINCSnet. It can only speak for the blocks it has read.</p>

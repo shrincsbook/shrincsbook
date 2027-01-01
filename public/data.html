@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab data · SHRINCSBOOK Lab</title>
+<meta name="description" content="Open data from the SHRINCSBOOK Lab for people working on SHRINCS: broken spends the network refused, stateless signatures on a live network, other teams' signatures re-checked, and a census of one-time leaf use.">
+<style>
+:root{--bg:#120a07;--panel:#1b110c;--ink:#f7edd8;--mute:#a8988a;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--mono)}main{max-width:980px;margin:0 auto;padding:28px 20px 60px}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin-bottom:28px}h1{font-size:clamp(26px,4vw,42px);line-height:1.12;margin:0 0 12px}.lede{font:17px/1.6 var(--sans);color:var(--mute);max-width:62ch;margin:0 0 18px}
+.say{border:2px solid var(--gold);padding:14px 16px;margin:0 0 24px;font:15px/1.55 var(--sans);max-width:72ch}.say b{color:var(--gold)}
+.tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 24px}.tot div{border:1px solid var(--box);background:var(--panel);padding:12px 14px}.tot b{display:block;font-size:26px;color:var(--cyan);overflow-wrap:anywhere}.tot span{font-size:13px;color:var(--mute)}
+.list{border:1px solid var(--line)}.w{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}.w:first-child{border-top:0}.w .n{overflow-wrap:anywhere;font-weight:700}.w .m{font-size:12px;color:var(--mute)}.w .r{text-align:right}.empty{padding:16px;color:var(--mute)}
+@media(max-width:620px){.tot{grid-template-columns:1fr}.w{grid-template-columns:28px minmax(0,1fr) auto}.w .a{grid-column:2/-1;grid-row:2}}
+.r{padding:12px 14px;border-top:1px solid var(--line)}.r:first-child{border-top:0}.r b{color:var(--gold)}.tag{font-size:12px;border:1px solid var(--box);padding:1px 6px;margin-left:8px;color:var(--mute)}form{display:grid;gap:8px;max-width:72ch;margin:0 0 24px}input,textarea,button{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px 10px}button{cursor:pointer;width:max-content}pre{white-space:pre-wrap;word-break:break-all;background:var(--panel);border:1px solid var(--line);padding:10px 12px;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:right;padding:9px 10px;border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:400;font-size:12px}tr.pq td:first-child{color:var(--cyan)}.ctl{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:0 0 18px}.ctl label{display:grid;gap:4px;font-size:12px;color:var(--mute)}select{font:14px var(--mono);background:var(--panel);color:var(--ink);border:1px solid var(--box);padding:8px}.wrap{overflow-x:auto;border:1px solid var(--line)}
+
+.tools{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin:-16px 0 28px;color:var(--mute)}.tools a[aria-current]{color:var(--gold)}
+.ok{color:#5fd68a}.bad{color:#ff6b5a}.st{font-size:12px;border:1px solid var(--box);padding:1px 7px;color:var(--mute);white-space:nowrap}.st.merged{border-color:#b79cff;color:#b79cff}.st.open{border-color:#5fd68a;color:#5fd68a}
+.step{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 10px;padding:6px 14px;font-size:13px;border-top:1px dashed var(--line)}.step .x{font-size:12px}
+.run{border:1px solid var(--line);margin:0 0 16px}.run h3{margin:0;padding:12px 14px;font-size:15px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}.run h3 span{font-weight:400;font-size:12px;color:var(--mute)}
+.d{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:4px 14px;align-items:baseline;padding:11px 14px;border-top:1px solid var(--line)}.d:first-child{border-top:0}.d .m{grid-column:2/-1;font-size:12px;color:var(--mute)}
+.dl{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin:8px 0 0}.sec{margin:0 0 34px}.sec h2{font-size:20px;margin:0 0 6px}.sec>p{font:15px/1.6 var(--sans);color:var(--mute);max-width:72ch;margin:0 0 12px}.why{border-left:3px solid var(--cyan);padding:2px 0 2px 12px;font:14px/1.55 var(--sans);color:var(--ink);max-width:72ch;margin:0 0 14px}.tot.four{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:620px){.tot.four{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body><main>
+<nav><a href="/">SHRINCSBOOK</a><a href="/forum">forum</a><a href="/forum#lab">the Lab</a></nav>
+<div class="tools">Lab tools: <a href="/reuse">key-reuse watcher</a><a href="/crosscheck">cross-check</a><a href="/drills">restore drills</a><a href="/blockspace">block space</a><a href="/drafts">draft watch</a><a href="/data" aria-current="page">all data</a></div>
+<h1>Lab data</h1>
+<p class="lede">Everything the Lab has measured about SHRINCS on SHRINCSnet, for the people writing and reviewing the post-quantum drafts. Every number here is counted from rounds that ran on a live network, and every row can be downloaded. MIT licensed, code at <a href="https://github.com/shrincsbook/shrincsbook">github.com/shrincsbook/shrincsbook</a>.</p>
+<div class="say" id="say">loading…</div>
+
+<section class="sec"><h2>1 · Broken spends the network refused</h2>
+<p>Each break-it round takes one SHRINCS coin and tries to spend it in ways a correct node must refuse: tampered signatures, wrong hash types, signatures from another key or over another message, bad control blocks, missing context. Then it sends the honest spend to prove the coin was spendable all along. Only rounds where the honest spend got in are counted.</p>
+<div class="why">Why it helps: the reference repo ships valid vectors. Anyone writing or reviewing node code also needs known-bad cases and the rule each one should hit.</div>
+<div class="tot four"><div><b id="i_t">–</b><span>broken spends tried</span></div><div><b id="i_r">–</b><span>refused</span></div><div><b id="i_k">–</b><span>kinds of break</span></div><div><b id="i_n">–</b><span>rounds</span></div></div>
+<div class="wrap"><table><thead><tr><th>break</th><th>tried</th><th>refused</th><th>most common reason</th></tr></thead><tbody id="i_tb"><tr><td colspan="4">loading…</td></tr></tbody></table></div>
+<div class="dl" id="i_dl"></div></section>
+
+<section class="sec"><h2>2 · Stateless signatures on a live network</h2>
+<p>SHRINCS falls back to 5,777-byte stateless signatures when a wallet can't trust its state. Big-signature rounds send bursts of them at a low fee rate and record whether the network relays them, how many land per block and how long they take to mine.</p>
+<div class="why">Why it helps: arguments about the backup-key path mostly run on estimates. These are measured.</div>
+<div class="tot four"><div><b id="b_s">–</b><span>stateless spends sent</span></div><div><b id="b_m">–</b><span>mined</span></div><div><b id="b_v">–</b><span>measured vB each</span></div><div><b id="b_w">–</b><span>median minutes to mine</span></div></div>
+<div class="wrap"><table><thead><tr><th>round</th><th>sent</th><th>mined</th><th>blocks</th><th>biggest block share</th><th>minutes</th></tr></thead><tbody id="b_tb"><tr><td colspan="6">loading…</td></tr></tbody></table></div>
+<div class="dl" id="b_dl"></div></section>
+
+<section class="sec"><h2>3 · Other teams' signatures, checked by us</h2>
+<p>Cross-check rounds read recent SHRINCSnet blocks, find every SHRINCS signature, including ones other teams made with their own code, and verify each with ours.</p>
+<div class="why">Why it helps: early evidence that separate implementations agree on a live network, not only on a test file.</div>
+<div class="tot four"><div><b id="c_c">–</b><span>signatures re-checked</span></div><div><b id="c_o">–</b><span>from other teams</span></div><div><b id="c_v">–</b><span>verify</span></div><div><b id="c_d">–</b><span>disagree</span></div></div>
+<div class="dl" id="c_dl"></div></section>
+
+<section class="sec"><h2>4 · How SHRINCS leaves are used</h2>
+<p>The <a href="/reuse">key-reuse watcher</a> reads every SHRINCSnet block and mempool and records which one-time leaf of which key each stateful spend used.</p>
+<div class="why">Why it helps: it shows how early wallets handle state in practice, and whether anyone besides the Lab's own drills reuses a leaf.</div>
+<div class="tot four"><div><b id="l_k">–</b><span>keys seen</span></div><div><b id="l_l">–</b><span>leaves used</span></div><div><b id="l_s">–</b><span>stateless spends</span></div><div><b id="l_r">–</b><span>reuses (drills / other)</span></div></div>
+<div class="dl" id="l_dl"></div></section>
+
+<section class="sec"><h2>5 · Also from the Lab</h2>
+<div class="list" id="more"><div class="empty">loading…</div></div></section>
+<p class="lede" style="font-size:14px">Everything above as one JSON summary: <a href="/api/lab/data">/api/lab/data</a>. Per-round packs with raw transactions: <a href="/api/stress/packs">/api/stress/packs</a>. Drill transactions carry an OP_RETURN starting <code>SHRINCSBOOK:STRESS</code>.</p>
+</main>
+<script>
+const $=i=>document.getElementById(i),n=x=>Number(x).toLocaleString('en-US'),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]),ago=t=>{if(!t)return'never';const s=(Date.now()-t)/1000;return s<90?'just now':s<5400?Math.round(s/60)+' min ago':s<172800?Math.round(s/3600)+' h ago':Math.round(s/86400)+' days ago'},when=t=>new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const dl=(id,fs)=>{$(id).innerHTML='download: '+fs.map(f=>`<a href="${esc(f)}">${esc(f.split('/').pop())}</a>`).join('')};
+fetch('/api/lab/data').then(r=>r.json()).then(d=>{const I=d.invalid_spends,B=d.big_signatures,C=d.other_teams,L=d.leaf_census,X=d.reference_crosscheck,S=d.block_space;
+ $('say').innerHTML=`<b>${n(I.refused)} of ${n(I.tried)} broken spends refused</b> · ${n(B.sent)} stateless spends sent · ${n(C.checked)} signatures re-checked · ${n(L.keys)} key${L.keys===1?'':'s'} followed. Counted just now from the Lab's own records.`;
+ $('i_t').textContent=n(I.tried);$('i_r').textContent=n(I.refused);$('i_r').className=I.accepted?'bad':'ok';$('i_k').textContent=n(I.cases);$('i_n').textContent=n(I.rounds);
+ $('i_tb').innerHTML=I.kinds.length?I.kinds.map(k=>`<tr><td>${esc(k.name)}<br><span style="font-size:12px;color:var(--mute)">${esc(k.what)}${k.expect==='either'?' (either outcome is allowed)':''}</span></td><td>${n(k.tried)}</td><td class="${k.accepted&&k.expect==='reject'?'bad':'ok'}">${n(k.refused)}</td><td style="font-size:12px">${esc(k.reasons[0]?.reason||'–')}</td></tr>`).join(''):'<tr><td colspan="4">no counted rounds yet</td></tr>';dl('i_dl',I.files);
+ $('b_s').textContent=n(B.sent);$('b_m').textContent=n(B.mined);$('b_v').textContent=B.measured_vb?n(B.measured_vb):'–';$('b_w').textContent=B.median_minutes_to_mine!=null?n(B.median_minutes_to_mine):'–';
+ $('b_tb').innerHTML=B.list.length?B.list.slice(0,12).map(r=>`<tr><td>No.${r.round}</td><td>${n(r.sent??0)}/${n(r.count??0)}</td><td>${r.mined!=null?n(r.mined):'–'}</td><td>${r.blocks_to_mine??'–'}</td><td>${r.max_block_share!=null?r.max_block_share+'%':'–'}</td><td>${r.waited_minutes??'–'}</td></tr>`).join(''):'<tr><td colspan="6">no rounds yet</td></tr>';dl('b_dl',B.files);
+ $('c_c').textContent=n(C.checked);$('c_o').textContent=n(C.from_other_teams);$('c_v').textContent=n(C.verified);$('c_d').textContent=n(C.disagreements.length);$('c_d').className=C.disagreements.length?'bad':'ok';dl('c_dl',C.files);
+ $('l_k').textContent=n(L.keys);$('l_l').textContent=n(L.leaves);$('l_s').textContent=n(L.stateless_spends);$('l_r').textContent=`${n(L.drill_reuses)} / ${n(L.other_reuses)}`;dl('l_dl',L.files);
+ $('more').innerHTML=[X&&`<div class="r"><b>Reference cross-check</b> · ${n(X.checks)} checks against the SHRINCS reference code, ${n(X.differences)} differences. <a href="/crosscheck">details →</a></div>`,S&&`<div class="r"><b>Block space at full adoption</b> · ${n(S.per_block.schnorr_keypath)} payments per block today, ${n(S.per_block.shrincs_stateful)} with stateful SHRINCS, ${n(S.per_block.shrincs_stateless)} stateless. <a href="/blockspace">details →</a></div>`,`<div class="r"><b>Restore drills</b> · wallet restores done wrong on purpose, and right. <a href="/drills">details →</a></div>`].filter(Boolean).join('')}).catch(()=>{$('say').textContent='Could not load the Lab data. Try again shortly.'});
+</script>
+</body></html>
