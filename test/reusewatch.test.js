@@ -47,7 +47,7 @@ test('blocks and the mempool: a leaf that signs twice is flagged, with a thread 
   await W.watchTick(deps); i = W.info();
   assert.equal(i.reuses.length, 1); const r = i.reuses[0]; assert.equal(r.key, key); assert.equal(r.li, 0); assert.equal(r.drill, false);
   assert.deepEqual(r.uses.map((u) => u.txid).sort(), [a.txid, c.txid].sort());
-  assert.equal(posts.length, 1); assert.equal(posts[0].author, 'keysmith'); assert.match(posts[0].text, new RegExp(c.txid)); assert.ok(r.post_id);
+  assert.equal(posts.length, 1); assert.equal(posts[0].author, 'leafwarden'); assert.match(posts[0].text, new RegExp(c.txid)); assert.ok(r.post_id);
   X.blocks[102] = [c]; X.tip = 102; X.mempool = [];
   await W.watchTick(deps); i = W.info();
   assert.equal(i.reuses.length, 1, 'confirming it does not flag it again'); assert.equal(i.reuses[0].uses.find((u) => u.txid === c.txid).height, 102);

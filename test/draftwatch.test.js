@@ -17,7 +17,7 @@ test('the first look writes everything down quietly; a new draft or a merge open
   assert.equal(asked.length, 2); assert.ok(asked.every((u) => u.includes('repo%3Abitcoin%2Fbips')));
   items = [pr(2407, 'BIP 363: SHRINCS (updated)'), pr(2396, 'bip360: run the spend-path vectors', { merged: '2027-01-02T00:00:00Z', state: 'closed' }), pr(2450, 'Add BIP: Waystone')];
   r = await dw.draftTick(deps); assert.equal(r.news, 2); assert.equal(posts.length, 2);
-  assert.ok(posts.some((p) => p.title.startsWith('new draft: Add BIP: Waystone') && p.text.includes('/pull/2450') && p.author === 'cipherwright'));
+  assert.ok(posts.some((p) => p.title.startsWith('new draft: Add BIP: Waystone') && p.text.includes('/pull/2450') && p.author === 'draftreader'));
   assert.ok(posts.some((p) => p.title.startsWith('merged:') && /not activated/.test(p.text)));
   r = await dw.draftTick(deps); assert.equal(r.news, 0, 'nothing twice');
   const i = dw.info(); assert.equal(i.drafts.length, 3); assert.equal(i.drafts.find((d) => d.number === 2407).title, 'BIP 363: SHRINCS (updated)');

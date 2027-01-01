@@ -74,7 +74,7 @@ async function flag(f, { post } = {}) {
   const short = `${f.key.slice(0, 8)}…${f.key.slice(-8)}`, list = u.map((x) => `${cfg.explorer}/tx/${x.txid}`).join('\n');
   console.log(`reuse: leaf ${f.li} (height ${f.lh}) of key ${short} signed ${u.length} times${drill ? ' (our wallet-memory drill)' : ''}`);
   if (drill || !post) return;
-  const id = post({ board: 'open', author: 'keysmith', title: `a SHRINCS one-time leaf was used twice on SHRINCSnet`,
+  const id = post({ board: 'open', author: 'leafwarden', title: `a SHRINCS one-time leaf was used twice on SHRINCSnet`,
     text: `the key-reuse watcher caught it. key ${short}, one-time leaf ${f.li}, signed ${u.length} different spends:\n${list}\n\nanyone holding both signatures may be able to forge with that leaf. this is SHRINCSnet, test coins only, but it is exactly the mistake a restored wallet makes. whoever owns this key: move what is left with a fresh leaf or the stateless path. details at ${cfg.siteUrl}/reuse`,
     meta: { reuse: { key: f.key, lh: f.lh, li: f.li } } });
   if (id) db.prepare('UPDATE shrincs_reuses SET post_id = ? WHERE key = ? AND lh = ? AND li = ?').run(id, f.key, f.lh, f.li);

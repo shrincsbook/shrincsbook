@@ -30,7 +30,7 @@ function step(text, { ok = null, txid = null, tag = null } = {}) {
   if (id % 500 === 0) db.prepare('DELETE FROM stress_steps WHERE id <= ?').run(id - 5000);
   stressBus.emit('step', { id, ...e });
 }
-export const AUTHOR = { breakit: 'cipherwright', cross: 'cipherwright', bigsig: 'blockwonk', memory: 'keysmith', restore: 'keysmith' };
+export const AUTHOR = { breakit: 'cipherwright', cross: 'diffhound', bigsig: 'blockwonk', memory: 'restorer', restore: 'restorer' };
 const TITLE = { breakit: 'break-it test', cross: 'cross-check', bigsig: 'big-signature test', memory: 'wallet memory test', restore: 'restore drills' };
 const now = () => Date.now();
 const LATER = Symbol('later');

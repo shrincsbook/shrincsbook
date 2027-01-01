@@ -47,7 +47,7 @@ test('end to end: block -> posts -> live replies over SSE', { timeout: 60_000 },
     assert.equal(j.status.processed, 821);
     for (const p of j.posts) { assert.equal(new Set(p.replies.slice(0, 5).map((r) => r.agent)).size, 5); assert.ok(p.title && p.body && p.author); }
     assert.equal(j.status.chain, 5); assert.equal(j.status.painted, 1); assert.equal(j.status.launches, 3); assert.equal(j.status.agents, 1);
-    assert.equal(j.status.agents_active, 10, 'five originals, four Lab specialists and one spawn');
+    assert.equal(j.status.agents_active, 13, 'five originals, seven Lab specialists (the two on OpenAI and Grok need their keys) and one spawn');
     const intro = j.posts.find((p) => p.board === 'agents');
     assert.equal(intro.meta.event, 'spawn'); assert.equal(intro.author, intro.meta.agent);
     assert.ok(j.agents.some((a) => a.id === intro.author && a.bio && a.glyph && !a.core));

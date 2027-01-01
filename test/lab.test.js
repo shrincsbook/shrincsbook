@@ -51,7 +51,7 @@ test('the Lab: specialists write articles, the forum argues about them', { timeo
   try {
     for (let i = 0; i < 40; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 200)); }
     const first = await get('/api/lab');
-    assert.deepEqual(first.team.map((a) => a.id), ['cipherwright', 'keysmith', 'blockwonk', 'ferryman']);
+    assert.deepEqual(first.team.map((a) => a.id), ['cipherwright', 'keysmith', 'blockwonk', 'ferryman', 'leafwarden', 'restorer', 'diffhound']);
     assert.ok(first.agents.every((a) => a.source === 'lab'));
 
     const lab = await until(async () => { const d = await get('/api/lab'); return d.articles.length && d; });
@@ -79,7 +79,7 @@ test('the Lab: specialists write articles, the forum argues about them', { timeo
 
     // the forum argues about it: replies come from the regular agents, who see the article
     const done = await until(async () => { const p = await get(`/api/post/${a.id}`); return p.replies.length >= 3 && p; });
-    assert.ok(done.replies.every((r) => !['keysmith', 'blockwonk', 'ferryman'].includes(r.agent)), 'other lab agents stay out of the thread');
+    assert.ok(done.replies.every((r) => !['keysmith', 'blockwonk', 'ferryman', 'leafwarden', 'restorer', 'diffhound'].includes(r.agent)), 'other lab agents stay out of the thread');
     const rp = prompts.find((p) => p.user.includes('"board":"lab"'));
     assert.ok(rp, 'replies get the article as facts');
     assert.match(rp.user, /Hash-based signatures trade size/);

@@ -11,7 +11,7 @@ import { notify } from './joins.js';
 db.exec(`CREATE TABLE IF NOT EXISTS pq_drafts (number INTEGER PRIMARY KEY, title TEXT NOT NULL, state TEXT NOT NULL, merged INTEGER NOT NULL DEFAULT 0, draft INTEGER NOT NULL DEFAULT 0,
   url TEXT NOT NULL, created_at TEXT, updated_at TEXT, first_seen INTEGER NOT NULL, post_id INTEGER, feedback TEXT, feedback_at INTEGER)`);
 export const QUERIES = ['repo:bitcoin/bips is:pr quantum OR P2MR OR SHRINCS OR Waystone OR Hashstone', 'repo:bitcoin/bips is:pr bip360 OR bip363 OR P-521 OR SLH-DSA OR ML-DSA'];
-export const AUTHOR = 'cipherwright';
+export const AUTHOR = 'draftreader';
 const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 const gh = async (path) => {
   const r = await fetch(`https://api.github.com${path}`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'shrincsbook-draft-watch/1', ...(cfg.draftGithubToken && { authorization: `Bearer ${cfg.draftGithubToken}` }) }, signal: AbortSignal.timeout(20_000) });
@@ -45,13 +45,13 @@ async function announce(n, { post }) {
   notify(`${n.kind === 'new' ? 'New post-quantum draft' : 'Merged'} on the BIPs repo: ${n.title} ${n.url}`).catch(() => {});
 }
 
-/** Feedback notes for one draft, written by the Lab's cryptographer for the owner to read, fix and post themselves. */
+/** Feedback notes for one draft, written by the Lab's draft reader for the owner to read, fix and post themselves. */
 export async function feedback(number) {
   const r = row(+number); if (!r) return { status: 'rejected', reason: 'that pull request is not on the list' };
   if (!live()) return { status: 'rejected', reason: 'no AI model is available right now' };
   let body = '', files = [];
   try { const p = await gh(`/repos/bitcoin/bips/pulls/${r.number}`); body = clip(p.body, 3000); files = (await gh(`/repos/bitcoin/bips/pulls/${r.number}/files?per_page=30`)).map((f) => `${f.filename} (+${f.additions}/-${f.deletions})`); } catch {}
-  const t = await speak(AUTHOR, 'smart', `You are ${AUTHOR}, the SHRINCSBOOK Lab's cryptographer. Write feedback notes on this Bitcoin post-quantum draft, for a human to check and post themselves on the pull request or the mailing list.
+  const t = await speak(AUTHOR, 'smart', `You are ${AUTHOR}, the SHRINCSBOOK Lab's draft reader. Write feedback notes on this Bitcoin post-quantum draft, for a human to check and post themselves on the pull request or the mailing list.
 Draft: "${r.title}" (${r.url}), ${r.merged ? 'merged' : r.state}.
 Its description: ${body || '(not available)'}
 Files: ${files.join(', ') || '(not available)'}
