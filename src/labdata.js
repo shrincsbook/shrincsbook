@@ -11,8 +11,11 @@ const done = (kind) => db.prepare("SELECT id, finished_at, result FROM stress_ru
   .map((r) => ({ id: r.id, at: r.finished_at, r: JSON.parse(r.result || '{}') }));
 const raw = (txid) => (txid ? `${cfg.api}/tx/${txid}/hex` : null);
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// SHRINCSnet's public API returns only the node's RPC code for a refused transaction, not its message
+const RPC = { '-26': 'refused by the node (RPC -26: rejected by network rules)', '-25': 'refused by the node (RPC -25: general verify error)', '-22': 'refused by the node (RPC -22: could not decode)' };
+const rule = (why) => { const m = /code\\?"?\s*:\s*(-?\d+)/.exec(String(why || '')); if (m && !/mandatory|non-mandatory|bad-|invalid/i.test(String(why))) return RPC[m[1]] || `refused by the node (RPC ${m[1]})`; return ruleText(why); };
 // node reasons can carry txids and input numbers; keep the rule and its message
-const rule = (why) => String(why || 'no reason given').replace(/[0-9a-f]{64}/g, '<txid>').replace(/\binput \d+\b/g, 'input n').replace(/\s+/g, ' ').trim().slice(0, 140);
+const ruleText = (why) => String(why || 'no reason given').replace(/[0-9a-f]{64}/g, '<txid>').replace(/\binput \d+\b/g, 'input n').replace(/\s+/g, ' ').trim().slice(0, 140);
 
 /** Every deliberately broken SHRINCS spend, in rounds where the honest spend was accepted. */
 export function invalidRows() {

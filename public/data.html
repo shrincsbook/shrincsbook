@@ -32,10 +32,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:right;
 <div class="say" id="say">loading…</div>
 
 <section class="sec"><h2>1 · Broken spends the network refused</h2>
-<p>Each break-it round takes one SHRINCS coin and tries to spend it in ways a correct node must refuse: tampered signatures, wrong hash types, signatures from another key or over another message, bad control blocks, missing context. Then it sends the honest spend to prove the coin was spendable all along. Only rounds where the honest spend got in are counted.</p>
+<p>Each break-it round takes one SHRINCS coin and tries to spend it in ways a correct node must refuse: tampered signatures, wrong hash types, signatures from another key or over another message, bad control blocks, missing context. Then it sends the honest spend to prove the coin was spendable all along. Only rounds where the honest spend got in are counted. SHRINCSnet's public API returns the node's error code for a refusal, not its message, so the raw transactions are included for anyone who wants to see the exact rule a node applies.</p>
 <div class="why">Why it helps: the reference repo ships valid vectors. Anyone writing or reviewing node code also needs known-bad cases and the rule each one should hit.</div>
 <div class="tot four"><div><b id="i_t">–</b><span>broken spends tried</span></div><div><b id="i_r">–</b><span>refused</span></div><div><b id="i_k">–</b><span>kinds of break</span></div><div><b id="i_n">–</b><span>rounds</span></div></div>
-<div class="wrap"><table><thead><tr><th>break</th><th>tried</th><th>refused</th><th>most common reason</th></tr></thead><tbody id="i_tb"><tr><td colspan="4">loading…</td></tr></tbody></table></div>
+<div class="wrap"><table><thead><tr><th>break</th><th>tried</th><th>refused</th><th>the node's answer</th></tr></thead><tbody id="i_tb"><tr><td colspan="4">loading…</td></tr></tbody></table></div>
 <div class="dl" id="i_dl"></div></section>
 
 <section class="sec"><h2>2 · Stateless signatures on a live network</h2>
