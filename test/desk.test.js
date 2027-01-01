@@ -4,7 +4,7 @@ Object.assign(process.env, { DB_PATH: ':memory:', ANTHROPIC_API_KEY: '', X_FEED:
 const desk = await import('../src/desk.js'), { cfg } = await import('../src/config.js');
 let r7 = 1; const rnd7 = () => (r7 = (r7 * 16807) % 2147483647) / 2147483647;
 let now = Date.UTC(2027, 0, 1); const at = (usd, s = 15) => { now += s * 1000; desk.step({ usd, sol_usd: 60, in_sol: usd / 60, liquidity_usd: 18000, change_24h: 0 }, now); return desk.info(); };
-desk.control({ limits: { fast: false, turns: false } });
+desk.control({ limits: { fast: false, turns: false, mix: false } });
 const near = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} vs ${b}`);
 
 test('he opens with stock, keeps an order each side of the price and further off than a trade costs', () => {
@@ -44,4 +44,11 @@ test('fast trades more, only when the price really moves; both switches are the 
   const run = (fast) => { desk.control({ limits: { fast, turns: true } }); desk.control({ restart: true }); r7 = 5; let p = 0.0002, i; for (let k = 0; k < 600; k++) { if (k % 12 === 0) p *= Math.exp((rnd7() - 0.5) * 0.03); i = at(p, 5); if (i.status === 'closed') desk.control({ paused: false }); } return desk.info().money.trades; };
   const slow = run(false), quick = run(true); assert.ok(quick > slow * 1.5, `${quick} vs ${slow}`); const t = desk.info().money.trades; for (let k = 0; k < 200; k++) at(desk.info().price.usd, 5); assert.equal(desk.info().money.trades, t, 'a flat price is no trade');
   assert.equal(desk.control({ limits: { fast: 'yes' } }).status, 'rejected'); assert.equal(desk.control({ limits: { fast: false } }).limits.fast, false); assert.equal(desk.info().fast, false);
+});
+
+test('mixed sizes: orders come in many sizes, never past his biggest trade or what the pool can take', () => {
+  desk.control({ limits: { mix: true, maxSize: 8 } }); desk.control({ restart: true }); let p = 0.0002; const seen = [];
+  for (let k = 0; k < 300; k++) { p *= 1 + (k % 2 ? 0.004 : -0.004); const i = at(p, 61); if (i.status === 'closed') desk.control({ paused: false }); for (const o of [i.bid, i.ask]) if (o) { seen.push(o.sol); assert.ok(o.sol <= i.money.equity * 0.08 + 1e-9 && o.sol <= 18000 / 60 / 2 * 0.02 + 1e-9); } }
+  const s = seen.sort((a, b) => a - b); assert.ok(s.at(-1) / s[0] > 3, `${s[0]} to ${s.at(-1)}`); assert.ok(new Set(s.map((x) => x.toFixed(4))).size > 50);
+  assert.equal(desk.control({ limits: { mix: 1 } }).status, 'rejected'); assert.equal(desk.control({ limits: { mix: false } }).limits.mix, false); assert.equal(desk.info().mix, false);
 });

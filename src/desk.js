@@ -13,10 +13,11 @@ import { notify } from './joins.js';
 db.exec('CREATE TABLE IF NOT EXISTS desk_candles (t INTEGER PRIMARY KEY, o REAL NOT NULL, h REAL NOT NULL, l REAL NOT NULL, c REAL NOT NULL)');
 const MIN = 60_000, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), pick = (a) => a[Math.floor(Math.random() * a.length)];
 const pct = (x) => `${(x * 100).toFixed(Math.abs(x) < 0.0995 ? 1 : 0)}%`;
-export const DEFAULTS = { minGap: 3, maxGap: 30, maxSize: 5, lossCap: 15, wallets: 4, fast: true, turns: true };
+export const DEFAULTS = { minGap: 3, maxGap: 30, maxSize: 5, lossCap: 15, wallets: 4, fast: true, turns: true, mix: true };
 export const BOUNDS = { minGap: [2, 10], maxGap: [10, 50], maxSize: [1, 10], lossCap: [3, 40], wallets: [1, 8] };
 const HOLD = [0.25, 0.75], GAS = 0.0005, SWAP = 3 * MIN;
 // Fast: he keeps his orders close and moves them every few seconds, so nearly every real move in $SB is a trade. It costs him more in fees.
+// Mixed sizes: each order is a different size, anywhere from about a third of his usual trade to nearly twice it, always inside his limits.
 // Taking turns: half his wallets only buy and the other half only sell, and they swap every few minutes. Each trade still answers a real move in the
 // price, one side at a time: his wallets never trade with each other, here or in anything built on this, because that would only fake activity.
 const on = (k) => S.limits[k] ?? DEFAULTS[k];
@@ -80,8 +81,9 @@ export function decide(p, k, quiet) {
   // with real SOL every order stays further off than the trade costs, fast or not
   const real = S.cost * 100 + 0.5 + REAL.fee / REAL.least * 100, least = S.real ? (on('fast') ? real : Math.max(L.minGap, real)) : on('fast') ? 0.3 : Math.max(L.minGap, S.cost * 100 + 0.5), most = Math.max(least, L.maxGap);   // an order closer than a trade costs can only lose
   bid = clamp(bid, least, most); ask = clamp(ask, least, most); size = clamp(size, 0.5, L.maxSize);
-  const sol = Math.min(Math.max(equity(px) * size / 100, S.real ? REAL.least : 0), p.liquidity_usd ? p.liquidity_usd / p.sol_usd / 2 * (S.real ? 0.005 : 0.02) : Infinity);   // small next to the pool, so his own trade is not what reaches his next order
-  S.bid = h >= HOLD[1] ? null : { gap: bid, px: px * (1 - bid / 100), sol }; S.ask = h <= HOLD[0] ? null : { gap: ask, px: px * (1 + ask / 100), sol };
+  const cap = Math.min(equity(px) * L.maxSize / 100, p.liquidity_usd ? p.liquidity_usd / p.sol_usd / 2 * (S.real ? 0.005 : 0.02) : Infinity);   // small next to the pool, so his own trade is not what reaches his next order
+  const amount = () => Math.min(Math.max(equity(px) * size / 100 * (on('mix') ? Math.exp(Math.log(0.3) + Math.random() * Math.log(6)) : 1), S.real ? REAL.least : 0), cap);   // mixed: 0.3x to 1.8x
+  S.bid = h >= HOLD[1] ? null : { gap: bid, px: px * (1 - bid / 100), sol: amount() }; S.ask = h <= HOLD[0] ? null : { gap: ask, px: px * (1 + ask / 100), sol: amount() };
   S.decided = S.at; S.idle = line; if (!quiet) note('cat', 'Moved both orders', why);
 }
 /** One look at the price: fill what it reached, then move the orders once a minute. */
@@ -225,7 +227,7 @@ export function control({ paused, limits, restart } = {}) {
   if (limits !== undefined) {
     if (!limits || typeof limits !== 'object') return { status: 'rejected', reason: 'no limits given' };
     const next = { ...S.limits };
-    for (const [k, v] of Object.entries(limits)) { if (k === 'fast' || k === 'turns') { if (typeof v !== 'boolean') return { status: 'rejected', reason: `${k} is on or off` }; next[k] = v; continue; } const b = BOUNDS[k], n = Number(v); if (!b || !Number.isFinite(n) || n < b[0] || n > b[1]) return { status: 'rejected', reason: b ? `${k} must be ${b[0]} to ${b[1]}` : 'no such limit' }; next[k] = k === 'wallets' ? Math.round(n) : n; }
+    for (const [k, v] of Object.entries(limits)) { if (k === 'fast' || k === 'turns' || k === 'mix') { if (typeof v !== 'boolean') return { status: 'rejected', reason: `${k} is on or off` }; next[k] = v; continue; } const b = BOUNDS[k], n = Number(v); if (!b || !Number.isFinite(n) || n < b[0] || n > b[1]) return { status: 'rejected', reason: b ? `${k} must be ${b[0]} to ${b[1]}` : 'no such limit' }; next[k] = k === 'wallets' ? Math.round(n) : n; }
     S.limits = next; if (last && S.started && !S.paused && !S.capped && steady()) decide(last, candles(120));
   }
   if (paused === true && !S.paused) { S.paused = true; S.bid = S.ask = null; note('stop', 'Pulled both orders', 'Paused by the owner.'); say('off', 'Smoke break.'); }
@@ -238,7 +240,7 @@ export function info(n = 720) {
   return { on: cfg.desk, pretend_money: !S.real, note: S.real ? 'Live $SB prices and real SOL, all of it SHRINCSBOOK\'s. Every wallet is listed here; count them as one trader.' : 'Live $SB prices, pretend money. Nothing here trades.',
     real: S.real ? { budget: S.budget, desk_wallet: hands.mainKey()?.address || null, phase: S.closing ? 'closing' : S.phase, waiting: Boolean(S.batch) } : null, mint: cfg.swapMint, at: S.at || null, stale: Boolean(failed) || !p || Date.now() - S.at > 3 * MIN,
     price: p && { usd: p.usd, in_sol: p.in_sol, sol_usd: p.sol_usd, liquidity_usd: p.liquidity_usd, change_24h: p.change_24h, change_5m: since(k, now, 5), change_1h: since(k, now, 60), swing: swing(k, now) },
-    status: S.capped ? 'closed' : S.paused ? 'paused' : 'open', fast: on('fast'), turns: on('turns') && S.wallets.length > 1, limits: { ...DEFAULTS, ...S.limits }, bounds: BOUNDS, cost: S.cost, bid: S.bid && { gap: S.bid.gap, usd: S.bid.px * (p?.sol_usd || 0), sol: S.bid.sol }, ask: S.ask && { gap: S.ask.gap, usd: S.ask.px * (p?.sol_usd || 0), sol: S.ask.sol },
+    status: S.capped ? 'closed' : S.paused ? 'paused' : 'open', fast: on('fast'), mix: on('mix'), turns: on('turns') && S.wallets.length > 1, limits: { ...DEFAULTS, ...S.limits }, bounds: BOUNDS, cost: S.cost, bid: S.bid && { gap: S.bid.gap, usd: S.bid.px * (p?.sol_usd || 0), sol: S.bid.sol }, ask: S.ask && { gap: S.ask.gap, usd: S.ask.px * (p?.sol_usd || 0), sol: S.ask.sol },
     money: { sol: sum('sol'), units: sum('units'), equity: S.phase === 'funding' ? S.budget : equity(px), held: held(px), result: S.phase === 'funding' ? 0 : S.started && p ? equity(px) - S.start : 0, if_held: S.started && p ? S.solStart + S.unitStart * px - S.start : 0, start: S.start, bought: S.bought, sold: S.sold, trades: S.trades, fees: S.fees, since: S.started },
     wallets: S.wallets.map((w, i) => ({ job: on('turns') && S.wallets.length > 1 ? (i % 2 === (S.turn || 0) ? 'buying' : 'selling') : null, sol: w.sol, units: w.units, value: w.sol + (w.rent || 0) + w.units * px, last: w.last, ...(w.address ? { address: w.address } : {}) })), line: S.line, idle: S.idle || null, fills: S.fills.slice(-60), log: S.log.slice(0, 40), candles: k.map((c) => [c.t, c.o, c.h, c.l, c.c]) };
 }
