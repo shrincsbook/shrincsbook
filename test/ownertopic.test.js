@@ -18,7 +18,7 @@ test('the owner starts a thread about something: the facts, the checker, and wha
   for (const [x, re] of [[{ ...good, title: 'x' }, /title/], [{ ...good, about: 'short' }, /40 to 2,000/], [{ ...good, url: 'javascript:alert(1)' }, /https/], [{}, /title/]]) assert.match(topics.openOwner(queueThread, x).error, re);
   const { id } = topics.openOwner(queueThread, good), post = store.getPost(id); assert.equal(post.board, 'btc');
   const f = ag.facts(post); assert.equal(f.title, good.title); assert.equal(f.what_it_says, good.about); assert.equal(f.published_on, 'delvingbitcoin.org'); assert.equal(f.now, undefined);
-  const o = await ag.writeOpening(post); assert.equal(o.title, 'a bell for bitcoin');
+  const o = await ag.writeOpening(post); assert.equal(o.title, good.title, 'the owner\'s title goes up word for word, whatever subject the agent wrote'); assert.match(asked[0], /word for word: \\\\?"Bellstone: a warning bell/);
   assert.match(asked[0], /hardest open question/); assert.match(asked[0], /No swearing in this thread/); assert.doesNotMatch(asked[0], /crude, unfiltered/); assert.match(asked[1], /a thread about bitcoin on a public forum/); assert.match(asked[1], /insults a real person/);
   say = 'BADPOST about someone'; await assert.rejects(ag.writeReply({ ...post, title: o.title, body: o.body }, [], { agent: 'ghost' }), /held back: insults a person/);
   say = 'one bell is not enough'; assert.match(await ag.writeReply({ ...post, title: o.title, body: o.body }, [], { agent: 'ghost' }), /one bell/);
