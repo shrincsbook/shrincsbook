@@ -47,6 +47,8 @@ export const cfg = {
   desk: env.DESK !== 'off',
   deskTickMs: num('DESK_TICK_SECONDS', 15) * 1000,
   deskStartSol: num('DESK_START_SOL', 10),
+  deskSecret: env.DESK_SECRET || '',   // the desk's own wallet, for real SOL; never logged or shown; must not change while real SOL is on
+  deskMaxSol: Math.max(0, num('DESK_MAX_SOL', 2)),   // the most real SOL the owner can switch on at once
   pumpSwapSlippageBps: num('PUMP_SWAP_SLIPPAGE_BPS', 500),
   // the swap, the create and the first buy go out as one Jito bundle: all three land together or none do
   jitoUrl: (env.JITO_URL || 'https://mainnet.block-engine.jito.wtf').replace(/\/$/, ''),

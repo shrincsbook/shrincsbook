@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The $SB desk · SHRINCSBOOK</title>
-<meta name="description" content="ShrincsCat makes the market for $SB: live prices, pretend money. Watch his orders, his trades and his cigar.">
+<meta name="description" content="ShrincsCat makes the market for $SB. Watch his orders, his trades and his cigar.">
 <style>
 :root{--bg:#120a07;--panel:#1b110c;--well:#0c0705;--ink:#f7edd8;--mute:#a8988a;--line:#3a2a20;--box:#6a5444;--cyan:#5fe8d8;--gold:#f3bf17;--up:#5fbf96;--down:#ff7a66;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html,body{height:100%}
@@ -36,7 +36,7 @@ dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-to
 </style>
 </head>
 <body>
-<div class="pre">practice run: live $SB prices, pretend money</div>
+<div class="pre" id="pre">live $SB prices</div>
 <main>
 <section id="stage" aria-label="ShrincsCat's trading desk">
   <div id="load"><p>lighting the cigar…</p></div>
@@ -54,10 +54,10 @@ dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-to
     <dl id="stats"></dl>
   </section>
   <section><h2>Working orders</h2><div id="orders"></div></section>
-  <section><div class="row"><h2>His pretend money</h2><span id="res"></span></div><div id="eq" style="font-size:24px;font-weight:700"></div><div id="bar"><i></i></div><div class="row mu" style="font-size:12px"><span id="incoin"></span><span id="insol"></span></div><dl id="book"></dl></section>
+  <section><div class="row"><h2 id="mh">His money</h2><span id="res"></span></div><div id="eq" style="font-size:24px;font-weight:700"></div><div id="bar"><i></i></div><div class="row mu" style="font-size:12px"><span id="incoin"></span><span id="insol"></span></div><dl id="book"></dl></section>
   <section><h2>His wallets</h2><ul id="wallets"></ul><p class="fine" id="wfine"></p></section>
   <section><h2>What he did</h2><ul id="log"></ul></section>
-  <section><p class="fine">The prices are real. The money is not: no wallet is connected and none of his orders reach the market. Not financial advice, and not a hint about what $SB will do.</p></section>
+  <section><p class="fine" id="foot"></p></section>
 </aside>
 </main>
 <script src="/desk-scene.js"></script>
@@ -90,12 +90,16 @@ const STATUS={open:'OPEN',paused:'SMOKE BREAK',closed:'SHOP CLOSED'};
 const E=(t,txt,c)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(c)e.className=c;return e},cells=(el,list)=>el.replaceChildren(...list.map(([a,b,s])=>{const d=E('div');d.append(E('dt',a),E('dd',b,s==null?'':s>=0?'up':'down'));return d}));
 const ago=ms=>{const s=Math.max(0,(Date.now()-ms)/1000);return s<60?Math.floor(s)+'s':s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h':Math.floor(s/86400)+'d'};
 function order(o,buy){const d=E('div',null,'order');d.append(E('b',buy?'Buy':'Sell',buy?'up':'down'),E('span',o?cap(o.usd):'closed'),E('span',o?o.sol.toFixed(3)+' SOL':''),E('span',o?`${o.gap.toFixed(1)}% ${buy?'below':'above'} the price when he set it`:D.status==='closed'?'he hit his loss cap':D.status==='paused'?'he is on a break':buy?'75% of his money is already in $SB':'he is down to 25% in $SB','s'));return d}
-function render(){const p=D.price,m=D.money;$('stat').textContent=D.stale?'waiting for a price…':STATUS[D.status].toLowerCase()+(D.fast&&D.status==='open'?' · trading fast':'');$('wfine').textContent=(D.turns?'Half of them only buy and the other half only sell, and they swap every few minutes. ':'Every trade is split across these. ')+'They are all his, they count as one trader, and they never trade with each other: every trade answers a real move in the price.';if(!p)return;$('cap').textContent=cap(p.usd);paint($('chg'),p.change_24h||0,arrow((p.change_24h||0)/100));
+const sol=(k,a,t)=>{const e=E('a',t);e.href='https://solscan.io/'+k+'/'+encodeURIComponent(a);e.target='_blank';e.rel='noopener';return e};
+const PHASE={funding:'filling his wallets',opening:'opening',closing:'closing up, sending everything back'};
+function render(){const p=D.price,m=D.money,R=D.real;$('pre').textContent=R?'REAL SOL: SHRINCSBOOK’s own money, every wallet listed below':'practice run: live $SB prices, pretend money';$('mh').textContent=R?'His money (real SOL)':'His pretend money';
+  $('foot').textContent=(R?'This is real SOL and it all belongs to SHRINCSBOOK. His wallets and trades are public: count them as one trader, not as outside buyers or holders. He can lose it.':'The prices are real. The money is not: none of his orders reach the market.')+' Not financial advice, and not a hint about what $SB will do.';
+  $('stat').textContent=D.stale?'waiting for a price…':STATUS[D.status].toLowerCase()+(R&&PHASE[R.phase]?' · '+PHASE[R.phase]:R&&R.waiting?' · a trade is on its way':D.fast&&D.status==='open'?' · trading fast':'');$('wfine').textContent=(D.turns?'Half of them only buy and the other half only sell, and they swap every few minutes. ':'Every trade is split across these. ')+'They are all his, they count as one trader, and they never trade with each other: every trade answers a real move in the price.';if(R&&R.desk_wallet)$('wfine').append(' They are paid from ',sol('account',R.desk_wallet,'the desk wallet'),'.');if(!p)return;$('cap').textContent=cap(p.usd);paint($('chg'),p.change_24h||0,arrow((p.change_24h||0)/100));
   cells($('stats'),[['5 min',arrow(p.change_5m),p.change_5m],['1 hour',arrow(p.change_1h),p.change_1h],['Swing / min',(p.swing*100).toFixed(1)+'%'],['Price','$'+p.usd.toPrecision(3)],['Liquidity',p.liquidity_usd?usd(p.liquidity_usd):'?'],['Cost per trade',(D.cost*100).toFixed(1)+'%']]);
   $('orders').replaceChildren(order(D.ask,false),order(D.bid,true));$('eq').textContent=m.equity.toFixed(3)+' SOL';paint($('res'),m.result,signed(m.result)+' SOL this shift');$('bar').firstElementChild.style.width=(m.held*100).toFixed(1)+'%';$('incoin').textContent=(m.held*100).toFixed(0)+'% in $SB';$('insol').textContent=m.sol.toFixed(2)+' SOL in cash';
   cells($('book'),[['Trades',String(m.trades)],['Bought',m.bought.toFixed(2)],['Sold',m.sold.toFixed(2)],['Fees',m.fees.toFixed(3)],['If he just held',signed(m.if_held),m.if_held],['Loss cap','−'+(m.start*D.limits.lossCap/100).toFixed(2)]]);
-  $('wallets').replaceChildren(...D.wallets.map((w,i)=>{const li=E('li'),b=E('i'),u=E('u');u.style.width=(w.value?100*(1-w.sol/w.value):0).toFixed(1)+'%';b.append(u);li.append(E('b','Wallet '+(i+1)),E('span',w.job||'',w.job==='buying'?'up':'down'),b,E('span',w.value.toFixed(3)+' SOL'));return li}));
-  $('log').replaceChildren(...D.log.map(l=>{const li=E('li',null,l.kind),d=E('div');d.append(E('b',l.title),E('p',l.why));li.append(E('span',ago(l.at),'mu'),d);return li}));if(!D.log.length)$('log').append(E('li','nothing yet'));
+  $('wallets').replaceChildren(...D.wallets.map((w,i)=>{const li=E('li'),b=E('i'),u=E('u');u.style.width=(w.value?100*(1-w.sol/w.value):0).toFixed(1)+'%';b.append(u);li.append(w.address?sol('account',w.address,'Wallet '+(i+1)):E('b','Wallet '+(i+1)),E('span',w.job||'',w.job==='buying'?'up':'down'),b,E('span',w.value.toFixed(3)+' SOL'));return li}));
+  $('log').replaceChildren(...D.log.map(l=>{const li=E('li',null,l.kind),d=E('div');d.append(E('b',l.title),E('p',l.why));if(l.tx){const t=E('p');l.tx.forEach((x,i)=>t.append(i?' · ':'',sol('tx',x,l.tx.length>1?'receipt '+(i+1):'see it on Solscan')));d.append(t)}li.append(E('span',ago(l.at),'mu'),d);return li}));if(!D.log.length)$('log').append(E('li','nothing yet'));
   if(room)room.data(D);drawPanel()}
 function say(s){$('line').firstElementChild.textContent=s;$('line').style.opacity=1;lineT=0;if(room)room.event('say',s)}
 async function pull(){try{const r=await fetch('/api/desk',{cache:'no-store'}),d=await r.json();if(!r.ok)throw 0;const first=!D;D=d;render();if(d.line&&d.line.n!==lineN){lineN=d.line.n;if(room)room.event(first?(d.status==='open'?'on':'off'):d.line.kind);say(d.line.text)}}catch(e){if(!D)$('stat').textContent='waiting for the desk…'}}

@@ -37,25 +37,27 @@ export function setPaused(on) { store.setState('agent_wallets_paused', on ? '1' 
 
 // ---- keys (never logged, never stored) ----
 const DER = Buffer.from('302e020100300506032b657004220420', 'hex');
-function keyFrom(seed) {
+export function keyFrom(seed) {
   const privateKey = crypto.createPrivateKey({ key: Buffer.concat([DER, seed]), format: 'der', type: 'pkcs8' });
   return { privateKey, address: b58encode(Buffer.from(crypto.createPublicKey(privateKey).export({ format: 'jwk' }).x, 'base64url')) };
 }
-let fund;
-export function fundKey() {
-  if (fund !== undefined) return fund;
-  fund = null;
-  const s = String(cfg.agentFundSecret || '').trim();
-  if (!s) return null;
+/** Read a Solana secret key as wallets export it (base58 or a list of numbers). Null, with a line in the log, when it isn't one. */
+export function secretKey(value, name) {
+  const s = String(value || '').trim(); if (!s) return null;
   try {
     const b = s.startsWith('[') ? Buffer.from(JSON.parse(s)) : b58decode(s);
     if (!b || (b.length !== 64 && b.length !== 32)) throw new Error('length');
     const k = keyFrom(Buffer.from(b.subarray(0, 32)));
     if (b.length === 64 && b58encode(b.subarray(32)) !== k.address) throw new Error('mismatch');
-    if (k.address === cfg.swapWallet || k.address === cfg.migrationWallet) { console.error('agent wallets: AGENT_FUND_SECRET is the swap or migration wallet. Use a wallet of its own. Staying in test mode.'); return null; }
-    fund = { ...k, seed: Buffer.from(b.subarray(0, 32)) };
-  } catch { console.error('agent wallets: AGENT_FUND_SECRET is not a valid Solana secret key (the value is not shown). Staying in test mode.'); }
-  return fund;
+    return { ...k, seed: Buffer.from(b.subarray(0, 32)) };
+  } catch { console.error(`${name} is not a valid Solana secret key (the value is not shown). Not used.`); return null; }
+}
+let fund;
+export function fundKey() {
+  if (fund !== undefined) return fund;
+  fund = null; const k = secretKey(cfg.agentFundSecret, 'agent wallets: AGENT_FUND_SECRET'); if (!k) return null;
+  if (k.address === cfg.swapWallet || k.address === cfg.migrationWallet) { console.error('agent wallets: AGENT_FUND_SECRET is the swap or migration wallet. Use a wallet of its own. Staying in test mode.'); return null; }
+  return (fund = k);
 }
 export const agentKey = (agent) => keyFrom(crypto.createHmac('sha256', fundKey().seed).update(`shrincsbook agent wallet v1:${agent}`).digest());
 
@@ -82,19 +84,19 @@ export async function joined(agent, { roll = Math.random(), amount = Math.random
 }
 
 // ---- the chain ----
-async function call(method, params) {
+export async function call(method, params) {
   const r = await fetch(cfg.solanaRpc, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(20_000), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
   if (!r.ok) throw new Error(`solana rpc ${r.status}`);
   const j = await r.json(); if (j.error) throw Object.assign(new Error(`solana rpc: ${j.error.message || 'error'}`), { rpc: true }); return j.result;
 }
 const balance = async (a) => { const v = (await call('getBalance', [a, { commitment: 'confirmed' }]))?.value; if (!Number.isFinite(v)) throw new Error('no balance in the answer'); return v; };
-async function blockhash() { const b = (await call('getLatestBlockhash', [{ commitment: 'confirmed' }]))?.value; if (!b?.blockhash || !Number.isFinite(b.lastValidBlockHeight)) throw new Error('no blockhash'); return b; }
+export async function blockhash() { const b = (await call('getLatestBlockhash', [{ commitment: 'confirmed' }]))?.value; if (!b?.blockhash || !Number.isFinite(b.lastValidBlockHeight)) throw new Error('no blockhash'); return b; }
 /** Sign a message whose signers are all in `keys` (address → privateKey). */
-function signAll({ message, keys, required }, by) {
+export function signAll({ message, keys, required }, by) {
   const sigs = keys.slice(0, required).map((a) => { if (!by[a]) throw new Error('missing signer'); return crypto.sign(null, message, by[a]); });
   return Buffer.concat([Buffer.from([required]), ...sigs, message]);
 }
-const sigOf = (raw) => b58encode(raw.subarray(1, 65));
+export const sigOf = (raw) => b58encode(raw.subarray(1, 65));
 /** Record it, then send it. Whatever the node answers, the row now waits for that exact transaction to land or expire. */
 async function send(row, state, raw, lastValid, field) {
   const sig = sigOf(raw);

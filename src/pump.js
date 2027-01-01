@@ -172,15 +172,15 @@ export async function quoteInfo(qmint) {
 const require58 = (a) => { const k = b58decode(a); if (!k || k.length !== 32) throw new Error(`bad address ${a}`); return k; };
 
 /** Ask Jupiter for a SOL -> quote-coin swap the owner signs; returns the transaction and the least it will deliver. */
-export async function jupiterSwap(wallet, lamports, outMint = cfg.pumpQuoteMint, outSymbol = cfg.pumpQuoteSymbol, { slippageBps = cfg.pumpSwapSlippageBps, maxPriority = 1_000_000, maxImpact = null } = {}) {
+export async function jupiterSwap(wallet, lamports, outMint = cfg.pumpQuoteMint, outSymbol = cfg.pumpQuoteSymbol, { slippageBps = cfg.pumpSwapSlippageBps, maxPriority = 1_000_000, maxImpact = null, inMint = WSOL } = {}) {
   const headers = { accept: 'application/json', ...(cfg.jupiterKey ? { 'x-api-key': cfg.jupiterKey } : {}) };
-  const qs = new URLSearchParams({ inputMint: WSOL, outputMint: outMint, amount: String(lamports), slippageBps: String(slippageBps) });
+  const qs = new URLSearchParams({ inputMint: inMint, outputMint: outMint, amount: String(lamports), slippageBps: String(slippageBps) });
   let quote, swap;
   try {
     const qr = await fetch(`${cfg.jupiterApi}/quote?${qs}`, { headers, signal: AbortSignal.timeout(15_000) });
     quote = await qr.json();
     if (!qr.ok || !quote?.otherAmountThreshold) throw new Error(`jupiter quote ${qr.status}: ${JSON.stringify(quote).slice(0, 200)}`);
-    if (maxImpact !== null && !(Number(quote.priceImpactPct) <= maxImpact)) throw new Error(`that buy would move the price ${quote.priceImpactPct}`);
+    if (maxImpact !== null && !(Number(quote.priceImpactPct) <= maxImpact)) throw new Error(`that trade would move the price ${quote.priceImpactPct}`);
     const sr = await fetch(`${cfg.jupiterApi}/swap`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({ quoteResponse: quote, userPublicKey: wallet, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true,
         prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: maxPriority, priorityLevel: 'high' } } }) });
