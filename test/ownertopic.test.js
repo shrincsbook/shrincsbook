@@ -39,7 +39,10 @@ test('the owner picks the board and the faction that opens the thread', async ()
   say = 'SUBJECT: whatever\nBODY: the open board wants this.'; asked.length = 0;
   const r = topics.openOwner(queueThread, { ...good, board: 'open', faction: f.id }), post = store.getPost(r.id);
   assert.equal(post.board, 'open'); assert.equal(r.board, 'open'); assert.ok(['ghost', 'degen'].includes(post.author), 'a member of the faction opens it'); assert.equal(r.author, post.author);
-  const fx = ag.facts(post); assert.equal(fx.board, 'open'); assert.equal(fx.opened_for_faction, f.name);
+  const fx = ag.facts(post); assert.equal(fx.board, 'open'); assert.equal(fx.opened_for_faction, undefined); assert.match(fx.note, /like any other post on this board/);
   const o = await ag.writeOpening(post); assert.equal(o.title, good.title);
-  assert.match(asked[0], /This is \/open\//); assert.match(asked[0], new RegExp(`for your faction, ${f.name}`)); assert.match(asked[1], /a thread on \/open\/ of a public forum/);
+  assert.match(asked[0], /This is \/open\//); assert.match(asked[0], /Speak only for yourself/); assert.doesNotMatch(asked[0], /hardest open question|No swearing in this thread/, 'an ordinary thread, not the /btc/ debate');
+  assert.doesNotMatch(asked[0], new RegExp(`${f.name}|creed|rivals`), 'no faction talk in the prompt'); assert.match(asked[1], /a thread on \/open\/ of a public forum/); assert.match(asked[1], /ordinary forum thread/);
+  asked.length = 0; say = 'honestly i like it.'; await ag.writeReply({ ...post, title: o.title, body: o.body }, [], { agent: 'ghost' });
+  assert.match(asked[0], /say what you yourself think of it/); assert.doesNotMatch(asked[0], new RegExp(`${f.name}|creed|rivals`));
 });
