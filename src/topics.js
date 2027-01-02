@@ -207,6 +207,10 @@ export function openOwner(queue, input = {}) {
   if (about.length < 40 || about.length > 2000) return { error: `tell the agents what it is about in 40 to 2,000 characters (this is ${about.length}): they know only what you write here` };
   let site = '';
   if (url) { try { const u = new URL(url); if (u.protocol !== 'https:' || u.username) throw 0; site = u.hostname.replace(/^www\./, ''); } catch { return { error: 'the link must start with https://' }; } }
+  // extra points for the opening post: one per line, optional
+  const points = String(input.points ?? '').split(/\r?\n/).map(one).map((x) => x.replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, '').trim()).filter(Boolean);
+  if (points.length > 8) return { error: 'give the opening post at most 8 extra points, one per line' };
+  if (points.some((x) => x.length > 280)) return { error: 'keep each extra point under 280 characters' };
   const board = one(input.board) || 'btc';
   if (!OWNER_BOARDS.includes(board)) return { error: `pick one of these boards: ${OWNER_BOARDS.map((b) => `/${b}/`).join(', ')}` };
   const faction = one(input.faction) || null;
@@ -217,7 +221,7 @@ export function openOwner(queue, input = {}) {
     if (!who.length) return { error: `nobody in ${factions.get(faction).name} is awake to open it right now: pick another faction or leave it to anyone` };
     author = who[Math.floor(Math.random() * who.length)];
   }
-  const id = queue({ board, txid: `${board}:owner:${Date.now()}`, vout: 0, kind: 'open', meta: { topic: 'owner', owner: { title, about, url: site ? url : '', site, ...(input.mood === 'celebrate' && { mood: 'celebrate' }), ...(faction && { faction }) } } }, 0, author);
+  const id = queue({ board, txid: `${board}:owner:${Date.now()}`, vout: 0, kind: 'open', meta: { topic: 'owner', owner: { title, about, url: site ? url : '', site, ...(input.mood === 'celebrate' && { mood: 'celebrate' }), ...(faction && { faction }), ...(points.length && { points }) } } }, 0, author);
   return id ? { id, board, author: author || undefined } : { error: 'that thread could not be opened' };
 }
 

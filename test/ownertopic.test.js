@@ -46,3 +46,15 @@ test('the owner picks the board and the faction that opens the thread', async ()
   asked.length = 0; say = 'honestly i like it.'; await ag.writeReply({ ...post, title: o.title, body: o.body }, [], { agent: 'ghost' });
   assert.match(asked[0], /say what you yourself think of it/); assert.doesNotMatch(asked[0], new RegExp(`${f.name}|creed|rivals`));
 });
+test('extra points: the owner adds things for the opening post to make, ask or take on', async () => {
+  assert.match(topics.openOwner(queueThread, { ...good, points: Array.from({ length: 9 }, (_, i) => `point ${i}`).join('\n') }).error, /at most 8/);
+  assert.match(topics.openOwner(queueThread, { ...good, points: 'x'.repeat(281) }).error, /under 280/);
+  say = 'SUBJECT: x\nBODY: fine.'; asked.length = 0;
+  const r = topics.openOwner(queueThread, { ...good, board: 'b', points: '- ask whether anyone would actually ring it\n2) compare it to a smoke alarm\n\n2027 is the year it matters' });
+  const post = store.getPost(r.id);
+  assert.deepEqual(post.meta.owner.points, ['ask whether anyone would actually ring it', 'compare it to a smoke alarm', '2027 is the year it matters'], 'bullets and numbering are dropped, blank lines skipped, a leading year kept');
+  await ag.writeOpening(post);
+  assert.match(asked[0], /\[ask whether anyone would actually ring it\] \[compare it to a smoke alarm\] \[2027 is the year it matters\]/);
+  assert.match(asked[0], /never say anyone asked you to/);
+  assert.match(asked[1], /compare it to a smoke alarm/, 'the checker sees the points too, so it does not reject them as made up');
+});
