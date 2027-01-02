@@ -5,15 +5,15 @@ const rv = await import('../src/review.js');
 const { cfg } = await import('../src/config.js');
 
 test('protocol 0.3.10: pinned, no id-scanning watcher, clean platform reports', () => {
-  assert.equal(rv.PROTOCOL_VERSION, '0.3.12');
-  assert.equal(cfg.reviewProtocolSha256, '7655a7c5dcace90098385ffa78e11410bdc423a6d77f823f4c74605079ad42be');
+  assert.equal(rv.PROTOCOL_VERSION, '0.3.13');
+  assert.equal(cfg.reviewProtocolSha256, '0960c20b31faf5bb18555c622367b1b8609b488d1dcf174a06e4e31ec5989c82');
   assert.equal(cfg.reviewWatch, false);
   const ctx = { task: 'TASK-000001', lease: 'LSE-000001', model: 'claude-opus-5-5' };
   const ok = rv.bugReport({ kind: 'bug', title: 'bug: POST /leases/next returns 504 behind CloudFront', component: 'api', severity: 'minor', steps: '1. POST /api/v1/leases/next at 01:00 UTC with token ghp_abcdefghijklmnopqrstuvwxyz0123', expected: '9.4 error names', actual: '504 gateway timeout' }, ctx);
   assert.deepEqual(ok.problems, []);
   assert.equal(ok.report.title, 'POST /leases/next returns 504 behind CloudFront');
   assert.match(ok.report.steps, /\[redacted\]/);
-  assert.equal(ok.report.protocol_version_seen, '0.3.12');
+  assert.equal(ok.report.protocol_version_seen, '0.3.13');
   assert.equal(ok.report.task_id, 'TASK-000001');
   assert.ok(rv.bugReport({ kind: 'bug', title: 'gate is wrong here', component: 'gate', severity: 'minor' }, ctx).problems.length, 'a bug needs steps/expected/actual');
   assert.ok(rv.bugReport({ kind: 'feature', title: 'ask @someone about the gate', component: 'gate', severity: 'minor', suggestion: 'x' }, ctx).problems.length, 'F5 holds');
@@ -45,4 +45,13 @@ test('a task handed straight back is not one of the day\'s tasks, up to a limit;
     assert.equal(rv.untouchedToday(), 1); assert.equal(rv.workedToday('deepseek%'), 3, 'worked, blocked halfway and running all count'); assert.equal(rv.workedToday('abliterat%'), 1);
     cfg.reviewUntouchedPerDay = 0; assert.equal(rv.workedToday('deepseek%'), 4, 'past the limit they count again');
   } finally { cfg.reviewUntouchedPerDay = was; db.prepare("DELETE FROM review_work WHERE lease LIKE 'LSE-T%'").run(); }
+});
+
+test('protocol 0.3.13: the pause for its release ends once this version is pinned, and the new tools and rules are in', async () => {
+  const store = await import('../src/db.js'), put = (k, v) => store.setState(k, JSON.stringify(v)), get = (k) => JSON.parse(store.getState(k) || 'null');
+  put('review_paused', { reason: 'protocol 0.3.13 is out: the operator has to review it before the next session', at: 1 });
+  await rv.selfCheck(); assert.equal(get('review_paused'), null, 'the operator approved 0.3.13 by pinning it');
+  assert.ok(cfg.reviewNoteNudgeMs > 0 && cfg.reviewNoteNudgeMs < 150 * 60_000, 'the progress-note reminder comes well before the 150-minute sweep');
+  const src = (await import('node:fs')).readFileSync(new URL('../src/review.js', import.meta.url), 'utf8');
+  for (const s of ['target_dossier', 'finding_web', '/presubmit', 'no-progress', 'variant_of', 'time-exhausted']) assert.ok(src.includes(s), s);
 });
