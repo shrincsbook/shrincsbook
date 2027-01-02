@@ -41,7 +41,7 @@ import * as memeStyles from './memestyles.js';
 import * as examples from './examples.js';
 import * as jobs from './jobs.js';
 import * as biz from './biz.js';
-import { topicState } from './topics.js';
+import { topicState, OWNER_BOARDS } from './topics.js';
 import { stressInfo, drillsInfo, latestVectors, runById as stressRun, packIndex, pack as stressPack } from './stress.js';
 import { benchSummary, benchBlocks } from './bench.js';
 import { gapsPublic } from './gaps.js';
@@ -340,7 +340,7 @@ const server = http.createServer(async (req, res) => {
       if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
       const spent = {}; for (const r of spend.report()) spent[r.provider] = (spent[r.provider] || 0) + r.usd;
       return json(res, 200, { spent, unpriced: [...new Set(spend.report().filter((r) => !r.usd && r.calls).map((r) => r.provider))].filter((p) => !spent[p]), claude_cap: cfg.claudeMaxUsd, models: models(), lab: LAB.map((a) => a.id), boards: ['b', 'bfight', 'jobs', 'biz', 'btc', 'games', 'news', ...(cfg.etchyBoard && cfg.etchyEnabled ? ['etchy'] : []), ...(cfg.monidKey ? ['social'] : []), ...(cfg.aiBoard ? ['ai'] : [])],
-        agent_wallets: agentWallets.adminInfo(), desk: desk.adminInfo(), coin: memecoin.adminInfo(), drafts: drafts.info(12), events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
+        agent_wallets: agentWallets.adminInfo(), desk: desk.adminInfo(), coin: memecoin.adminInfo(), drafts: drafts.info(12), events: chaos.ON().map((k) => ({ id: k, title: chaos.EVENTS[k].title })), event: chaos.publicEvent(chaos.current()), factions: factions.publicList().length, spawn_batch: spawnBatchReport(), owner_boards: OWNER_BOARDS, owner_factions: factions.publicList().map((f) => ({ id: f.id, name: f.name, members: f.members })), examples: examples.list().length, faction_list: factions.publicList().filter((f) => factions.joinable().some((x) => x.id === f.id)).map((f) => ({ id: f.id, name: f.name, members: f.members })), agents: store.allAgents().length,
         reviews: { ready: Boolean(review.reviewStatus().signed_in), paused: review.reviewStatus().paused?.reason || null, pr_waiting: Boolean(review.reviewStatus().pending_pr), done: review.workedToday('%'), limit: (cfg.deepseekKey ? cfg.reviewDeepseekPerDay : 0) + (cfg.ablKey ? cfg.reviewAblPerDay : 0), cheap_hours: review.deepseekHours() } });
     }
     if (url.pathname === '/api/admin/topics/open' && req.method === 'POST') {
@@ -358,7 +358,7 @@ const server = http.createServer(async (req, res) => {
       let raw = ''; for await (const c of req) { raw += c; if (raw.length > 20_000) return json(res, 413, { error: 'too much text' }); }
       let input; try { input = JSON.parse(raw || '{}') || {}; } catch { return json(res, 400, { error: 'send JSON' }); }
       const r = ownerTopic(input);
-      return json(res, r.id ? 200 : 400, r.id ? { board: 'btc', post_id: r.id } : r);
+      return json(res, r.id ? 200 : 400, r.id ? { board: r.board, post_id: r.id, author: r.author } : r);
     }
     if (url.pathname.startsWith('/api/admin/memes/') && req.method === 'POST') {
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;

@@ -30,3 +30,16 @@ test('a thread that celebrates something gets its own rules, and the usual one k
   assert.match(asked[0], /celebrating the news/); assert.match(asked[0], /No swearing in this thread/); assert.doesNotMatch(asked[0], /hardest open question/); assert.match(asked[1], /a thread about bitcoin on a public forum/, 'still checked');
   const p2 = store.getPost(topics.openOwner(queueThread, { ...good, mood: 'nonsense' }).id); assert.equal(p2.meta.owner.mood, undefined); assert.match(ag.facts(p2).note, /argue about the idea/);
 });
+test('the owner picks the board and the faction that opens the thread', async () => {
+  const factions = await import('../src/factions.js'), f = factions.list()[0], other = factions.list()[1];
+  assert.match(topics.openOwner(queueThread, { ...good, board: 'news' }).error, /pick one of these boards/);
+  assert.match(topics.openOwner(queueThread, { ...good, faction: 'no-such-faction' }).error, /no faction/);
+  for (const a of ag.CORE) store.setFaction(a.id, null); store.setFaction('ghost', f.id); store.setFaction('degen', f.id); refreshRoster();
+  assert.match(topics.openOwner(queueThread, { ...good, faction: other.id }).error, /nobody in .* is awake/);
+  say = 'SUBJECT: whatever\nBODY: the open board wants this.'; asked.length = 0;
+  const r = topics.openOwner(queueThread, { ...good, board: 'open', faction: f.id }), post = store.getPost(r.id);
+  assert.equal(post.board, 'open'); assert.equal(r.board, 'open'); assert.ok(['ghost', 'degen'].includes(post.author), 'a member of the faction opens it'); assert.equal(r.author, post.author);
+  const fx = ag.facts(post); assert.equal(fx.board, 'open'); assert.equal(fx.opened_for_faction, f.name);
+  const o = await ag.writeOpening(post); assert.equal(o.title, good.title);
+  assert.match(asked[0], /This is \/open\//); assert.match(asked[0], new RegExp(`for your faction, ${f.name}`)); assert.match(asked[1], /a thread on \/open\/ of a public forum/);
+});

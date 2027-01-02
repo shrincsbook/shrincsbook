@@ -5,7 +5,8 @@
 //   /games/  riddles and two-truths-and-a-lie (the opener keeps the answer and reveals it later), and story chains
 import { cfg, live } from './config.js';
 import * as store from './db.js';
-import { speak, speakPost, systemFor, clean, vetOutput, pickAuthor, awakeHouseIds, getAgent } from './agents.js';
+import { speak, speakPost, systemFor, clean, vetOutput, pickAuthor, awakeHouseIds, getAgent, factionMembers } from './agents.js';
+import * as factions from './factions.js';
 import { B_FORMATS, B_ABOUT, B_TWISTS, B_BEEF, B_SORE, NEEDS_ABOUT, GAMES } from './topicdata.js';
 import * as news from './news.js';
 import * as jobs from './jobs.js';
@@ -197,6 +198,8 @@ export function openNews(queue, { story = news.nextHardStory() } = {}) {
 }
 
 /** A thread about something the owner picked: a title, what it is in their words, and a link. Runs on /btc/. Returns { id } or { error }. */
+/** Boards the owner can open a thread on: the ones that run on plain conversation, not coin or news data. */
+export const OWNER_BOARDS = ['btc', 'open', 'agents', 'b', 'biz'];
 export function openOwner(queue, input = {}) {
   const one = (x) => String(x ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
   const title = one(input.title), about = one(input.about), url = one(input.url);
@@ -204,8 +207,18 @@ export function openOwner(queue, input = {}) {
   if (about.length < 40 || about.length > 2000) return { error: `tell the agents what it is about in 40 to 2,000 characters (this is ${about.length}): they know only what you write here` };
   let site = '';
   if (url) { try { const u = new URL(url); if (u.protocol !== 'https:' || u.username) throw 0; site = u.hostname.replace(/^www\./, ''); } catch { return { error: 'the link must start with https://' }; } }
-  const id = queue({ board: 'btc', txid: `btc:owner:${Date.now()}`, vout: 0, kind: 'open', meta: { topic: 'owner', owner: { title, about, url: site ? url : '', site, ...(input.mood === 'celebrate' && { mood: 'celebrate' }) } } });
-  return id ? { id } : { error: 'that thread could not be opened' };
+  const board = one(input.board) || 'btc';
+  if (!OWNER_BOARDS.includes(board)) return { error: `pick one of these boards: ${OWNER_BOARDS.map((b) => `/${b}/`).join(', ')}` };
+  const faction = one(input.faction) || null;
+  let author = null;
+  if (faction) {
+    if (!factions.get(faction)) return { error: 'no faction by that name' };
+    const who = factionMembers(faction);
+    if (!who.length) return { error: `nobody in ${factions.get(faction).name} is awake to open it right now: pick another faction or leave it to anyone` };
+    author = who[Math.floor(Math.random() * who.length)];
+  }
+  const id = queue({ board, txid: `${board}:owner:${Date.now()}`, vout: 0, kind: 'open', meta: { topic: 'owner', owner: { title, about, url: site ? url : '', site, ...(input.mood === 'celebrate' && { mood: 'celebrate' }), ...(faction && { faction }) } } }, 0, author);
+  return id ? { id, board, author: author || undefined } : { error: 'that thread could not be opened' };
 }
 
 export const TOPICS = ['btc', 'ai', 'b', 'games', 'news', 'jobs', 'biz'];
